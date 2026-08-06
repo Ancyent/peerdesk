@@ -16,6 +16,8 @@
     "paths": {
       "@pd/ui": ["../shared/ui/index.ts"],
       "@pd/ui/*": ["../shared/ui/*"],
+      "@pd/auth": ["../shared/auth/index.ts"],
+      "@pd/auth/*": ["../shared/auth/*"],
       "react": ["./node_modules/@types/react"],
       "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
       "react/jsx-dev-runtime": ["./node_modules/@types/react/jsx-dev-runtime"],
@@ -23,5 +25,5 @@
       "react-dom/client": ["./node_modules/@types/react-dom/client"]
     }
   },
-  "include": ["src", "../shared/ui"]
+  "include": ["src", "../shared/ui", "../shared/auth"]
 }
