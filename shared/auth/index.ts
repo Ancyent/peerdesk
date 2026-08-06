@@ -19,3 +19,6 @@ export {
 export { tokenExpiringSoon, accountIdFromToken } from './jwt';
 export { isIdleExpired, IDLE_THRESHOLD_MS } from './idle';
 export { singleFlight } from './singleFlight';
+
+export type { RefreshDeps } from './refresh';
+export { createRefresher } from './refresh';
