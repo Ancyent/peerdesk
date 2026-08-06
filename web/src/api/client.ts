@@ -1,6 +1,6 @@
 import { getConfig } from '../config';
-import { singleFlight } from '../lib/singleFlight';
-import { getTokens, setTokens as storeSetTokens, clear as clearStore, getStorageKind } from '../auth/tokenStore';
+import { singleFlight } from '@pd/auth';
+import { getTokens, setTokens as storeSetTokens, clear as clearStore, getStorageKind } from '@pd/auth';
 import i18n from '../i18n';
 
 export { storeSetTokens as setTokens };

@@ -34,6 +34,15 @@ export default defineConfig({
     // a fixed list of exact resolved files.
     dedupe: ['react', 'react-dom'],
   },
+  test: {
+    include: [
+      'src/**/*.{test,spec}.{ts,tsx}',
+      // shared/auth has no test runner of its own; web is the single place
+      // its suite executes. Do not delete this pattern to "tidy" the config
+      // — that silently drops shared/auth's tests from `npm test`.
+      '../shared/auth/**/*.{test,spec}.ts',
+    ],
+  },
   server: {
     fs: {
       allow: [path.resolve(__dirname, '..')],

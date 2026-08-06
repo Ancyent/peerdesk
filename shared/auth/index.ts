@@ -9,3 +9,13 @@
 /** Bumped only when the shared surface changes incompatibly. Also serves as
  *  the smoke value proving the @pd/auth alias resolves in a consuming app. */
 export const SHARED_AUTH_VERSION = 1;
+
+export type { Tokens, Stores } from './tokenStore';
+export {
+  pickStorage, writeTokens, readTokens, clearTokens,
+  getTokens, setTokens, clear, getStorageKind,
+} from './tokenStore';
+
+export { tokenExpiringSoon, accountIdFromToken } from './jwt';
+export { isIdleExpired, IDLE_THRESHOLD_MS } from './idle';
+export { singleFlight } from './singleFlight';
