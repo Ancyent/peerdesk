@@ -69,7 +69,10 @@ export function LoginModal({ onSignIn, onCancel }: Props) {
           {t('auth:login.twoFactorUnsupported')}
         </p>
         <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
-          <Button type="button" variant="ghost" onClick={onCancel} style={{ flex: 1 }}>
+          {/* Esc and the overlay still reach onCancel while a request is in
+              flight — this only stops the one obvious way to click through
+              a request the button itself cannot actually stop. */}
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={busy} style={{ flex: 1 }}>
             {t('auth:login.cancel')}
           </Button>
           <Button type="submit" variant="primary" loading={busy} style={{ flex: 1 }}>
