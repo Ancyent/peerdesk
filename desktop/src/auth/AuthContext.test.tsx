@@ -36,6 +36,48 @@ function stubHappyPath() {
       : ({ ok: true, json: async () => ({ id: '1', email: 'ana@example.com', name: 'Ana' }) } as Response)));
 }
 
+// A three-segment JWT shaped exactly the way shared/auth/jwt.ts parses it:
+// only the middle (payload) segment needs real content, base64url-encoded
+// JSON with a numeric `exp` in seconds since epoch. A one-part string like
+// 'a' fails `parts.length !== 3` and is unconditionally treated as
+// "expiring soon" -- fine for tests that never let the keeper tick, but it
+// would silently mask the keeper's real refresh-vs-skip decision in any
+// test that does.
+function makeToken(expiresInSeconds: number): string {
+  const payload = { exp: Math.floor(Date.now() / 1000) + expiresInSeconds };
+  const base64url = (s: string) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `h.${base64url(JSON.stringify(payload))}.s`;
+}
+
+// Routes the three endpoints AuthProvider actually calls, unlike
+// stubHappyPath (which answers every non-login request with a user object,
+// including refresh calls -- harmless for tests that never trigger a
+// refresh, but wrong once the keeper is exercised). The login response
+// carries the caller's chosen access token so its expiry can be placed
+// precisely; refresh responses mint a fresh long-lived token, mirroring a
+// real server always issuing tokens with a full new life.
+function stubRoutedFetch(loginAccessToken: string) {
+  const fetchMock = vi.fn(async (url: unknown) => {
+    const u = String(url);
+    if (u.endsWith('/auth/login')) {
+      return { ok: true, json: async () => ({ access_token: loginAccessToken, refresh_token: 'r' }) } as Response;
+    }
+    if (u.endsWith('/auth/refresh')) {
+      return { ok: true, json: async () => ({ access_token: makeToken(15 * 60), refresh_token: 'r' }) } as Response;
+    }
+    return { ok: true, json: async () => ({ id: '1', email: 'ana@example.com', name: 'Ana' }) } as Response;
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+function refreshCallCount(fetchMock: ReturnType<typeof vi.fn>): number {
+  return fetchMock.mock.calls.filter(call => String(call[0]).endsWith('/auth/refresh')).length;
+}
+
+// Mirrors AuthContext's internal keeper tick; not exported, so restated here.
+const KEEPER_TICK_MS = 60_000;
+
 describe('desktop AuthContext', () => {
   it('starts anonymous', () => {
     mount();
@@ -71,7 +113,7 @@ describe('desktop AuthContext', () => {
     // a user who was working the whole time — inside the remote screen, where
     // this app sees no events at all.
     vi.useFakeTimers();
-    stubHappyPath();
+    stubRoutedFetch(makeToken(15 * 60)); // a realistic 15-minute access token, not the bare string 'a'
     const auth = mount(true); // sessionActive
     await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
     await act(async () => { vi.advanceTimersByTime(25 * 60 * 60 * 1000); });
@@ -81,11 +123,38 @@ describe('desktop AuthContext', () => {
 
   it('signs out after the idle threshold with no session and no interaction', async () => {
     vi.useFakeTimers();
-    stubHappyPath();
+    stubRoutedFetch(makeToken(15 * 60)); // a realistic 15-minute access token, not the bare string 'a'
     const auth = mount(false);
     await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
     await act(async () => { vi.advanceTimersByTime(25 * 60 * 60 * 1000); });
     expect(host.textContent).toBe('anonymous');
+    vi.useRealTimers();
+  });
+
+  // This pair is what actually proves the keeper checks expiry rather than
+  // refreshing on every tick. Rendered text can't tell the difference -- both
+  // an honest keeper and a keeper that refreshes unconditionally leave the
+  // user signed in either way. The discriminator is the number of calls to
+  // the refresh endpoint, counted directly off the fetch stub, because a
+  // keeper that refreshes on every 60-second tick is a request storm against
+  // the user's own server even though every test above would still pass.
+  it('does not refresh a token with plenty of life left', async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubRoutedFetch(makeToken(60 * 60)); // 1 hour, well outside the 2-minute skew
+    const auth = mount(false);
+    await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+    await act(async () => { vi.advanceTimersByTime(10 * KEEPER_TICK_MS); }); // several keeper ticks
+    expect(refreshCallCount(fetchMock)).toBe(0);
+    vi.useRealTimers();
+  });
+
+  it('refreshes exactly once when the token enters the skew window', async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubRoutedFetch(makeToken(60)); // 60s left, inside the 2-minute skew
+    const auth = mount(false);
+    await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+    await act(async () => { vi.advanceTimersByTime(KEEPER_TICK_MS); }); // one keeper tick
+    expect(refreshCallCount(fetchMock)).toBe(1);
     vi.useRealTimers();
   });
 });
