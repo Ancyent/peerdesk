@@ -20,6 +20,21 @@ export function isRefused(e: unknown): boolean {
   return e instanceof AuthHttpError && (e.status === 401 || e.status === 403);
 }
 
+/** The account has two-factor authentication on. The server answers the
+ *  password step with 200, empty tokens and `requires_2fa: true`; the desktop
+ *  has no second step yet, so this is a sign-in it cannot complete. */
+export class TwoFactorRequiredError extends Error {
+  constructor() {
+    super('two-factor authentication required');
+  }
+}
+
+interface LoginResponse {
+  access_token: string;
+  refresh_token: string;
+  requires_2fa?: boolean;
+}
+
 /** The desktop's server URL is not a build constant: it comes from the agent's
  *  config, which the user sets at deploy time. So the API surface is built per
  *  URL rather than imported as a module singleton. */
@@ -37,8 +52,14 @@ export function makeAuthApi(serverUrl: string) {
   }
 
   return {
-    login: (email: string, password: string) =>
-      post<{ access_token: string; refresh_token: string }>('/auth/login', { email, password }),
+    async login(email: string, password: string): Promise<{ access_token: string; refresh_token: string }> {
+      const res = await post<LoginResponse>('/auth/login', { email, password });
+      // Checked before anyone stores anything: the tokens here are empty
+      // strings, and treating them as a session ends in a misleading
+      // "check your email and password".
+      if (res.requires_2fa) throw new TwoFactorRequiredError();
+      return res;
+    },
     refresh: (refreshToken: string) =>
       post<{ access_token: string; refresh_token: string }>('/auth/refresh', { refresh_token: refreshToken }),
     async me(accessToken: string): Promise<DesktopUser> {

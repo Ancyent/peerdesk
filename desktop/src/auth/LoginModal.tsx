@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, Input, Button, InlineError } from '@pd/ui';
+import { TwoFactorRequiredError } from './api';
 
 interface Props {
   onSignIn: (email: string, password: string) => Promise<void>;
@@ -26,10 +27,14 @@ export function LoginModal({ onSignIn, onCancel }: Props) {
     setBusy(true);
     try {
       await onSignIn(email, password);
-    } catch {
-      // One message for every failure: distinguishing "no such account" from
-      // "wrong password" tells an attacker which emails exist.
-      setError(t('auth:login.failed'));
+    } catch (e) {
+      // One message for every credential failure: distinguishing "no such
+      // account" from "wrong password" tells an attacker which emails exist.
+      // Two-factor is different: the password was right, and saying so is
+      // the only way the user learns why it did not work.
+      setError(e instanceof TwoFactorRequiredError
+        ? t('auth:login.twoFactorUnsupported')
+        : t('auth:login.failed'));
     } finally {
       setBusy(false);
     }

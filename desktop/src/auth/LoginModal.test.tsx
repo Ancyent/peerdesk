@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { LoginModal } from './LoginModal';
+import { TwoFactorRequiredError } from './api';
 
 // react-dom's act() requires this flag when @testing-library isn't in play
 // and the test dispatches real DOM events (typing, clicking) rather than
@@ -47,6 +48,17 @@ describe('LoginModal', () => {
     await act(async () => { type(email, 'ana@example.com'); type(password, 'right'); });
     await act(async () => { (document.body.querySelector('button[type="submit"]') as HTMLButtonElement).click(); });
     expect(onSignIn).toHaveBeenCalledWith('ana@example.com', 'right');
+  });
+
+  it('says two-factor is unsupported, not "wrong password", for a 2FA account', async () => {
+    const onSignIn = vi.fn(async () => { throw new TwoFactorRequiredError(); });
+    mount({ onSignIn });
+    const [email, password] = Array.from(document.body.querySelectorAll('input')) as HTMLInputElement[];
+    await act(async () => { type(email, 'ana@example.com'); type(password, 'right'); });
+    await act(async () => { (document.body.querySelector('button[type="submit"]') as HTMLButtonElement).click(); });
+    // The static hint below the form carries the same key, so look at the
+    // inline error itself.
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('auth:login.twoFactorUnsupported');
   });
 
   it('shows an inline error when sign-in is refused, and stays open', async () => {

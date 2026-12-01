@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getTokens, setTokens } from '@pd/auth';
 import { AuthProvider, useAuth } from './AuthContext';
+import { TwoFactorRequiredError } from './api';
 
 function seedTokens(access: string, refresh: string) { setTokens({ access, refresh }, true); }
 
@@ -299,5 +300,22 @@ describe('desktop AuthContext', () => {
       const auth = mount();
       expect(await auth().ensureFreshToken()).toBeNull();
     });
+  });
+
+  it('stores nothing and reports two-factor for a 2FA account', async () => {
+    // The server's 2FA answer is a 200 with empty tokens; storing them and
+    // asking /users/me with '' is what used to turn this into "wrong password".
+    const fetchMock = vi.fn(async () => ({
+      ok: true, status: 200,
+      json: async () => ({ access_token: '', refresh_token: '', requires_2fa: true, temp_token: 't' }),
+    } as Response));
+    vi.stubGlobal('fetch', fetchMock);
+    const auth = mount();
+    await act(async () => {
+      await expect(auth().signIn('ana@example.com', 'pw')).rejects.toBeInstanceOf(TwoFactorRequiredError);
+    });
+    expect(localStorage.length).toBe(0);
+    expect(auth().accessToken).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1); // no /users/me with an empty token
   });
 });
