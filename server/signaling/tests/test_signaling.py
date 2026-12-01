@@ -352,7 +352,8 @@ def _hmac_viewer_flow(monkeypatch, auth_extra, identity):
     fake.hgetall = AsyncMock(return_value={"hmac_key": hmac_key})
     fake.get = AsyncMock(return_value="nonce-1")
     monkeypatch.setattr(main, "generate_nonce", lambda: "nonce-1")
-    monkeypatch.setattr(main, "resolve_viewer", AsyncMock(return_value=identity))
+    resolver = AsyncMock(return_value=identity)
+    monkeypatch.setattr(main, "resolve_viewer", resolver)
     import hmac, hashlib
     response = hmac.new(hmac_key.encode(), b"nonce-1", hashlib.sha256).hexdigest()
 
@@ -368,16 +369,19 @@ def _hmac_viewer_flow(monkeypatch, auth_extra, identity):
             pending = agent_ws.receive_json()
             assert pending["type"] == "viewer_pending"
             stored = main.state.viewer_identity.get(pending["viewer_id"])
-    return stored
+    return stored, resolver
 
 
 def test_a_token_on_auth_response_identifies_the_viewer(monkeypatch):
     identity = {"id": "u-1", "name": "Maria Ionescu"}
-    stored = _hmac_viewer_flow(monkeypatch, {"token": "tok-1"}, identity)
+    stored, resolver = _hmac_viewer_flow(monkeypatch, {"token": "tok-1"}, identity)
     assert stored == identity
+    # Pins the message-key contract: the desktop sends `token`.
+    resolver.assert_awaited_once_with("tok-1")
 
 
 def test_auth_response_without_a_token_stays_anonymous_but_approved(monkeypatch):
     # The agent still receives viewer_pending (asserted inside the helper).
-    stored = _hmac_viewer_flow(monkeypatch, {}, None)
+    stored, resolver = _hmac_viewer_flow(monkeypatch, {}, None)
     assert stored is None
+    resolver.assert_awaited_once_with(None)
