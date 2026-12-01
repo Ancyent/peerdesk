@@ -32,5 +32,6 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "../shared/ui", "../shared/auth"]
+  "include": ["src", "../shared/ui", "../shared/auth"],
+  "exclude": ["../shared/auth/**/*.test.ts", "../shared/auth/**/*.spec.ts"]
 }
