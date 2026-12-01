@@ -259,4 +259,45 @@ describe('desktop AuthContext', () => {
     expect(auth().accessToken).toBeNull();
     expect(host.textContent).toBe('anonymous');
   });
+
+  describe('ensureFreshToken (used right before identifying to signaling)', () => {
+    it('refreshes a token about to expire and returns the fresh one', async () => {
+      const fetchMock = stubRoutedFetch(makeToken(30)); // inside the 2-minute skew
+      const auth = mount();
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      let got: string | null = null;
+      await act(async () => { got = await auth().ensureFreshToken(); });
+      expect(refreshCallCount(fetchMock)).toBe(1);
+      expect(got).toBe(getTokens()!.access);
+      expect(got).not.toBe(null);
+    });
+
+    it('returns the current token without a refresh when it has life left', async () => {
+      const token = makeToken(60 * 60);
+      const fetchMock = stubRoutedFetch(token);
+      const auth = mount();
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      let got: string | null = null;
+      await act(async () => { got = await auth().ensureFreshToken(); });
+      expect(got).toBe(token);
+      expect(refreshCallCount(fetchMock)).toBe(0);
+    });
+
+    it('returns null, without rejecting, when the refresh fails', async () => {
+      const fetchMock = stubRoutedFetch(makeToken(30));
+      const auth = mount();
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      fetchMock.mockImplementation(async () => { throw new TypeError('Failed to fetch'); });
+      let got: string | null = 'unset';
+      await act(async () => { got = await auth().ensureFreshToken(); });
+      expect(got).toBeNull();
+    });
+
+    it('returns null when nobody is signed in', async () => {
+      seedTokens(makeToken(60 * 60), 'r'); // stored, but never validated
+      vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+      const auth = mount();
+      expect(await auth().ensureFreshToken()).toBeNull();
+    });
+  });
 });

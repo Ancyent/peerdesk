@@ -11,6 +11,12 @@ interface AuthValue {
   signIn(email: string, password: string): Promise<void>;
   signOut(): void;
   accessToken: string | null;
+  /** The access token to identify with right now, refreshed first if it is
+   *  about to expire (after sleep or an Android resume, the keeper's timers
+   *  were paused). Null when signed out or when the refresh fails or takes
+   *  too long. Never rejects: a caller must always be able to go on
+   *  anonymously. */
+  ensureFreshToken(): Promise<string | null>;
 }
 
 const Ctx = createContext<AuthValue | null>(null);
@@ -25,6 +31,10 @@ const KEEPER_TICK_MS = 60_000;
 // How far ahead of actual expiry the keeper proactively refreshes the access
 // token. Matches the web's call site so both apps refresh on the same margin.
 const REFRESH_SKEW_MS = 2 * 60 * 1000;
+// Upper bound on the refresh done just before identifying to signaling. The
+// signaling nonce lives 60s; a refresh hanging on a dead network must not
+// eat it, so past this the connection goes on anonymously.
+const FRESH_TOKEN_TIMEOUT_MS = 10_000;
 
 export function AuthProvider(
   { serverUrl, sessionActive, children }: { serverUrl: string; sessionActive: boolean; children: ReactNode },
@@ -74,6 +84,30 @@ export function AuthProvider(
     }
     setUser(me);
   }, [api]);
+
+  const ensureFreshToken = useCallback(async (): Promise<string | null> => {
+    if (!userRef.current) return null;
+    const tokens = getTokens();
+    if (!tokens) return null;
+    if (!tokenExpiringSoon(tokens.access, Date.now(), REFRESH_SKEW_MS)) return tokens.access;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        refresh(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('refresh timed out')), FRESH_TOKEN_TIMEOUT_MS);
+        }),
+      ]);
+      return getTokens()?.access ?? null;
+    } catch (e) {
+      // A refused refresh means the session is over; anything else (offline,
+      // slow server) just means this one connection goes anonymous.
+      if (isRefused(e)) signOut();
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }, [refresh, signOut]);
 
   // Restore a stored session at startup. Fire-and-forget: hosting never
   // waits on this, and nothing is shown while it runs. With no server URL yet
@@ -151,8 +185,8 @@ export function AuthProvider(
   }, [refresh, signOut, sessionActive]);
 
   const value = useMemo<AuthValue>(
-    () => ({ user, signIn, signOut, accessToken: token }),
-    [user, signIn, signOut, token],
+    () => ({ user, signIn, signOut, accessToken: token, ensureFreshToken }),
+    [user, signIn, signOut, token, ensureFreshToken],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

@@ -54,11 +54,17 @@ vi.mock('../hooks/useSignaling', () => ({
 }));
 
 // Controllable auth state; the real AuthProvider is covered by its own tests.
+type FakeAuth = { user: unknown; accessToken: string | null; ensureFreshToken?: () => Promise<string | null> };
 const authState = vi.hoisted(() => ({
-  current: { user: null, accessToken: null } as { user: unknown; accessToken: string | null },
+  current: { user: null, accessToken: null } as FakeAuth,
 }));
 vi.mock('../auth/AuthContext', () => ({
-  useAuth: () => authState.current,
+  // By default the "fresh" token is just the current one; tests that care
+  // about the refresh-before-identify path supply their own.
+  useAuth: () => ({
+    ensureFreshToken: async () => authState.current.accessToken,
+    ...authState.current,
+  }),
 }));
 
 let root: Root | null = null;
@@ -265,6 +271,20 @@ describe('ViewerTab identifies the viewer on the HMAC auth_response', () => {
   it('omits the token while a token exists but no user was established', async () => {
     // signIn stores the token before me() resolves; a failed me() leaves this state.
     authState.current = { user: null, accessToken: 'half-signed-in' };
+    const m = await answerChallenge();
+    expect('token' in m).toBe(false);
+  });
+
+  it('sends the refreshed token when the current one was about to expire', async () => {
+    const ensureFreshToken = vi.fn(async () => 'the-fresh-token');
+    authState.current = { user: { id: '1' }, accessToken: 'the-stale-token', ensureFreshToken };
+    const m = await answerChallenge();
+    expect(ensureFreshToken).toHaveBeenCalled();
+    expect(m.token).toBe('the-fresh-token');
+  });
+
+  it('connects anonymously, with no token key, when the refresh fails', async () => {
+    authState.current = { user: { id: '1' }, accessToken: 'the-stale-token', ensureFreshToken: async () => null };
     const m = await answerChallenge();
     expect('token' in m).toBe(false);
   });

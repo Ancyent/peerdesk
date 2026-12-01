@@ -51,12 +51,12 @@ interface Props {
 export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Props) {
   const { t } = useTranslation(['viewer', 'common']);
   const { notify } = useNotify();
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, ensureFreshToken } = useAuth();
   // Read at send time (the challenge arrives later, via a stored callback), and
   // only when actually signed in: `accessToken` can be set while `user` is
-  // still null, e.g. when sign-in failed after the tokens were stored.
-  const identifyTokenRef = useRef<string | null>(null);
-  identifyTokenRef.current = user && accessToken ? accessToken : null;
+  // still null, e.g. when a restore could not reach the server.
+  const identifyRef = useRef<() => Promise<string | null>>(async () => null);
+  identifyRef.current = user && accessToken ? ensureFreshToken : async () => null;
   const [password, setPassword] = useState('');
   const [viewState, setViewState] = useState<'connecting' | 'pending_approval' | 'negotiating' | 'connected' | 'error'>('connecting');
   const [errMsg, setErrMsg] = useState('');
@@ -109,13 +109,17 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
       webrtc.setQuality(PRESETS.balanced);
     } else if (msg.type === 'challenge') {
       const nonce = msg.nonce;
-      computeHmacKey(password).then(hmacKey =>
-        computeResponse(nonce, hmacKey).then(response => {
-          const token = identifyTokenRef.current;
-          // Key absent (not undefined) when signed out: identical to today's message.
-          sendRef.current?.({ type: 'auth_response', peer_id: session.id, response, ...(token ? { token } : {}) });
-        })
-      ).catch(() => {
+      // The token is fetched alongside the HMAC, not after it: a refresh may
+      // be needed (the token can have expired while the machine slept) and
+      // the nonce is only good for 60s. ensureFreshToken never rejects and is
+      // time-bounded, so a failed refresh just means an anonymous connect.
+      Promise.all([
+        computeHmacKey(password).then(hmacKey => computeResponse(nonce, hmacKey)),
+        identifyRef.current(),
+      ]).then(([response, token]) => {
+        // Key absent (not undefined) when signed out: identical to today's message.
+        sendRef.current?.({ type: 'auth_response', peer_id: session.id, response, ...(token ? { token } : {}) });
+      }).catch(() => {
         setErrMsg(t('viewer:errors.crypto'));
         setViewState('error');
         onStateChange(session.id, 'error', t('viewer:errors.crypto'));
