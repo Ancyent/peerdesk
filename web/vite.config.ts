@@ -24,6 +24,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@pd/ui': path.resolve(__dirname, '../shared/ui'),
+      '@pd/auth': path.resolve(__dirname, '../shared/auth'),
     },
     // shared/ui has no node_modules of its own; its bare `react`/`react-dom`
     // imports (and any subpath — jsx-runtime, compiler-runtime, server, ...)
@@ -32,6 +33,15 @@ export default defineConfig({
     // subpath via the package's normal `exports` conditions, unlike pinning
     // a fixed list of exact resolved files.
     dedupe: ['react', 'react-dom'],
+  },
+  test: {
+    include: [
+      'src/**/*.{test,spec}.{ts,tsx}',
+      // shared/auth has no test runner of its own; web is the single place
+      // its suite executes. Do not delete this pattern to "tidy" the config
+      // — that silently drops shared/auth's tests from `npm test`.
+      '../shared/auth/**/*.{test,spec}.ts',
+    ],
   },
   server: {
     fs: {

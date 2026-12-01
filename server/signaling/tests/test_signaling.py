@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import pytest
 import json
 from unittest.mock import AsyncMock
@@ -337,3 +339,50 @@ async def test_the_takeover_message_omits_the_name_when_unknown():
         "the client falls back on the key being absent; an empty string would "
         "render as 'taken over by ' with a dangling name"
     )
+
+
+def _hmac_viewer_flow(monkeypatch, auth_extra, identity):
+    """Drive request_challenge -> auth_response through the real endpoint.
+
+    Returns (stored, resolver) once the agent has seen viewer_pending: the
+    identity main.py recorded for that viewer, and the mocked resolve_viewer.
+    """
+    from session import compute_hmac_key
+
+    main, fake, client = _ws_test_client(monkeypatch)
+    hmac_key = compute_hmac_key("pw")
+    fake.hgetall = AsyncMock(return_value={"hmac_key": hmac_key})
+    fake.get = AsyncMock(return_value="nonce-1")
+    monkeypatch.setattr(main, "generate_nonce", lambda: "nonce-1")
+    resolver = AsyncMock(return_value=identity)
+    monkeypatch.setattr(main, "resolve_viewer", resolver)
+    response = hmac.new(hmac_key.encode(), b"nonce-1", hashlib.sha256).hexdigest()
+
+    with client.websocket_connect("/ws") as agent_ws:
+        agent_ws.send_json({"type": "register", "peer_id": "123456789",
+                            "password_hash": "x", "hmac_key": hmac_key})
+        assert agent_ws.receive_json()["type"] == "registered"
+        with client.websocket_connect("/ws") as viewer_ws:
+            viewer_ws.send_json({"type": "request_challenge", "peer_id": "123456789"})
+            assert viewer_ws.receive_json()["type"] == "challenge"
+            viewer_ws.send_json({"type": "auth_response", "peer_id": "123456789",
+                                 "response": response, **auth_extra})
+            pending = agent_ws.receive_json()
+            assert pending["type"] == "viewer_pending"
+            stored = main.state.viewer_identity.get(pending["viewer_id"])
+    return stored, resolver
+
+
+def test_a_token_on_auth_response_identifies_the_viewer(monkeypatch):
+    identity = {"id": "u-1", "name": "Maria Ionescu"}
+    stored, resolver = _hmac_viewer_flow(monkeypatch, {"token": "tok-1"}, identity)
+    assert stored == identity
+    # Pins the message-key contract: the desktop sends `token`.
+    resolver.assert_awaited_once_with("tok-1")
+
+
+def test_auth_response_without_a_token_stays_anonymous_but_approved(monkeypatch):
+    # The agent still receives viewer_pending (asserted inside the helper).
+    stored, resolver = _hmac_viewer_flow(monkeypatch, {}, None)
+    assert stored is None
+    resolver.assert_awaited_once_with(None)

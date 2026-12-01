@@ -1,0 +1,193 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import {
+  getTokens, setTokens, clear, createRefresher,
+  tokenExpiringSoon, isIdleExpired, IDLE_THRESHOLD_MS,
+} from '@pd/auth';
+import { makeAuthApi, isRefused, type DesktopUser } from './api';
+
+interface AuthValue {
+  user: DesktopUser | null;
+  signIn(email: string, password: string): Promise<void>;
+  signOut(): void;
+  accessToken: string | null;
+  /** The access token to identify with right now, refreshed first if it is
+   *  about to expire (after sleep or an Android resume, the keeper's timers
+   *  were paused). Null when signed out or when the refresh fails or takes
+   *  too long. Never rejects: a caller must always be able to go on
+   *  anonymously. */
+  ensureFreshToken(): Promise<string | null>;
+}
+
+const Ctx = createContext<AuthValue | null>(null);
+
+export function useAuth(): AuthValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useAuth used outside AuthProvider');
+  return v;
+}
+
+const KEEPER_TICK_MS = 60_000;
+// How far ahead of actual expiry the keeper proactively refreshes the access
+// token. Matches the web's call site so both apps refresh on the same margin.
+const REFRESH_SKEW_MS = 2 * 60 * 1000;
+// Upper bound on the refresh done just before identifying to signaling. The
+// signaling nonce lives 60s; a refresh hanging on a dead network must not
+// eat it, so past this the connection goes on anonymously.
+const FRESH_TOKEN_TIMEOUT_MS = 10_000;
+
+export function AuthProvider(
+  { serverUrl, sessionActive, children }: { serverUrl: string; sessionActive: boolean; children: ReactNode },
+) {
+  const [user, setUser] = useState<DesktopUser | null>(null);
+  const [token, setToken] = useState<string | null>(() => getTokens()?.access ?? null);
+  const api = useMemo(() => makeAuthApi(serverUrl), [serverUrl]);
+  const lastActivity = useRef<number>(Date.now());
+  const userRef = useRef<DesktopUser | null>(null);
+  userRef.current = user;
+  // Bumped by every explicit sign-in and sign-out. The startup restore runs in
+  // the background; if either happens while it is in flight, its answer is
+  // about a session that no longer exists and must not be applied.
+  const epoch = useRef(0);
+
+  const signOut = useCallback(() => { epoch.current++; clear(); setUser(null); setToken(null); }, []);
+
+  const refresh = useMemo(() => createRefresher({
+    getTokens,
+    setTokens: (t) => { setTokens(t, true); setToken(t.access); },
+    clearTokens: clear,
+    // Only a refusal clears the stored pair. The keeper still signs out on
+    // any refresh failure (its catch calls signOut), but the startup restore
+    // must survive a launch with no network: wiping the tokens there would
+    // throw away a session that is still valid.
+    shouldClear: isRefused,
+    post: (rt) => api.refresh(rt),
+  }), [api]);
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    const res = await api.login(email, password);
+    epoch.current++;
+    // No "remember me" on desktop: storage is always persistent, unlike the
+    // web, which preserves a user choice this app does not offer.
+    setTokens({ access: res.access_token, refresh: res.refresh_token }, true);
+    setToken(res.access_token);
+    lastActivity.current = Date.now();
+    let me: DesktopUser;
+    try {
+      me = await api.me(res.access_token);
+    } catch (e) {
+      // The tokens are already stored. Left there, the startup restore would
+      // bring this failed sign-in back as a valid session on the next launch.
+      clear();
+      setToken(null);
+      throw e;
+    }
+    setUser(me);
+  }, [api]);
+
+  const ensureFreshToken = useCallback(async (): Promise<string | null> => {
+    if (!userRef.current) return null;
+    const tokens = getTokens();
+    if (!tokens) return null;
+    if (!tokenExpiringSoon(tokens.access, Date.now(), REFRESH_SKEW_MS)) return tokens.access;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        refresh(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('refresh timed out')), FRESH_TOKEN_TIMEOUT_MS);
+        }),
+      ]);
+      return getTokens()?.access ?? null;
+    } catch (e) {
+      // A refused refresh means the session is over; anything else (offline,
+      // slow server) just means this one connection goes anonymous.
+      if (isRefused(e)) signOut();
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }, [refresh, signOut]);
+
+  // Restore a stored session at startup. Fire-and-forget: hosting never
+  // waits on this, and nothing is shown while it runs. With no server URL yet
+  // (the agent status has not loaded) there is no one to ask; the effect
+  // runs again once the URL arrives.
+  useEffect(() => {
+    if (!serverUrl) return;
+    const stored = getTokens();
+    if (!stored) return;
+    const startEpoch = epoch.current;
+    let cancelled = false;
+    const stale = () => cancelled || epoch.current !== startEpoch;
+    (async () => {
+      let me: DesktopUser;
+      try {
+        try {
+          me = await api.me(stored.access);
+        } catch (e) {
+          // An expired access token is the normal case after a long time
+          // closed: refresh once and ask again.
+          if (!isRefused(e)) throw e;
+          await refresh();
+          const fresh = getTokens();
+          if (!fresh) throw e;
+          me = await api.me(fresh.access);
+        }
+      } catch (e) {
+        if (stale()) return;
+        // The server said no: the session is over. Anything else (offline,
+        // server down) keeps the tokens for a later launch; the UI stays
+        // signed out for now and a connect will offer the sign-in.
+        if (isRefused(e)) { clear(); setToken(null); }
+        return;
+      }
+      if (stale()) return;
+      lastActivity.current = Date.now();
+      setToken(getTokens()?.access ?? null);
+      setUser(me);
+    })();
+    return () => { cancelled = true; };
+  }, [api, serverUrl, refresh]);
+
+  // A live remote session counts as activity. Without this, a support session
+  // outlives the idle threshold while the user works inside the remote screen
+  // and never touches this app's own window, and the sign-out reads as a crash.
+  useEffect(() => { if (sessionActive) lastActivity.current = Date.now(); }, [sessionActive]);
+
+  // Outside a session, ordinary use of the window counts. Without this, someone
+  // signed in and clicking around the app for a day is signed out for being
+  // idle, which is plainly wrong. Passive listeners so this never delays input.
+  useEffect(() => {
+    const mark = () => { lastActivity.current = Date.now(); };
+    const events = ['mousedown', 'keydown', 'wheel', 'touchstart'] as const;
+    for (const e of events) window.addEventListener(e, mark, { passive: true });
+    return () => { for (const e of events) window.removeEventListener(e, mark); };
+  }, []);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      // Nothing to keep alive for an anonymous UI: tokens left in storage by
+      // a restore that could not reach the server are not a session yet.
+      if (!userRef.current) return;
+      const tokens = getTokens();
+      if (!tokens) return;
+      const now = Date.now();
+      if (!sessionActive && isIdleExpired(lastActivity.current, now, IDLE_THRESHOLD_MS)) {
+        signOut();
+        return;
+      }
+      if (tokenExpiringSoon(tokens.access, now, REFRESH_SKEW_MS)) {
+        refresh().catch(() => signOut());
+      }
+    }, KEEPER_TICK_MS);
+    return () => clearInterval(id);
+  }, [refresh, signOut, sessionActive]);
+
+  const value = useMemo<AuthValue>(
+    () => ({ user, signIn, signOut, accessToken: token, ensureFreshToken }),
+    [user, signIn, signOut, token, ensureFreshToken],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

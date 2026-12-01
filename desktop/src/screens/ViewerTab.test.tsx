@@ -45,11 +45,26 @@ vi.mock('../hooks/useWebRTC', () => ({
 
 // Avoid opening a real WebSocket to a fake signaling URL; these tests care
 // about the clipboard-write guard and the capability gate, not negotiation.
+const sentSignals = vi.hoisted(() => ({ current: [] as unknown[] }));
 vi.mock('../hooks/useSignaling', () => ({
   useSignaling: (_url: string, onMessage: (m: unknown) => void) => {
     capturedOnSignal.current = onMessage;
-    return { send: vi.fn() };
+    return { send: (m: unknown) => { sentSignals.current.push(m); } };
   },
+}));
+
+// Controllable auth state; the real AuthProvider is covered by its own tests.
+type FakeAuth = { user: unknown; accessToken: string | null; ensureFreshToken?: () => Promise<string | null> };
+const authState = vi.hoisted(() => ({
+  current: { user: null, accessToken: null } as FakeAuth,
+}));
+vi.mock('../auth/AuthContext', () => ({
+  // By default the "fresh" token is just the current one; tests that care
+  // about the refresh-before-identify path supply their own.
+  useAuth: () => ({
+    ensureFreshToken: async () => authState.current.accessToken,
+    ...authState.current,
+  }),
 }));
 
 let root: Root | null = null;
@@ -94,6 +109,8 @@ afterEach(() => {
   capturedOnSignal.current = undefined;
   fakeStream.current = null;
   sendInput.current = vi.fn();
+  sentSignals.current = [];
+  authState.current = { user: null, accessToken: null };
   vi.restoreAllMocks();
 });
 
@@ -227,4 +244,48 @@ describe('ViewerTab remote clipboard-write failures', () => {
 
     expect(toasts()).toHaveLength(2);
   }, 20000);
+});
+
+describe('ViewerTab identifies the viewer on the HMAC auth_response', () => {
+  /** Mount, answer a challenge, and return the auth_response that went out. */
+  async function answerChallenge() {
+    mount();
+    await act(async () => { await capturedOnSignal.current!({ type: 'challenge', nonce: 'abcd' }); });
+    await flush(20);
+    const m = sentSignals.current.find(x => (x as { type?: string }).type === 'auth_response');
+    expect(m, 'an auth_response must be sent').toBeDefined();
+    return m as Record<string, unknown>;
+  }
+
+  it('includes the access token when signed in', async () => {
+    authState.current = { user: { id: '1' }, accessToken: 'the-access-token' };
+    const m = await answerChallenge();
+    expect(m.token).toBe('the-access-token');
+  });
+
+  it('omits the token key entirely when signed out', async () => {
+    const m = await answerChallenge();
+    expect('token' in m).toBe(false);
+  });
+
+  it('omits the token while a token exists but no user was established', async () => {
+    // signIn stores the token before me() resolves; a failed me() leaves this state.
+    authState.current = { user: null, accessToken: 'half-signed-in' };
+    const m = await answerChallenge();
+    expect('token' in m).toBe(false);
+  });
+
+  it('sends the refreshed token when the current one was about to expire', async () => {
+    const ensureFreshToken = vi.fn(async () => 'the-fresh-token');
+    authState.current = { user: { id: '1' }, accessToken: 'the-stale-token', ensureFreshToken };
+    const m = await answerChallenge();
+    expect(ensureFreshToken).toHaveBeenCalled();
+    expect(m.token).toBe('the-fresh-token');
+  });
+
+  it('connects anonymously, with no token key, when the refresh fails', async () => {
+    authState.current = { user: { id: '1' }, accessToken: 'the-stale-token', ensureFreshToken: async () => null };
+    const m = await answerChallenge();
+    expect('token' in m).toBe(false);
+  });
 });

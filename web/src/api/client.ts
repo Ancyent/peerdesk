@@ -1,6 +1,5 @@
 import { getConfig } from '../config';
-import { singleFlight } from '../lib/singleFlight';
-import { getTokens, setTokens as storeSetTokens, clear as clearStore, getStorageKind } from '../auth/tokenStore';
+import { createRefresher, getTokens, setTokens as storeSetTokens, clear as clearStore, getStorageKind } from '@pd/auth';
 import i18n from '../i18n';
 
 export { storeSetTokens as setTokens };
@@ -16,17 +15,26 @@ export class ApiError extends Error {
 let onAuthFailure: (() => void) | null = null;
 export function setOnAuthFailure(cb: () => void) { onAuthFailure = cb; }
 
-export const refreshAccessToken = singleFlight(async (): Promise<void> => {
-  const tokens = getTokens();
-  if (!tokens) throw new ApiError(401, i18n.t('errors:noSession'));
-  const res = await fetch(`${getConfig().apiUrl}/auth/refresh`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_token: tokens.refresh }),
-  });
-  if (!res.ok) throw new ApiError(res.status, i18n.t('errors:refreshFailed'));
-  const data = await res.json();
-  const persist = getStorageKind() === 'local';
-  storeSetTokens({ access: data.access_token, refresh: data.refresh_token }, persist);
+export const refreshAccessToken = createRefresher({
+  getTokens,
+  // The stored preference, not a hard `true` — passing `true` unconditionally
+  // would move a non-remembered session's tokens from sessionStorage into
+  // localStorage on every refresh.
+  setTokens: (t) => storeSetTokens(t, getStorageKind() === 'local'),
+  clearTokens: clearStore,
+  // Only a refusal by the server ends the session here. A network error (a
+  // laptop waking before Wi-Fi is back) must not wipe it: the keeper swallows
+  // refresh failures on purpose, and the request() interceptor below still
+  // clears on any failure it cannot recover from.
+  shouldClear: (e) => e instanceof ApiError && (e.status === 401 || e.status === 403),
+  post: async (refreshToken) => {
+    const res = await fetch(`${getConfig().apiUrl}/auth/refresh`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (!res.ok) throw new ApiError(res.status, i18n.t('errors:refreshFailed'));
+    return res.json();
+  },
 });
 
 async function request<T>(path: string, options: RequestInit = {}, retried = false): Promise<T> {

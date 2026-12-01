@@ -1,6 +1,6 @@
 // web/src/types/messages.ts
 export type SignalingMessage =
-  | { type: 'join'; peer_id: string; password: string }
+  | { type: 'join'; peer_id: string; password: string; token?: string }
   | { type: 'joined'; viewer_id: string }
   | { type: 'offer'; sdp: string }
   | { type: 'answer'; sdp: string }
@@ -15,5 +15,5 @@ export type SignalingMessage =
   | { type: 'display_list'; displays: Array<{ index: number; width: number; height: number; is_primary: boolean }> }
   | { type: 'request_challenge'; peer_id: string }
   | { type: 'challenge'; nonce: string }
-  | { type: 'auth_response'; peer_id: string; response: string }
+  | { type: 'auth_response'; peer_id: string; response: string; token?: string }
   | { type: 'capabilities'; input: boolean; file_transfer: boolean; terminal: boolean };

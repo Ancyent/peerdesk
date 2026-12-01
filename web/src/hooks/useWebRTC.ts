@@ -2,7 +2,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { SignalingMessage } from '../types/messages';
 import { api } from '../api/client';
-import { getTokens } from '../auth/tokenStore';
+import { getTokens } from '@pd/auth';
 
 export function useWebRTC(
   sendSignaling: (msg: SignalingMessage) => void,
