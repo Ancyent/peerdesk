@@ -9,6 +9,11 @@ export interface RefreshDeps {
    *  build-time base URL, the desktop's comes from the agent's config at
    *  runtime, so the transport is injected rather than assumed. */
   post: (refreshToken: string) => Promise<{ access_token: string; refresh_token: string }>;
+  /** Decides whether a failed refresh ends the session. Defaults to always:
+   *  the desktop treats any failure as the end. The web passes a predicate
+   *  that clears only when the server refused, so a network blip (a laptop
+   *  waking with no Wi-Fi) does not wipe a session that is still valid. */
+  shouldClear?: (e: unknown) => boolean;
 }
 
 export function createRefresher(deps: RefreshDeps): () => Promise<void> {
@@ -22,7 +27,7 @@ export function createRefresher(deps: RefreshDeps): () => Promise<void> {
       // A refresh the server refused means the session is over. Leaving the
       // dead pair in storage would make every later request retry against a
       // token that can never work.
-      deps.clearTokens();
+      if (deps.shouldClear?.(e) ?? true) deps.clearTokens();
       throw e;
     }
   });

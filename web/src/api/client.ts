@@ -22,6 +22,11 @@ export const refreshAccessToken = createRefresher({
   // localStorage on every refresh.
   setTokens: (t) => storeSetTokens(t, getStorageKind() === 'local'),
   clearTokens: clearStore,
+  // Only a refusal by the server ends the session here. A network error (a
+  // laptop waking before Wi-Fi is back) must not wipe it: the keeper swallows
+  // refresh failures on purpose, and the request() interceptor below still
+  // clears on any failure it cannot recover from.
+  shouldClear: (e) => e instanceof ApiError && (e.status === 401 || e.status === 403),
   post: async (refreshToken) => {
     const res = await fetch(`${getConfig().apiUrl}/auth/refresh`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

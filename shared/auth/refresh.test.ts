@@ -27,6 +27,16 @@ describe('createRefresher', () => {
     expect(d.clearTokens).toHaveBeenCalled();
   });
 
+  it('keeps the tokens when shouldClear says the failure is not final', async () => {
+    const d = deps({
+      post: vi.fn(async () => { throw new TypeError('Failed to fetch'); }),
+      shouldClear: () => false,
+    });
+    await expect(createRefresher(d)()).rejects.toThrow('Failed to fetch');
+    expect(d.clearTokens).not.toHaveBeenCalled();
+    expect(d.getTokens()).toEqual({ access: 'old-access', refresh: 'the-refresh' });
+  });
+
   it('does not call the server when there is nothing to refresh', async () => {
     const d = deps({ getTokens: () => null });
     await expect(createRefresher(d)()).rejects.toThrow();

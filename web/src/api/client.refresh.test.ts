@@ -44,3 +44,23 @@ describe('request 401 handling', () => {
     expect(onFail).toHaveBeenCalled();
   });
 });
+
+describe('refreshAccessToken failure policy', () => {
+  it('keeps the stored tokens when the refresh fails on a network error', async () => {
+    const { refreshAccessToken, setTokens } = await import('./client');
+    const { getTokens } = await import('@pd/auth');
+    setTokens({ access: 'old', refresh: 'r1' }, true);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    await expect(refreshAccessToken()).rejects.toThrow();
+    expect(getTokens()).toEqual({ access: 'old', refresh: 'r1' });
+  });
+
+  it('clears the stored tokens when the server refuses the refresh', async () => {
+    const { refreshAccessToken, setTokens } = await import('./client');
+    const { getTokens } = await import('@pd/auth');
+    setTokens({ access: 'old', refresh: 'r1' }, true);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 401 })));
+    await expect(refreshAccessToken()).rejects.toThrow();
+    expect(getTokens()).toBeNull();
+  });
+});
