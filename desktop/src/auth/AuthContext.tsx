@@ -4,7 +4,7 @@ import {
   getTokens, setTokens, clear, createRefresher,
   tokenExpiringSoon, isIdleExpired, IDLE_THRESHOLD_MS,
 } from '@pd/auth';
-import { makeAuthApi, type DesktopUser } from './api';
+import { makeAuthApi, isRefused, type DesktopUser } from './api';
 
 interface AuthValue {
   user: DesktopUser | null;
@@ -33,25 +33,88 @@ export function AuthProvider(
   const [token, setToken] = useState<string | null>(() => getTokens()?.access ?? null);
   const api = useMemo(() => makeAuthApi(serverUrl), [serverUrl]);
   const lastActivity = useRef<number>(Date.now());
+  const userRef = useRef<DesktopUser | null>(null);
+  userRef.current = user;
+  // Bumped by every explicit sign-in and sign-out. The startup restore runs in
+  // the background; if either happens while it is in flight, its answer is
+  // about a session that no longer exists and must not be applied.
+  const epoch = useRef(0);
 
-  const signOut = useCallback(() => { clear(); setUser(null); setToken(null); }, []);
+  const signOut = useCallback(() => { epoch.current++; clear(); setUser(null); setToken(null); }, []);
 
   const refresh = useMemo(() => createRefresher({
     getTokens,
     setTokens: (t) => { setTokens(t, true); setToken(t.access); },
     clearTokens: clear,
+    // Only a refusal clears the stored pair. The keeper still signs out on
+    // any refresh failure (its catch calls signOut), but the startup restore
+    // must survive a launch with no network: wiping the tokens there would
+    // throw away a session that is still valid.
+    shouldClear: isRefused,
     post: (rt) => api.refresh(rt),
   }), [api]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const res = await api.login(email, password);
+    epoch.current++;
     // No "remember me" on desktop: storage is always persistent, unlike the
     // web, which preserves a user choice this app does not offer.
     setTokens({ access: res.access_token, refresh: res.refresh_token }, true);
     setToken(res.access_token);
     lastActivity.current = Date.now();
-    setUser(await api.me(res.access_token));
+    let me: DesktopUser;
+    try {
+      me = await api.me(res.access_token);
+    } catch (e) {
+      // The tokens are already stored. Left there, the startup restore would
+      // bring this failed sign-in back as a valid session on the next launch.
+      clear();
+      setToken(null);
+      throw e;
+    }
+    setUser(me);
   }, [api]);
+
+  // Restore a stored session at startup. Fire-and-forget: hosting never
+  // waits on this, and nothing is shown while it runs. With no server URL yet
+  // (the agent status has not loaded) there is no one to ask; the effect
+  // runs again once the URL arrives.
+  useEffect(() => {
+    if (!serverUrl) return;
+    const stored = getTokens();
+    if (!stored) return;
+    const startEpoch = epoch.current;
+    let cancelled = false;
+    const stale = () => cancelled || epoch.current !== startEpoch;
+    (async () => {
+      let me: DesktopUser;
+      try {
+        try {
+          me = await api.me(stored.access);
+        } catch (e) {
+          // An expired access token is the normal case after a long time
+          // closed: refresh once and ask again.
+          if (!isRefused(e)) throw e;
+          await refresh();
+          const fresh = getTokens();
+          if (!fresh) throw e;
+          me = await api.me(fresh.access);
+        }
+      } catch (e) {
+        if (stale()) return;
+        // The server said no: the session is over. Anything else (offline,
+        // server down) keeps the tokens for a later launch; the UI stays
+        // signed out for now and a connect will offer the sign-in.
+        if (isRefused(e)) { clear(); setToken(null); }
+        return;
+      }
+      if (stale()) return;
+      lastActivity.current = Date.now();
+      setToken(getTokens()?.access ?? null);
+      setUser(me);
+    })();
+    return () => { cancelled = true; };
+  }, [api, serverUrl, refresh]);
 
   // A live remote session counts as activity. Without this, a support session
   // outlives the idle threshold while the user works inside the remote screen
@@ -70,6 +133,9 @@ export function AuthProvider(
 
   useEffect(() => {
     const id = setInterval(() => {
+      // Nothing to keep alive for an anonymous UI: tokens left in storage by
+      // a restore that could not reach the server are not a session yet.
+      if (!userRef.current) return;
       const tokens = getTokens();
       if (!tokens) return;
       const now = Date.now();

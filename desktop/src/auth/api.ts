@@ -4,6 +4,22 @@ export interface DesktopUser {
   name: string | null;
 }
 
+/** A non-ok HTTP answer. Carries the status so callers can tell a server that
+ *  refused (401/403: the session is over) from one that merely failed, and
+ *  both from a network error (a plain TypeError from fetch). */
+export class AuthHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** True only when the server answered and said no. */
+export function isRefused(e: unknown): boolean {
+  return e instanceof AuthHttpError && (e.status === 401 || e.status === 403);
+}
+
 /** The desktop's server URL is not a build constant: it comes from the agent's
  *  config, which the user sets at deploy time. So the API surface is built per
  *  URL rather than imported as a module singleton. */
@@ -16,7 +32,7 @@ export function makeAuthApi(serverUrl: string) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`${path} failed: ${res.status}`);
+    if (!res.ok) throw new AuthHttpError(res.status, `${path} failed: ${res.status}`);
     return res.json() as Promise<T>;
   }
 
@@ -29,7 +45,7 @@ export function makeAuthApi(serverUrl: string) {
       const res = await fetch(`${base}/users/me`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
-      if (!res.ok) throw new Error(`users/me failed: ${res.status}`);
+      if (!res.ok) throw new AuthHttpError(res.status, `users/me failed: ${res.status}`);
       return res.json() as Promise<DesktopUser>;
     },
   };

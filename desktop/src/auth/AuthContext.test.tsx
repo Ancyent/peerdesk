@@ -2,7 +2,10 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { getTokens, setTokens } from '@pd/auth';
 import { AuthProvider, useAuth } from './AuthContext';
+
+function seedTokens(access: string, refresh: string) { setTokens({ access, refresh }, true); }
 
 let root: Root | null = null;
 let host: HTMLDivElement;
@@ -156,5 +159,104 @@ describe('desktop AuthContext', () => {
     await act(async () => { vi.advanceTimersByTime(KEEPER_TICK_MS); }); // one keeper tick
     expect(refreshCallCount(fetchMock)).toBe(1);
     vi.useRealTimers();
+  });
+
+  describe('restoring a stored session at startup', () => {
+    const user = { id: '1', email: 'ana@example.com', name: 'Ana' };
+    const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body } as Response);
+    const no = (status: number) => ({ ok: false, status, json: async () => ({}) } as Response);
+
+    it('signs the user back in when the stored token is still good', async () => {
+      seedTokens('stored-access', 'stored-refresh');
+      const fetchMock = vi.fn(async () => ok(user));
+      vi.stubGlobal('fetch', fetchMock);
+      const auth = mount();
+      await vi.waitFor(() => expect(host.textContent).toBe('ana@example.com'));
+      expect(auth().accessToken).toBe('stored-access');
+      expect(fetchMock).toHaveBeenCalledWith('http://server.example/api/users/me',
+        { headers: { Authorization: 'Bearer stored-access' } });
+    });
+
+    it('refreshes once and retries when the stored access token has expired', async () => {
+      seedTokens('expired-access', 'stored-refresh');
+      vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: RequestInit) => {
+        const u = String(url);
+        if (u.endsWith('/auth/refresh')) return ok({ access_token: 'fresh-access', refresh_token: 'fresh-refresh' });
+        const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+        return auth === 'Bearer fresh-access' ? ok(user) : no(401);
+      }));
+      const auth = mount();
+      await vi.waitFor(() => expect(host.textContent).toBe('ana@example.com'));
+      expect(auth().accessToken).toBe('fresh-access');
+      expect(getTokens()).toEqual({ access: 'fresh-access', refresh: 'fresh-refresh' });
+    });
+
+    it('clears the stored tokens when the server refuses the session', async () => {
+      seedTokens('dead-access', 'dead-refresh');
+      const fetchMock = vi.fn(async () => no(401));
+      vi.stubGlobal('fetch', fetchMock);
+      const auth = mount();
+      await vi.waitFor(() => expect(getTokens()).toBeNull());
+      expect(host.textContent).toBe('anonymous');
+      expect(auth().accessToken).toBeNull();
+      // me, refresh: and no second me once the refresh was refused
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('clears the stored tokens when the account is refused even after a good refresh', async () => {
+      // e.g. a deactivated account: the refresh endpoint still answers, but
+      // /users/me says no with the fresh token too.
+      seedTokens('stored-access', 'stored-refresh');
+      vi.stubGlobal('fetch', vi.fn(async (url: unknown) =>
+        String(url).endsWith('/auth/refresh')
+          ? ok({ access_token: 'fresh-access', refresh_token: 'fresh-refresh' })
+          : no(403)));
+      mount();
+      await vi.waitFor(() => expect(getTokens()).toBeNull());
+      expect(host.textContent).toBe('anonymous');
+    });
+
+    it('keeps the stored tokens on a network error and stays signed out', async () => {
+      seedTokens('stored-access', 'stored-refresh');
+      const fetchMock = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+      vi.stubGlobal('fetch', fetchMock);
+      mount();
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+      expect(host.textContent).toBe('anonymous');
+      expect(getTokens()).toEqual({ access: 'stored-access', refresh: 'stored-refresh' });
+    });
+
+    it('does not run the keeper while nobody is signed in', async () => {
+      // Tokens the restore could not validate (offline launch) are not a
+      // session; refreshing them every minute for an anonymous UI is wasted
+      // traffic and keeps a dead pair looking alive.
+      vi.useFakeTimers();
+      seedTokens(makeToken(30), 'stored-refresh'); // inside the skew window
+      const fetchMock = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+      vi.stubGlobal('fetch', fetchMock);
+      mount();
+      await act(async () => { await Promise.resolve(); });
+      const before = fetchMock.mock.calls.length;
+      await act(async () => { vi.advanceTimersByTime(5 * KEEPER_TICK_MS); });
+      expect(refreshCallCount(fetchMock)).toBe(0);
+      expect(fetchMock.mock.calls.length).toBe(before);
+      vi.useRealTimers();
+    });
+  });
+
+  it('leaves nothing stored when sign-in fails after the tokens arrived', async () => {
+    // The login succeeded but /users/me did not. Left in storage, the tokens
+    // would come back as a valid session at the next launch's restore.
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) =>
+      String(url).endsWith('/auth/login')
+        ? ({ ok: true, status: 200, json: async () => ({ access_token: 'a', refresh_token: 'r' }) } as Response)
+        : ({ ok: false, status: 500, json: async () => ({}) } as Response)));
+    const auth = mount();
+    await act(async () => { await expect(auth().signIn('ana@example.com', 'pw')).rejects.toThrow(); });
+    expect(getTokens()).toBeNull();
+    expect(localStorage.length).toBe(0);
+    expect(auth().accessToken).toBeNull();
+    expect(host.textContent).toBe('anonymous');
   });
 });
