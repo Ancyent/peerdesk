@@ -10,3 +10,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check for Romanian in cleaned areas
         run: bash scripts/check-no-romanian.sh
+      - name: Check PowerShell files are ASCII (Windows PowerShell 5.1 misreads UTF-8)
+        run: bash scripts/check-ps1-ascii.sh

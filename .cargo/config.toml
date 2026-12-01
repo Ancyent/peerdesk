@@ -1,0 +1,10 @@
+# Link the C runtime statically on Windows (MSVC). Without this the agent
+# imports VCRUNTIME140.dll and exits with 0xC0000135 (DLL not found) on any
+# Windows that lacks the Visual C++ Redistributable -- i.e. every clean
+# install. The Tauri viewer already does this via tauri-build's
+# static_vcruntime; the agent is not a Tauri app and must opt in here.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
