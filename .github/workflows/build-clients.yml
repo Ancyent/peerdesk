@@ -178,6 +178,10 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          # The default also installs the legacy 'tools' package, which
+          # cmdline-tools 16 no longer has; sdkmanager then exits 1.
+          packages: platform-tools
       - name: Install Android NDK
         run: sdkmanager "ndk;26.1.10909125"
       - name: Install Rust Android targets
