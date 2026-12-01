@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import pytest
 import json
 from unittest.mock import AsyncMock
@@ -342,9 +344,9 @@ async def test_the_takeover_message_omits_the_name_when_unknown():
 def _hmac_viewer_flow(monkeypatch, auth_extra, identity):
     """Drive request_challenge -> auth_response through the real endpoint.
 
-    Returns (main, viewer_id, pending message) after the agent saw viewer_pending.
+    Returns (stored, resolver) once the agent has seen viewer_pending: the
+    identity main.py recorded for that viewer, and the mocked resolve_viewer.
     """
-    import session as session_module
     from session import compute_hmac_key
 
     main, fake, client = _ws_test_client(monkeypatch)
@@ -354,7 +356,6 @@ def _hmac_viewer_flow(monkeypatch, auth_extra, identity):
     monkeypatch.setattr(main, "generate_nonce", lambda: "nonce-1")
     resolver = AsyncMock(return_value=identity)
     monkeypatch.setattr(main, "resolve_viewer", resolver)
-    import hmac, hashlib
     response = hmac.new(hmac_key.encode(), b"nonce-1", hashlib.sha256).hexdigest()
 
     with client.websocket_connect("/ws") as agent_ws:
