@@ -9,6 +9,7 @@ from typing import Optional
 import redis.asyncio as aioredis
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from identity import resolve_viewer
 from session import (
     ConnectionState,
     forward_to_peer,
@@ -150,7 +151,12 @@ async def websocket_endpoint(ws: WebSocket):
                         await ws.send_json({"type": "error", "code": "hmac_not_configured"})
                     elif verify_challenge_response(nonce_str, response, stored_key):
                         audit_log("connection_attempt", peer_id_req, viewer_ip, "approved", method="hmac")
-                        viewer_id = await handle_viewer_authenticated(state, redis_client, peer_id_req, ws, viewer_ip)
+                        # Optional: names the viewer to the host. A missing or bad token
+                        # resolves to None (never raises) and the viewer stays anonymous.
+                        identity = await resolve_viewer(data.get("token"))
+                        viewer_id = await handle_viewer_authenticated(
+                            state, redis_client, peer_id_req, ws, viewer_ip, identity=identity
+                        )
                     else:
                         audit_log("connection_attempt", peer_id_req, viewer_ip, "auth_failed", method="hmac")
                         await ws.send_json({"type": "error", "code": "auth_failed"})
