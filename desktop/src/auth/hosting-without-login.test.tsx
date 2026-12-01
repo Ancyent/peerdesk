@@ -36,6 +36,14 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => { root?.unmount(); }); host.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
 
+/** No login at startup. The LoginModal goes through @pd/ui's Modal, which
+ *  portals to document.body, so look there rather than in the app root. */
+function expectNoSignInUi() {
+  expect(document.body.querySelector('input[type="email"]'), 'no email field at startup').toBeNull();
+  expect(document.body.querySelector('input[type="password"]'), 'no password field at startup').toBeNull();
+  expect(document.body.querySelector('[role="dialog"]'), 'no dialog at startup').toBeNull();
+}
+
 describe('the hosting role does not require an account', () => {
   it('starts the agent with nobody signed in', async () => {
     // THE GUARD. Every existing installation hosts with no account, including
@@ -45,9 +53,9 @@ describe('the hosting role does not require an account', () => {
       root = createRoot(host);
       root.render(<App />);
     });
-    await act(async () => { await new Promise(r => setTimeout(r, 20)); });
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('start_agent'));
     expect(localStorage.length, 'precondition: no tokens in storage').toBe(0);
-    expect(invoke).toHaveBeenCalledWith('start_agent');
+    expectNoSignInUi();
   });
 
   it('starts the agent while a stored session is still being restored', async () => {
@@ -67,6 +75,7 @@ describe('the hosting role does not require an account', () => {
       root.render(<App />);
     });
     await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('start_agent'));
+    expectNoSignInUi();
     // The restore really is in flight (otherwise this proves nothing).
     await vi.waitFor(() => expect(fetchMock.mock.calls.some(c => String(c[0]).endsWith('/api/users/me'))).toBe(true));
   });
