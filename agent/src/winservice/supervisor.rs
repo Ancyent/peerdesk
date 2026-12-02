@@ -79,6 +79,8 @@ impl Supervisor {
             Event::ConsoleSession(None) => Action::Wait(Duration::from_millis(500)),
             Event::ConsoleSession(Some(session)) => match self.running {
                 None => {
+                    // A fresh launch already targets the current session.
+                    self.session_change_pending = false;
                     self.running = Some(session);
                     Action::Launch { session }
                 }
@@ -178,5 +180,21 @@ mod tests {
         s.handle(Event::SessionChanged);
         s.handle(Event::ConsoleSession(Some(1)));
         assert_eq!(s.handle(Event::ConsoleSession(Some(1))), Action::Wait(S(1)));
+    }
+
+    #[test]
+    fn stale_pending_does_not_kill_fresh_launch() {
+        let mut s = Supervisor::new();
+        assert_eq!(s.handle(Event::SessionChanged), Action::Wait(Duration::ZERO));
+        assert_eq!(s.handle(Event::ConsoleSession(Some(1))), Action::Launch { session: 1 });
+        assert_eq!(s.handle(Event::ConsoleSession(Some(1))), Action::Wait(S(1)));
+    }
+
+    #[test]
+    fn backoff_not_reset_at_59s() {
+        let mut b = Backoff::new();
+        b.on_exit(S(1));
+        b.on_exit(S(1));
+        assert_eq!(b.on_exit(S(59)), S(4));
     }
 }
