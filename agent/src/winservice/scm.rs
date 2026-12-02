@@ -1,0 +1,251 @@
+//! SCM entry point for `peerdesk-agent.exe --service` (session 0, LocalSystem).
+//!
+//! The service does no remote-access work itself: it keeps exactly one
+//! `--session-helper` running in the active console session, driven by the
+//! pure [`Supervisor`]. The loop waits on (helper process handle | control
+//! event | timeout) and turns whichever fires into a supervisor `Event`.
+
+use super::launch::{spawn_helper, HelperProcess};
+use super::supervisor::{Action, Event, Supervisor};
+use crate::service::SERVICE_NAME;
+use anyhow::{Context, Result};
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::sync::mpsc;
+use std::time::Duration;
+use windows_service::service::{
+    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus,
+    ServiceType, SessionChangeReason,
+};
+use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
+use windows_service::{define_windows_service, service_dispatcher};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows_sys::Win32::System::RemoteDesktop::WTSGetActiveConsoleSessionId;
+use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects};
+
+/// How long a terminated helper gets to disappear before we move on.
+const TERMINATE_GRACE: Duration = Duration::from_secs(5);
+/// Poll interval after a successful launch (matches the supervisor's steady state).
+const STEADY_POLL: Duration = Duration::from_secs(1);
+
+define_windows_service!(ffi_service_main, service_main);
+
+/// Hand the main thread to the SCM dispatcher. Blocks until the service stops.
+pub fn run_dispatcher() -> Result<()> {
+    service_dispatcher::start(SERVICE_NAME, ffi_service_main)
+        .context("StartServiceCtrlDispatcher (run --service only from the SCM)")?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ctl {
+    Stop,
+    SessionChanged,
+}
+
+/// Auto-reset Win32 event used to wake the loop from the control handler.
+struct WakeEvent(HANDLE);
+unsafe impl Send for WakeEvent {}
+unsafe impl Sync for WakeEvent {}
+impl Drop for WakeEvent {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+fn service_main(_args: Vec<OsString>) {
+    let dir = crate::machine::default_dir();
+    let fresh = !dir.exists();
+    let _ = std::fs::create_dir_all(&dir);
+    if fresh {
+        // Installed some other way than --install-service: lock the dir down
+        // before anything (logs, config) is written into it.
+        let _ = super::acl::secure_machine_dir(&dir);
+    }
+    let _guard = crate::logging::init_file_at(&crate::machine::logs_dir(&dir), "service").ok();
+    if let Err(e) = run_service() {
+        tracing::error!("service failed: {e:#}");
+    }
+}
+
+fn run_service() -> Result<()> {
+    let wake = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+    if wake.is_null() {
+        anyhow::bail!("CreateEventW failed: {}", std::io::Error::last_os_error());
+    }
+    let wake = std::sync::Arc::new(WakeEvent(wake));
+    let (tx, rx) = mpsc::channel::<Ctl>();
+
+    let handler_wake = wake.clone();
+    let handler = move |control: ServiceControl| -> ServiceControlHandlerResult {
+        let ctl = match control {
+            ServiceControl::Stop | ServiceControl::Shutdown => Some(Ctl::Stop),
+            ServiceControl::SessionChange(p) => match p.reason {
+                SessionChangeReason::ConsoleConnect
+                | SessionChangeReason::ConsoleDisconnect
+                | SessionChangeReason::SessionLogon
+                | SessionChangeReason::SessionLogoff => Some(Ctl::SessionChanged),
+                // Lock/unlock (and remote-session churn) keep the same console
+                // session: the helper follows the desktop switch itself.
+                _ => None,
+            },
+            ServiceControl::Interrogate => return ServiceControlHandlerResult::NoError,
+            _ => return ServiceControlHandlerResult::NotImplemented,
+        };
+        if let Some(c) = ctl {
+            let _ = tx.send(c);
+            unsafe { SetEvent(handler_wake.0) };
+        }
+        ServiceControlHandlerResult::NoError
+    };
+
+    let status = service_control_handler::register(SERVICE_NAME, handler)
+        .context("RegisterServiceCtrlHandlerEx")?;
+    let set = |state: ServiceState, accept: ServiceControlAccept| {
+        status.set_service_status(ServiceStatus {
+            service_type: ServiceType::OWN_PROCESS,
+            current_state: state,
+            controls_accepted: accept,
+            exit_code: ServiceExitCode::Win32(0),
+            checkpoint: 0,
+            wait_hint: Duration::from_secs(10),
+            process_id: None,
+        })
+    };
+    set(
+        ServiceState::Running,
+        ServiceControlAccept::STOP
+            | ServiceControlAccept::SHUTDOWN
+            | ServiceControlAccept::SESSION_CHANGE,
+    )
+    .context("set RUNNING")?;
+    tracing::info!("service started (pid {})", std::process::id());
+
+    let result = supervise(wake.0, &rx);
+
+    let _ = set(ServiceState::StopPending, ServiceControlAccept::empty());
+    tracing::info!("service stopping");
+    let _ = set(ServiceState::Stopped, ServiceControlAccept::empty());
+    result
+}
+
+fn console_session() -> Option<u32> {
+    match unsafe { WTSGetActiveConsoleSessionId() } {
+        0xFFFF_FFFF => None,
+        id => Some(id),
+    }
+}
+
+enum Woke {
+    Control,
+    HelperExited,
+    Timeout,
+}
+
+fn wait(wake: HANDLE, helper: Option<&HelperProcess>, timeout: Duration) -> Woke {
+    let mut handles = vec![wake];
+    if let Some(h) = helper {
+        handles.push(h.handle());
+    }
+    let ms = timeout.as_millis().min(u32::MAX as u128 - 1) as u32;
+    let r = unsafe { WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, ms) };
+    match r {
+        x if x == WAIT_OBJECT_0 => Woke::Control,
+        x if x == WAIT_OBJECT_0 + 1 => Woke::HelperExited,
+        // WAIT_TIMEOUT, or WAIT_FAILED (should not happen; re-poll after the timeout).
+        _ => {
+            if r != windows_sys::Win32::Foundation::WAIT_TIMEOUT {
+                tracing::warn!(
+                    "WaitForMultipleObjects returned {r:#x}: {}",
+                    std::io::Error::last_os_error()
+                );
+                std::thread::sleep(timeout.max(Duration::from_millis(100)));
+            }
+            Woke::Timeout
+        }
+    }
+}
+
+fn launch(
+    session: u32,
+    exe: &std::path::Path,
+    helper: &mut Option<HelperProcess>,
+    queue: &mut VecDeque<Event>,
+) {
+    match spawn_helper(session, exe) {
+        Ok(h) => {
+            tracing::info!("helper launched in session {session} (pid {})", h.pid());
+            *helper = Some(h);
+        }
+        Err(e) => {
+            tracing::warn!("helper launch in session {session} failed: {e:#}");
+            // A failed launch counts as an immediate exit so the backoff applies.
+            queue.push_back(Event::HelperExited {
+                uptime: Duration::ZERO,
+            });
+        }
+    }
+}
+
+fn stop_helper(helper: &mut Option<HelperProcess>, why: &str) {
+    if let Some(h) = helper.take() {
+        tracing::info!("terminating helper pid {} ({why})", h.pid());
+        h.terminate(TERMINATE_GRACE);
+    }
+}
+
+/// The supervision loop. Returns when a Stop/Shutdown control arrives.
+fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<()> {
+    let exe = std::env::current_exe().context("current_exe")?;
+    let mut sup = Supervisor::new();
+    let mut helper: Option<HelperProcess> = None;
+    let mut queue: VecDeque<Event> = VecDeque::from([Event::ConsoleSession(console_session())]);
+    let mut timeout = Duration::ZERO;
+
+    loop {
+        if let Some(ev) = queue.pop_front() {
+            match sup.handle(ev) {
+                Action::Launch { session } => {
+                    timeout = STEADY_POLL;
+                    launch(session, &exe, &mut helper, &mut queue);
+                }
+                Action::TerminateThenLaunch { session } => {
+                    timeout = STEADY_POLL;
+                    stop_helper(&mut helper, "console session changed");
+                    launch(session, &exe, &mut helper, &mut queue);
+                }
+                Action::Wait(d) => timeout = d,
+                Action::TerminateAndExit => {
+                    stop_helper(&mut helper, "service stop");
+                    return Ok(());
+                }
+            }
+            continue;
+        }
+
+        match wait(wake, helper.as_ref(), timeout) {
+            Woke::Control => {
+                let ctls: Vec<Ctl> = rx.try_iter().collect();
+                if ctls.contains(&Ctl::Stop) {
+                    queue.push_front(Event::Stop);
+                } else if ctls.contains(&Ctl::SessionChanged) {
+                    tracing::info!("console session change notified");
+                    queue.push_back(Event::SessionChanged);
+                }
+            }
+            Woke::HelperExited => {
+                if let Some(h) = helper.take() {
+                    let uptime = h.started_at().elapsed();
+                    tracing::info!(
+                        "helper pid {} exited (code {:#x}) after {:.1}s",
+                        h.pid(),
+                        h.exit_code().unwrap_or(0),
+                        uptime.as_secs_f32()
+                    );
+                    queue.push_back(Event::HelperExited { uptime });
+                }
+            }
+            Woke::Timeout => queue.push_back(Event::ConsoleSession(console_session())),
+        }
+    }
+}

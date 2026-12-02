@@ -42,16 +42,27 @@ pub fn migrate_from_user(user_cfg: &Path, user_settings: &Path, machine_dir: &Pa
     } else if user_cfg.exists() {
         std::fs::create_dir_all(machine_dir)
             .with_context(|| format!("create {}", machine_dir.display()))?;
-        std::fs::copy(user_cfg, &m_cfg).context("copy user config to machine dir")?;
+        copy_atomic(user_cfg, &m_cfg).context("copy user config to machine dir")?;
         Migration::Copied
     } else {
         Migration::NothingToCopy
     };
     if result != Migration::NothingToCopy && !m_set.exists() && user_settings.exists() {
         std::fs::create_dir_all(machine_dir)?;
-        std::fs::copy(user_settings, &m_set).context("copy user settings to machine dir")?;
+        copy_atomic(user_settings, &m_set).context("copy user settings to machine dir")?;
     }
     Ok(result)
+}
+
+/// Copy to `<dst>.tmp`, then rename over `dst`: a crash never leaves a
+/// half-written config (it holds the identity and the api_key).
+fn copy_atomic(src: &Path, dst: &Path) -> Result<()> {
+    let mut tmp = dst.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::copy(src, &tmp)?;
+    std::fs::rename(&tmp, dst)?;
+    Ok(())
 }
 
 /// Public agent status; must never carry secrets.
@@ -146,6 +157,7 @@ mod tests {
         assert_eq!(got.api_key.as_deref(), Some("pd_x"));
         assert_eq!(got.hmac_key.as_deref(), Some("hk"));
         assert_eq!(got.pending_token.as_deref(), Some("tok"));
+        assert!(!m.join("config.json.tmp").exists());
     }
 
     #[test]

@@ -33,6 +33,35 @@ pub fn uninstall_service() -> Result<()> {
     bail!("Service uninstall is only supported on Linux and Windows.")
 }
 
+/// Installed state of the `peerdesk-agent` system service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceState {
+    NotInstalled,
+    Running,
+    /// Installed but not running (includes start/stop pending).
+    Stopped,
+}
+
+/// Query the Windows SCM for the service. Non-Windows: always `NotInstalled`
+/// (the systemd unit is not consulted; the machine-config switch is Windows-only).
+pub fn service_state() -> ServiceState {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_service::service::ServiceState as S;
+        match query_raw_state() {
+            Ok(None) => ServiceState::NotInstalled,
+            Ok(Some(S::Running)) => ServiceState::Running,
+            Ok(Some(_)) => ServiceState::Stopped,
+            // Exists but cannot be queried (e.g. access denied): treat as installed.
+            Err(_) => ServiceState::Stopped,
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        ServiceState::NotInstalled
+    }
+}
+
 // ── Linux (systemd) ───────────────────────────────────────────────────────────
 
 #[cfg(target_os = "linux")]
@@ -94,43 +123,143 @@ fn uninstall_systemd() -> Result<()> {
 // ── Windows (sc.exe) ──────────────────────────────────────────────────────────
 
 #[cfg(target_os = "windows")]
+const INSTALL_START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+#[cfg(target_os = "windows")]
+const UNINSTALL_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[cfg(target_os = "windows")]
 fn install_windows_service(exe_path: &str) -> Result<()> {
-    let binpath = format!("\"{}\" --silent", exe_path);
+    let binpath = format!("\"{exe_path}\" --service");
+    let verb = match service_state() {
+        ServiceState::NotInstalled => "create",
+        ServiceState::Running => {
+            // Reinstall over a running service: stop it so the new binpath and
+            // the rewritten config take effect on the start below.
+            run_cmd("sc", &["stop", SERVICE_NAME]).ok();
+            if !wait_for_stopped(UNINSTALL_STOP_TIMEOUT) {
+                bail!("Service '{SERVICE_NAME}' did not stop for the reinstall");
+            }
+            "config"
+        }
+        ServiceState::Stopped => "config",
+    };
     run_cmd(
         "sc",
-        &[
-            "create",
-            SERVICE_NAME,
-            &format!("binpath={}", binpath),
-            "start=auto",
-        ],
+        &[verb, SERVICE_NAME, "binpath=", &binpath, "start=", "auto"],
     )?;
     run_cmd(
         "sc",
         &["description", SERVICE_NAME, "PeerDesk Remote Access Agent"],
     )?;
+    run_cmd(
+        "sc",
+        &[
+            "failure",
+            SERVICE_NAME,
+            "reset=",
+            "60",
+            "actions=",
+            "restart/5000/restart/5000/restart/5000",
+        ],
+    )?;
     run_cmd("sc", &["start", SERVICE_NAME])?;
-    println!("Service '{}' installed and started.", SERVICE_NAME);
+    if !wait_for_state(INSTALL_START_TIMEOUT, |s| s == ServiceState::Running) {
+        bail!(
+            "Service '{SERVICE_NAME}' did not reach RUNNING within {}s",
+            INSTALL_START_TIMEOUT.as_secs()
+        );
+    }
+    println!("Service '{SERVICE_NAME}' installed and running.");
     Ok(())
 }
 
 #[cfg(target_os = "windows")]
 fn uninstall_windows_service() -> Result<()> {
+    if service_state() == ServiceState::NotInstalled {
+        println!("Service '{SERVICE_NAME}' is not installed.");
+        return Ok(());
+    }
     run_cmd("sc", &["stop", SERVICE_NAME]).ok();
+    if !wait_for_stopped(UNINSTALL_STOP_TIMEOUT) {
+        bail!(
+            "Service '{SERVICE_NAME}' did not stop within {}s",
+            UNINSTALL_STOP_TIMEOUT.as_secs()
+        );
+    }
     run_cmd("sc", &["delete", SERVICE_NAME])?;
-    println!("Service '{}' removed.", SERVICE_NAME);
+    println!("Service '{SERVICE_NAME}' removed.");
     Ok(())
+}
+
+/// Poll `service_state()` every 250 ms until `done` holds or `timeout` passes.
+#[cfg(target_os = "windows")]
+fn wait_for_state(timeout: std::time::Duration, done: impl Fn(ServiceState) -> bool) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if done(service_state()) {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+/// Wait for SERVICE_STOPPED exactly (STOP_PENDING is not enough to delete
+/// cleanly: the helper may still be running).
+#[cfg(target_os = "windows")]
+fn wait_for_stopped(timeout: std::time::Duration) -> bool {
+    use windows_service::service::ServiceState as S;
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match query_raw_state() {
+            Ok(None) | Ok(Some(S::Stopped)) => return true,
+            _ => {}
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+/// Raw SCM state; `Ok(None)` when the service does not exist.
+#[cfg(target_os = "windows")]
+fn query_raw_state() -> Result<Option<windows_service::service::ServiceState>> {
+    use windows_service::service::ServiceAccess;
+    use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
+    const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
+
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        .context("open service manager")?;
+    let service = match manager.open_service(SERVICE_NAME, ServiceAccess::QUERY_STATUS) {
+        Ok(s) => s,
+        Err(windows_service::Error::Winapi(e))
+            if e.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST) =>
+        {
+            return Ok(None)
+        }
+        Err(e) => return Err(anyhow::anyhow!("open service {SERVICE_NAME}: {e}")),
+    };
+    Ok(Some(service.query_status().context("query service status")?.current_state))
 }
 
 // ── Shared ────────────────────────────────────────────────────────────────────
 
 fn run_cmd(program: &str, args: &[&str]) -> Result<()> {
-    let status = std::process::Command::new(program)
+    let out = std::process::Command::new(program)
         .args(args)
-        .status()
+        .output()
         .with_context(|| format!("Failed to run: {program} {}", args.join(" ")))?;
-    if !status.success() {
-        bail!("{program} {} exited with {status}", args.join(" "));
+    if !out.status.success() {
+        bail!(
+            "{program} {} exited with {}: {}{}",
+            args.join(" "),
+            out.status,
+            String::from_utf8_lossy(&out.stdout).trim(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
     }
     Ok(())
 }
@@ -142,6 +271,12 @@ mod tests {
     #[test]
     fn service_name_is_constant() {
         assert_eq!(SERVICE_NAME, "peerdesk-agent");
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn service_state_non_windows_is_not_installed() {
+        assert_eq!(service_state(), ServiceState::NotInstalled);
     }
 
     #[test]
