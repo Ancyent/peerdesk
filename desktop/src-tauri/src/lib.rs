@@ -339,6 +339,7 @@ async fn start_agent(
         approval_tx: Some(approval_tx),
         show_remote_cursor: settings.show_remote_cursor,
         permissions: permissions_rx,
+        host_mode: peerdesk_agent::HostMode::User,
     };
 
     let state_arc = Arc::clone(state.inner());

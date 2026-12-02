@@ -1,6 +1,6 @@
 use clap::Parser;
 use peerdesk_agent::config::{AppSettings, Config, ConfigLocation};
-use peerdesk_agent::{logging, machine, run_agent, service, AgentConfig};
+use peerdesk_agent::{logging, machine, run_agent, service, AgentConfig, HostMode};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -79,7 +79,7 @@ fn main() -> anyhow::Result<()> {
     }
     if cli.session_helper {
         #[cfg(windows)]
-        return session_helper_stub();
+        return session_helper();
         #[cfg(not(windows))]
         anyhow::bail!("--session-helper is only supported on Windows");
     }
@@ -90,19 +90,52 @@ fn main() -> anyhow::Result<()> {
         .block_on(async_main(cli))
 }
 
-/// Placeholder helper (Task 4 replaces it with the real host): logs which
-/// session it landed in and stays alive so the supervisor can be observed.
+/// The host the Windows service launches into the console session as SYSTEM:
+/// machine identity, no approval prompt (nobody may be signed in to answer
+/// it), permissions from the machine settings, public status file. The
+/// service has already secured the machine dir and holds it for its whole
+/// run, so this only uses the paths.
 #[cfg(windows)]
-fn session_helper_stub() -> anyhow::Result<()> {
-    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-    let _guard = logging::init_file_at(&machine::logs_dir(&machine::default_dir()), "helper")?;
-    let mut session = u32::MAX;
-    let pid = std::process::id();
-    unsafe { ProcessIdToSessionId(pid, &mut session) };
-    tracing::info!("session helper stub started: pid {pid}, session {session}");
-    loop {
-        std::thread::sleep(std::time::Duration::from_secs(3600));
+fn session_helper() -> anyhow::Result<()> {
+    if !peerdesk_agent::winservice::is_system() {
+        eprintln!(
+            "--session-helper is started by the PeerDesk service only (it must run as LocalSystem)"
+        );
+        std::process::exit(2);
     }
+    let dir = machine::default_dir();
+    let _guard = logging::init_file_at(&machine::logs_dir(&dir), "helper")?;
+    let location = ConfigLocation::Machine(dir);
+    let config_path = Config::path_for(&location);
+    // The install always writes the config; never create an identity (with an
+    // empty password) from here.
+    if !config_path.exists() {
+        tracing::error!("session helper: {} is missing — reinstall the service", config_path.display());
+        anyhow::bail!("machine config {} is missing", config_path.display());
+    }
+    tracing::info!("session helper started: pid {}", std::process::id());
+    let permissions =
+        peerdesk_agent::permissions::for_service_agent(&AppSettings::path_for(&location));
+    let result = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run_agent(AgentConfig {
+            // Auth uses the stored hash/HMAC; the config already exists.
+            password: String::new(),
+            server_url: None,
+            api_key: None,
+            display_index: 0,
+            location,
+            cast_only: false,
+            approval_tx: None, // unattended: the service host auto-approves
+            show_remote_cursor: true,
+            permissions,
+            host_mode: HostMode::ServiceHelper,
+        }));
+    if let Err(e) = &result {
+        tracing::error!("session helper stopped: {e:#}");
+    }
+    result
 }
 
 async fn async_main(cli: Cli) -> anyhow::Result<()> {
@@ -284,6 +317,7 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         approval_tx: None, // CLI agent auto-approves (no UI)
         show_remote_cursor: true,
         permissions,
+        host_mode: HostMode::User,
     })
     .await
 }

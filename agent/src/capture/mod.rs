@@ -1,3 +1,4 @@
+pub mod gdi;
 pub mod scale;
 
 #[cfg(feature = "gui-capture")]
@@ -100,9 +101,18 @@ pub async fn run(
     initial_display_index: usize,
     mut switch_rx: tokio::sync::mpsc::Receiver<usize>,
     quality_rx: tokio::sync::watch::Receiver<crate::quality::QualitySettings>,
+    secure_desktop: bool,
 ) -> Result<()> {
     use std::sync::mpsc::TryRecvError as StdTryRecv;
     use tokio::sync::mpsc::error::TryRecvError as TokTryRecv;
+
+    // The service helper (LocalSystem) cannot use Windows Graphics Capture.
+    #[cfg(windows)]
+    if secure_desktop {
+        return gdi_capture(tx, initial_display_index, switch_rx, quality_rx).await;
+    }
+    #[cfg(not(windows))]
+    let _ = secure_desktop;
 
     let mut display_index = initial_display_index;
 
@@ -214,8 +224,79 @@ pub async fn run(
     _initial_display_index: usize,
     _switch_rx: tokio::sync::mpsc::Receiver<usize>,
     _quality_rx: tokio::sync::watch::Receiver<crate::quality::QualitySettings>,
+    _secure_desktop: bool,
 ) -> anyhow::Result<()> {
     Ok(())
+}
+
+/// Paced GDI capture of the selected monitor (service helper). Monitor
+/// geometry comes from the same `Monitor::all()` order as `list_displays`, and
+/// is re-read on a display switch or a failed frame (resolution change).
+#[cfg(all(windows, feature = "gui-capture"))]
+async fn gdi_capture(
+    tx: tokio::sync::broadcast::Sender<std::sync::Arc<FrameData>>,
+    mut display_index: usize,
+    mut switch_rx: tokio::sync::mpsc::Receiver<usize>,
+    quality_rx: tokio::sync::watch::Receiver<crate::quality::QualitySettings>,
+) -> Result<()> {
+    use tokio::sync::mpsc::error::TryRecvError as TokTryRecv;
+    let rect_of = |index: usize| -> Option<(i32, i32, u32, u32)> {
+        let monitors = Monitor::all().ok()?;
+        let m = pick_monitor(&monitors, index).ok()?;
+        Some((m.x().ok()?, m.y().ok()?, m.width().ok()?, m.height().ok()?))
+    };
+    tracing::info!("capture: GDI (service helper)");
+    let mut rect = None;
+    let mut failing = false;
+    loop {
+        match switch_rx.try_recv() {
+            Ok(idx) => {
+                tracing::info!("Switching capture to display {}", idx);
+                display_index = idx;
+                rect = None;
+            }
+            Err(TokTryRecv::Empty) => {}
+            Err(TokTryRecv::Disconnected) => return Ok(()),
+        }
+        if rect.is_none() {
+            rect = rect_of(display_index);
+        }
+        let frame = match rect {
+            Some((x, y, w, h)) => gdi::capture_rect(x, y, w, h),
+            None => Err(anyhow::anyhow!("no monitor to capture")),
+        };
+        match frame {
+            Ok(f) => {
+                if failing {
+                    tracing::info!("GDI capture recovered");
+                    failing = false;
+                }
+                let q = *quality_rx.borrow();
+                let (dw, dh) = scale::target_dims(f.width, f.height, q.max_height);
+                let f = if (dw, dh) != (f.width, f.height) {
+                    FrameData {
+                        width: dw,
+                        height: dh,
+                        data: scale::downscale_8888(&f.data, f.width, f.height, dw, dh),
+                    }
+                } else {
+                    f
+                };
+                let _ = tx.send(std::sync::Arc::new(f));
+                let frame_ms = (1000 / q.fps.max(1)) as u64;
+                tokio::time::sleep(Duration::from_millis(frame_ms)).await;
+            }
+            Err(e) => {
+                // Log the first failure of a run, not every retry.
+                if !failing {
+                    tracing::warn!("GDI capture failed: {}", e);
+                    failing = true;
+                }
+                rect = None;
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    }
 }
 
 /// Paced screenshot fallback for platforms where `video_recorder()` fails.
