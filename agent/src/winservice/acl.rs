@@ -1,163 +1,175 @@
-//! ACLs for the machine-wide data dir. Principals are granted by SID, never by
-//! name, so localized Windows (e.g. Romanian) works.
+//! ACLs for the machine-wide data dir, applied through handles.
 //!
-//! Threat: before the service is installed, `%ProgramData%` lets ordinary
-//! users create folders, so a non-admin can pre-create `PeerDesk` with a
-//! `config.json` whose password they know. Repairing the ACL is not enough (the
-//! identity itself would be attacker-chosen), so anything not owned by
-//! SYSTEM/Administrators is deleted before the dir is (re)secured.
+//! Before the service is installed, `%ProgramData%` lets ordinary users create
+//! folders, so `PeerDesk` (or things inside it) may have been planted. The
+//! rules: fail closed, never delete, never take ownership, and never act by
+//! path on an object we have not vetted. Every object is opened with
+//! `FILE_FLAG_OPEN_REPARSE_POINT` (a junction is opened, not followed), vetted
+//! through that handle (owner, reparse flag, hard-link count — see
+//! [`acl_policy::check_object`]) and its DACL is rewritten through the same
+//! handle with `SetKernelObjectSecurity`, which touches that one object only
+//! (no by-name propagation walk). A directory is locked before it is
+//! enumerated, so it cannot gain non-admin entries while we walk it.
+//!
+//! Principals are well-known SIDs (SDDL `SY`, `BA`, `BU`), never names, so
+//! localized Windows works.
 
-use anyhow::{bail, Context, Result};
+use super::acl_policy::{self, ObjectFacts, OwnerKind};
+use anyhow::{bail, Result};
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::fs::MetadataExt;
 use std::path::Path;
-use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, LocalFree, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_INVALID_OWNER,
+    ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE,
+};
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
     SE_FILE_OBJECT,
 };
 use windows_sys::Win32::Security::{
-    IsWellKnownSid, WinBuiltinAdministratorsSid, WinLocalSystemSid, OWNER_SECURITY_INFORMATION,
-    PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+    IsWellKnownSid, SetKernelObjectSecurity, WinBuiltinAdministratorsSid, WinLocalSystemSid,
+    DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+    PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, UNPROTECTED_DACL_SECURITY_INFORMATION,
 };
-use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
+use windows_sys::Win32::Storage::FileSystem::{
+    CreateDirectoryW, CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL, WRITE_DAC,
+};
 
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 
-/// Protected DACL: SYSTEM + Administrators full control, inherited by children.
-const DIR_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
-const DIR_SDDL_NO_OWNER: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+/// Machine dir: owner Administrators, protected DACL, SYSTEM + Administrators
+/// full control inherited by everything below.
+const TOP_CREATE_SDDL: &str = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+const TOP_CREATE_SDDL_NO_OWNER: &str = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+const TOP_DACL: &str = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+/// Children: no explicit ACEs, only what the machine dir passes down.
+const CHILD_DIR_DACL: &str = "D:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)";
+const CHILD_FILE_DACL: &str = "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)";
+/// status.json: the inherited grants plus Users read.
+const STATUS_DACL: &str = "D:AI(A;;FR;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;BA)";
 
-/// Create (if needed) and lock down `dir`: owner Administrators, protected DACL
-/// with only SYSTEM (S-1-5-18) and Administrators (S-1-5-32-544), every child
-/// reset to inherit it. Anything planted by another owner is deleted first, as
-/// are reparse points (junction/symlink tricks). `status.json` is made
-/// Users-readable again afterwards. Safe to run on every install and start.
+/// Create or adopt `dir` and lock it and everything below it down. Refuses
+/// (error naming the path, nothing changed on that object) when the dir or
+/// anything in it is a reparse point, is not owned by SYSTEM/Administrators,
+/// or is a multiply-linked file. Run on install and on every service start,
+/// before any config is read.
 pub fn secure_machine_dir(dir: &Path) -> Result<()> {
-    if let Ok(meta) = std::fs::symlink_metadata(dir) {
-        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            bail!(
-                "{} is a reparse point (junction/symlink); refusing to use it",
-                dir.display()
-            );
-        }
-        if !meta.is_dir() {
-            bail!("{} exists and is not a directory", dir.display());
-        }
-        if !owner_trusted(dir) {
-            tracing::warn!(
-                "{} was not created by an administrator; deleting it",
-                dir.display()
-            );
-            force_remove(dir).with_context(|| format!("delete untrusted {}", dir.display()))?;
-        }
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)?;
     }
-    if !dir.exists() {
-        create_protected_dir(dir)?;
+    create_protected_dir(dir)?;
+    let top = open_vetted(dir)?;
+    if !top.facts.is_dir {
+        bail!("{} is not a directory; delete it and run the installer again", dir.display());
     }
-
-    // Lock the dir itself first, so nothing below is ever exposed.
-    icacls(
-        dir,
-        &[
-            "/inheritance:r",
-            "/grant:r",
-            "*S-1-5-18:(OI)(CI)F",
-            "*S-1-5-32-544:(OI)(CI)F",
-        ],
-    )?;
-    purge_untrusted(dir)?;
-    icacls(dir, &["/setowner", "*S-1-5-32-544", "/T", "/C"])?;
-    // Children: drop explicit ACEs, inherit only the protected grants above.
-    for entry in std::fs::read_dir(dir)? {
-        icacls(&entry?.path(), &["/reset", "/T", "/C"])?;
-    }
+    set_dacl(&top, TOP_DACL, PROTECTED_DACL_SECURITY_INFORMATION)?;
+    secure_children(dir)?;
     let status = dir.join("status.json");
-    if status.exists() {
+    if std::fs::symlink_metadata(&status).is_ok() {
         make_status_readable(&status)?;
     }
     Ok(())
 }
 
-/// Let Users (S-1-5-32-545) read the public status file.
+/// Let Users read the public status file (the rest of its DACL stays the
+/// inherited SYSTEM + Administrators grants).
 pub fn make_status_readable(file: &Path) -> Result<()> {
-    icacls(file, &["/grant", "*S-1-5-32-545:R"])
+    let h = open_vetted(file)?;
+    if h.facts.is_dir {
+        bail!("{} is a directory; delete it and run the installer again", file.display());
+    }
+    set_dacl(&h, STATUS_DACL, UNPROTECTED_DACL_SECURITY_INFORMATION)
 }
 
-/// Recursively delete reparse points and anything whose owner is not
-/// SYSTEM/Administrators.
-fn purge_untrusted(dir: &Path) -> Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        let meta = std::fs::symlink_metadata(&path)?;
-        let attrs = meta.file_attributes();
-        if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !owner_trusted(&path) {
-            tracing::warn!(
-                "removing {} (reparse point or untrusted owner)",
-                path.display()
-            );
-            force_remove(&path)?;
-        } else if attrs & FILE_ATTRIBUTE_DIRECTORY != 0 {
-            purge_untrusted(&path)?;
+/// Every entry below an already-locked `dir`: vet, reset to inherit-only,
+/// and for directories lock before descending.
+fn secure_children(dir: &Path) -> Result<()> {
+    let names: Vec<_> = std::fs::read_dir(dir)?
+        .map(|e| e.map(|e| e.file_name()))
+        .collect::<std::io::Result<_>>()?;
+    for name in names {
+        let path = dir.join(name);
+        let h = open_vetted(&path)?;
+        if h.facts.is_dir {
+            set_dacl(&h, CHILD_DIR_DACL, UNPROTECTED_DACL_SECURITY_INFORMATION)?;
+            drop(h);
+            secure_children(&path)?;
+        } else {
+            set_dacl(&h, CHILD_FILE_DACL, UNPROTECTED_DACL_SECURITY_INFORMATION)?;
         }
     }
     Ok(())
 }
 
-/// Delete `path` even when its owner denied Administrators access. Reparse
-/// points are unlinked, never followed. Directories are taken over one level
-/// at a time (no recursive takeown that could traverse a planted junction).
-fn force_remove(path: &Path) -> Result<()> {
-    let meta = std::fs::symlink_metadata(path)?;
-    let attrs = meta.file_attributes();
-    let is_dir = attrs & FILE_ATTRIBUTE_DIRECTORY != 0;
-    if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        return if is_dir {
-            std::fs::remove_dir(path)
-        } else {
-            std::fs::remove_file(path)
-        }
-        .with_context(|| format!("unlink {}", path.display()));
-    }
-    if !is_dir {
-        if std::fs::remove_file(path).is_ok() {
-            return Ok(());
-        }
-        take_control(path)?;
-        let mut perm = std::fs::metadata(path)?.permissions();
-        #[allow(clippy::permissions_set_readonly_false)]
-        perm.set_readonly(false);
-        let _ = std::fs::set_permissions(path, perm);
-        return std::fs::remove_file(path).with_context(|| format!("delete {}", path.display()));
-    }
-    take_control(path)?;
-    for entry in std::fs::read_dir(path)? {
-        force_remove(&entry?.path())?;
-    }
-    std::fs::remove_dir(path).with_context(|| format!("delete {}", path.display()))
+struct Vetted {
+    handle: HANDLE,
+    path: std::path::PathBuf,
+    facts: ObjectFacts,
 }
 
-/// Make Administrators the owner of `path` (this object only) and grant them
-/// full control on it.
-fn take_control(path: &Path) -> Result<()> {
-    run_tool("takeown", &["/F".as_ref(), path.as_os_str(), "/A".as_ref()])?;
-    icacls(path, &["/grant", "*S-1-5-32-544:F"])
+impl Drop for Vetted {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.handle) };
+    }
 }
 
-fn wide(p: &std::ffi::OsStr) -> Vec<u16> {
-    p.encode_wide().chain(std::iter::once(0)).collect()
+fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+    s.encode_wide().chain(std::iter::once(0)).collect()
 }
 
-/// True when the owner SID is SYSTEM or BUILTIN\Administrators. An owner we
-/// cannot even read is not trusted.
-fn owner_trusted(path: &Path) -> bool {
+/// Open `path` without following reparse points, gather its facts through the
+/// handle and apply the policy. The returned handle carries WRITE_DAC.
+fn open_vetted(path: &Path) -> Result<Vetted> {
     let w = wide(path.as_os_str());
+    let handle = unsafe {
+        CreateFileW(
+            w.as_ptr(),
+            READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
+            bail!("{}", acl_policy::inaccessible_message(path));
+        }
+        bail!("open {}: {err}", path.display());
+    }
+    let mut v = Vetted {
+        handle,
+        path: path.to_path_buf(),
+        facts: ObjectFacts {
+            owner: OwnerKind::Other,
+            is_reparse: true,
+            is_dir: false,
+            links: u32::MAX,
+        },
+    };
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
+        bail!("query {}: {}", path.display(), std::io::Error::last_os_error());
+    }
+    v.facts.is_reparse = info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+    v.facts.is_dir = info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0;
+    v.facts.links = info.nNumberOfLinks;
+    v.facts.owner = owner_of(handle, path)?;
+    acl_policy::check_object(path, &v.facts).map_err(anyhow::Error::msg)?;
+    Ok(v)
+}
+
+fn owner_of(handle: HANDLE, path: &Path) -> Result<OwnerKind> {
     let mut owner: PSID = std::ptr::null_mut();
     let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
     let rc = unsafe {
-        GetNamedSecurityInfoW(
-            w.as_ptr(),
+        GetSecurityInfo(
+            handle,
             SE_FILE_OBJECT,
             OWNER_SECURITY_INFORMATION,
             &mut owner,
@@ -168,24 +180,29 @@ fn owner_trusted(path: &Path) -> bool {
         )
     };
     if rc != ERROR_SUCCESS {
-        return false;
+        bail!(
+            "read owner of {}: {}",
+            path.display(),
+            std::io::Error::from_raw_os_error(rc as i32)
+        );
     }
-    let trusted = unsafe {
-        IsWellKnownSid(owner, WinLocalSystemSid) != 0
-            || IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0
+    let kind = unsafe {
+        if IsWellKnownSid(owner, WinLocalSystemSid) != 0 {
+            OwnerKind::System
+        } else if IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0 {
+            OwnerKind::Administrators
+        } else {
+            OwnerKind::Other
+        }
     };
     unsafe { LocalFree(sd) };
-    trusted
+    Ok(kind)
 }
 
-/// Create `dir` with the protected DACL already in place (no window in which
-/// it carries `%ProgramData%`'s Users-writable inherited ACL).
-fn create_protected_dir(dir: &Path) -> Result<()> {
-    if let Some(parent) = dir.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let w = wide(dir.as_os_str());
-    for sddl in [DIR_SDDL, DIR_SDDL_NO_OWNER] {
+/// Self-relative security descriptor from SDDL, freed on drop.
+struct Sd(PSECURITY_DESCRIPTOR);
+impl Sd {
+    fn from_sddl(sddl: &str) -> Result<Sd> {
         let s = wide(std::ffi::OsStr::new(sddl));
         let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         if unsafe {
@@ -197,59 +214,49 @@ fn create_protected_dir(dir: &Path) -> Result<()> {
             )
         } == 0
         {
-            bail!(
-                "SDDL conversion failed: {}",
-                std::io::Error::last_os_error()
-            );
+            bail!("SDDL {sddl}: {}", std::io::Error::last_os_error());
         }
+        Ok(Sd(sd))
+    }
+}
+impl Drop for Sd {
+    fn drop(&mut self) {
+        unsafe { LocalFree(self.0) };
+    }
+}
+
+/// Replace the object's whole DACL through its handle (this object only).
+fn set_dacl(v: &Vetted, sddl: &str, protection: u32) -> Result<()> {
+    let sd = Sd::from_sddl(sddl)?;
+    if unsafe { SetKernelObjectSecurity(v.handle, DACL_SECURITY_INFORMATION | protection, sd.0) }
+        == 0
+    {
+        bail!("set DACL on {}: {}", v.path.display(), std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Create `dir` with the protected DACL in place from the first instant.
+/// An existing object (dir, file or junction) is left alone for vetting.
+fn create_protected_dir(dir: &Path) -> Result<()> {
+    let w = wide(dir.as_os_str());
+    for sddl in [TOP_CREATE_SDDL, TOP_CREATE_SDDL_NO_OWNER] {
+        let sd = Sd::from_sddl(sddl)?;
         let sa = SECURITY_ATTRIBUTES {
             nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: sd,
+            lpSecurityDescriptor: sd.0,
             bInheritHandle: 0,
         };
-        let ok = unsafe { CreateDirectoryW(w.as_ptr(), &sa) } != 0;
-        let err = std::io::Error::last_os_error();
-        unsafe { LocalFree(sd) };
-        if ok {
+        if unsafe { CreateDirectoryW(w.as_ptr(), &sa) } != 0 {
             return Ok(());
         }
-        // ERROR_INVALID_OWNER: the token cannot assign Administrators as
-        // owner; retry with the default owner (setowner below fixes it).
-        if err.raw_os_error() != Some(1307) {
-            bail!("create {}: {err}", dir.display());
+        let err = std::io::Error::last_os_error();
+        match err.raw_os_error() {
+            Some(e) if e == ERROR_ALREADY_EXISTS as i32 => return Ok(()),
+            // The token cannot name Administrators as owner: use its default.
+            Some(e) if e == ERROR_INVALID_OWNER as i32 => continue,
+            _ => bail!("create {}: {err}", dir.display()),
         }
     }
     bail!("create {}: cannot set owner", dir.display())
-}
-
-fn icacls(target: &Path, args: &[&str]) -> Result<()> {
-    let mut all: Vec<&std::ffi::OsStr> = vec![target.as_os_str()];
-    all.extend(args.iter().map(std::ffi::OsStr::new));
-    run_tool("icacls", &all)
-}
-
-fn run_tool(program: &str, args: &[&std::ffi::OsStr]) -> Result<()> {
-    use std::os::windows::process::CommandExt;
-    // The session helper has no console; without CREATE_NO_WINDOW the tool
-    // would pop a console window on the user's desktop.
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new(program)
-        .creation_flags(CREATE_NO_WINDOW)
-        .args(args)
-        .output()
-        .with_context(|| format!("run {program}"))?;
-    if !out.status.success() {
-        let shown: Vec<String> = args
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        bail!(
-            "{program} {} failed ({}): {} {}",
-            shown.join(" "),
-            out.status,
-            String::from_utf8_lossy(&out.stdout).trim(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(())
 }

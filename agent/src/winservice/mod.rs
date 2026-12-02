@@ -1,3 +1,4 @@
+pub mod acl_policy;
 pub mod supervisor;
 
 #[cfg(windows)]
