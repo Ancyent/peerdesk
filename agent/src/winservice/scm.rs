@@ -54,21 +54,21 @@ impl Drop for WakeEvent {
 }
 
 fn service_main(_args: Vec<OsString>) {
+    // Always (re)secure the machine dir before anything in it is read or
+    // written: someone may have planted it before the service was installed.
     let dir = crate::machine::default_dir();
-    let fresh = !dir.exists();
-    let _ = std::fs::create_dir_all(&dir);
-    if fresh {
-        // Installed some other way than --install-service: lock the dir down
-        // before anything (logs, config) is written into it.
-        let _ = super::acl::secure_machine_dir(&dir);
-    }
-    let _guard = crate::logging::init_file_at(&crate::machine::logs_dir(&dir), "service").ok();
-    if let Err(e) = run_service() {
+    let secured = super::acl::secure_machine_dir(&dir);
+    // Never log into a dir we could not secure (it may be a planted junction).
+    let _guard = match &secured {
+        Ok(()) => crate::logging::init_file_at(&crate::machine::logs_dir(&dir), "service").ok(),
+        Err(_) => None,
+    };
+    if let Err(e) = run_service(secured) {
         tracing::error!("service failed: {e:#}");
     }
 }
 
-fn run_service() -> Result<()> {
+fn run_service(secured: Result<()>) -> Result<()> {
     let wake = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
     if wake.is_null() {
         anyhow::bail!("CreateEventW failed: {}", std::io::Error::last_os_error());
@@ -112,6 +112,18 @@ fn run_service() -> Result<()> {
             process_id: None,
         })
     };
+    if let Err(e) = secured {
+        let _ = status.set_service_status(ServiceStatus {
+            service_type: ServiceType::OWN_PROCESS,
+            current_state: ServiceState::Stopped,
+            controls_accepted: ServiceControlAccept::empty(),
+            exit_code: ServiceExitCode::ServiceSpecific(1),
+            checkpoint: 0,
+            wait_hint: Duration::ZERO,
+            process_id: None,
+        });
+        return Err(e.context("secure machine dir"));
+    }
     set(
         ServiceState::Running,
         ServiceControlAccept::STOP

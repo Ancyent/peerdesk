@@ -53,10 +53,13 @@ pub enum Action {
     TerminateAndExit,
 }
 
+/// A session-change notification only triggers an immediate re-poll; the
+/// helper is restarted only when the polled console session id differs from
+/// the one it runs in. (On Win10 the sign-in session becomes the user's
+/// session at logon, and the SYSTEM helper survives it.)
 #[derive(Debug, Default)]
 pub struct Supervisor {
     running: Option<u32>,
-    session_change_pending: bool,
     backoff: Backoff,
 }
 
@@ -68,10 +71,7 @@ impl Supervisor {
     pub fn handle(&mut self, ev: Event) -> Action {
         match ev {
             Event::Stop => Action::TerminateAndExit,
-            Event::SessionChanged => {
-                self.session_change_pending = true;
-                Action::Wait(Duration::ZERO)
-            }
+            Event::SessionChanged => Action::Wait(Duration::ZERO),
             Event::HelperExited { uptime } => {
                 self.running = None;
                 Action::Wait(self.backoff.on_exit(uptime))
@@ -79,13 +79,10 @@ impl Supervisor {
             Event::ConsoleSession(None) => Action::Wait(Duration::from_millis(500)),
             Event::ConsoleSession(Some(session)) => match self.running {
                 None => {
-                    // A fresh launch already targets the current session.
-                    self.session_change_pending = false;
                     self.running = Some(session);
                     Action::Launch { session }
                 }
-                Some(cur) if self.session_change_pending || cur != session => {
-                    self.session_change_pending = false;
+                Some(cur) if cur != session => {
                     self.running = Some(session);
                     Action::TerminateThenLaunch { session }
                 }
@@ -174,16 +171,15 @@ mod tests {
     }
 
     #[test]
-    fn pending_change_clears_after_one_relaunch() {
+    fn session_change_same_id_does_not_restart() {
         let mut s = Supervisor::new();
         s.handle(Event::ConsoleSession(Some(1)));
-        s.handle(Event::SessionChanged);
-        s.handle(Event::ConsoleSession(Some(1)));
+        assert_eq!(s.handle(Event::SessionChanged), Action::Wait(Duration::ZERO));
         assert_eq!(s.handle(Event::ConsoleSession(Some(1))), Action::Wait(S(1)));
     }
 
     #[test]
-    fn stale_pending_does_not_kill_fresh_launch() {
+    fn session_change_before_launch_does_not_kill_fresh_launch() {
         let mut s = Supervisor::new();
         assert_eq!(s.handle(Event::SessionChanged), Action::Wait(Duration::ZERO));
         assert_eq!(s.handle(Event::ConsoleSession(Some(1))), Action::Launch { session: 1 });

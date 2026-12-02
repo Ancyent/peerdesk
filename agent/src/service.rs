@@ -62,6 +62,25 @@ pub fn service_state() -> ServiceState {
     }
 }
 
+/// Stop and start the Windows service so its helper re-reads the machine
+/// config (e.g. after `--reset-password`). Non-Windows: unsupported.
+pub fn restart_service() -> Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        run_cmd("sc", &["stop", SERVICE_NAME]).ok();
+        if !wait_for_stopped(UNINSTALL_STOP_TIMEOUT) {
+            bail!("Service '{SERVICE_NAME}' did not stop within {}s", UNINSTALL_STOP_TIMEOUT.as_secs());
+        }
+        run_cmd("sc", &["start", SERVICE_NAME])?;
+        if !wait_for_state(INSTALL_START_TIMEOUT, |s| s == ServiceState::Running) {
+            bail!("Service '{SERVICE_NAME}' did not reach RUNNING after restart");
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    bail!("Service restart is only supported on Windows")
+}
+
 // ── Linux (systemd) ───────────────────────────────────────────────────────────
 
 #[cfg(target_os = "linux")]

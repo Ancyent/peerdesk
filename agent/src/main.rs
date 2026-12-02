@@ -139,7 +139,7 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         #[cfg(windows)]
         let config_path = {
             let dir = machine::default_dir();
-            std::fs::create_dir_all(&dir)?;
+            // Creates the dir protected; deletes a dir planted by a non-admin.
             peerdesk_agent::winservice::acl::secure_machine_dir(&dir)?;
             machine::migrate_from_user(
                 &Config::config_path(false),
@@ -241,6 +241,13 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         updated.save(&config_path)?;
         println!("New password: {new_pw}");
         println!("Peer ID:      {}", cfg.peer_id);
+        // The service's helper reads the password hash at start: restart it.
+        if matches!(location, ConfigLocation::Machine(_))
+            && service::service_state() == service::ServiceState::Running
+        {
+            service::restart_service()?;
+            println!("Service '{}' restarted to apply the new password.", service::SERVICE_NAME);
+        }
         return Ok(());
     }
 
