@@ -137,16 +137,18 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         // BEFORE migrating, so the copied identity/api_key never sits under an
         // inherited Users-readable ACL.
         #[cfg(windows)]
-        let config_path = {
+        let (config_path, dir_guard) = {
             let dir = machine::default_dir();
-            // Creates the dir protected; deletes a dir planted by a non-admin.
-            peerdesk_agent::winservice::acl::secure_machine_dir(&dir)?;
+            // Creates the dir protected, or adopts an admin-owned one; refuses
+            // anything planted. The guard pins the dir (no rename/delete) until
+            // the config is written.
+            let guard = peerdesk_agent::winservice::acl::secure_machine_dir(&dir)?;
             machine::migrate_from_user(
                 &Config::config_path(false),
                 &AppSettings::settings_path(false),
                 &dir,
             )?;
-            Config::path_for(&ConfigLocation::Machine(dir))
+            (Config::path_for(&ConfigLocation::Machine(dir)), guard)
         };
         #[cfg(not(windows))]
         let config_path = Config::config_path(cli.portable);
@@ -180,6 +182,9 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         if has_explicit_pw {
             Config::set_password(&config_path, effective_password)?;
         }
+        // Config written: release the dir before the service takes it over.
+        #[cfg(windows)]
+        drop(dir_guard);
         service::install_service()?;
         return Ok(());
     }

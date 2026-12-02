@@ -44,6 +44,35 @@ pub fn check_object(path: &Path, f: &ObjectFacts) -> Result<(), String> {
     Ok(())
 }
 
+/// Identity of a file-system object: volume serial number + file index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileId {
+    pub volume: u32,
+    pub index: u64,
+}
+
+/// The object now at `path` must be the one we hold a handle to (nobody
+/// swapped the dir for another dir or a junction after we locked it).
+pub fn check_same_object(path: &Path, held: FileId, now: FileId) -> Result<(), String> {
+    if held == now {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} was replaced by another object while it was being secured; delete it and run the installer again",
+            path.display()
+        ))
+    }
+}
+
+/// Opening the dir without FILE_SHARE_DELETE failed with a sharing violation:
+/// someone holds it open with delete access and could rename it away.
+pub fn held_open_message(path: &Path) -> String {
+    format!(
+        "{} is held open by another process with delete access; close that process (or restart Windows) and run the installer again",
+        path.display()
+    )
+}
+
 /// Message for an object Administrators cannot even open (its owner denied
 /// them access): treated like an untrusted owner.
 pub fn inaccessible_message(path: &Path) -> String {
@@ -82,6 +111,19 @@ mod tests {
     fn hardlinked_file_is_refused() {
         let e = check_object(Path::new(P), &facts(OwnerKind::System, false, false, 2)).unwrap_err();
         assert!(e.contains("hard link"));
+    }
+
+    #[test]
+    fn same_object_ok_and_swapped_object_refused() {
+        let a = FileId { volume: 7, index: 42 };
+        assert_eq!(check_same_object(Path::new(P), a, a), Ok(()));
+        let other_index = FileId { volume: 7, index: 43 };
+        let other_volume = FileId { volume: 8, index: 42 };
+        for b in [other_index, other_volume] {
+            let e = check_same_object(Path::new(P), a, b).unwrap_err();
+            assert!(e.contains(P));
+            assert!(e.contains("replaced"));
+        }
     }
 
     #[test]

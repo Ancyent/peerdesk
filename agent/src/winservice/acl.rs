@@ -14,13 +14,13 @@
 //! Principals are well-known SIDs (SDDL `SY`, `BA`, `BU`), never names, so
 //! localized Windows works.
 
-use super::acl_policy::{self, ObjectFacts, OwnerKind};
+use super::acl_policy::{self, FileId, ObjectFacts, OwnerKind};
 use anyhow::{bail, Result};
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use windows_sys::Win32::Foundation::{
     CloseHandle, LocalFree, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_INVALID_OWNER,
-    ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_SHARING_VIOLATION, ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
@@ -33,7 +33,7 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateDirectoryW, CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL, WRITE_DAC,
 };
 
@@ -51,33 +51,46 @@ const CHILD_FILE_DACL: &str = "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)";
 /// status.json: the inherited grants plus Users read.
 const STATUS_DACL: &str = "D:AI(A;;FR;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;BA)";
 
+/// Open handle on the secured machine dir. While it is alive the dir cannot
+/// be renamed or deleted (it was opened without FILE_SHARE_DELETE), so its
+/// path keeps naming the vetted dir. Hold it across every use of the path
+/// that matters (migration, config writes, service lifetime).
+pub struct MachineDirGuard {
+    _top: Vetted,
+}
+
 /// Create or adopt `dir` and lock it and everything below it down. Refuses
 /// (error naming the path, nothing changed on that object) when the dir or
 /// anything in it is a reparse point, is not owned by SYSTEM/Administrators,
-/// or is a multiply-linked file. Run on install and on every service start,
-/// before any config is read.
-pub fn secure_machine_dir(dir: &Path) -> Result<()> {
+/// or is a multiply-linked file, when someone holds the dir open with delete
+/// access, or when the path stops naming the dir we locked. Run on install
+/// and on every service start, before any config is read.
+pub fn secure_machine_dir(dir: &Path) -> Result<MachineDirGuard> {
     if let Some(parent) = dir.parent() {
         std::fs::create_dir_all(parent)?;
     }
     create_protected_dir(dir)?;
-    let top = open_vetted(dir)?;
+    // Pinned open (see `open_vetted`): nobody can rename the dir away while
+    // we hold it, and a pre-existing delete handle makes this open fail.
+    let top = open_vetted(dir, true)?;
     if !top.facts.is_dir {
         bail!("{} is not a directory; delete it and run the installer again", dir.display());
     }
     set_dacl(&top, TOP_DACL, PROTECTED_DACL_SECURITY_INFORMATION)?;
+    // The path must still name the object we locked before we walk it.
+    acl_policy::check_same_object(dir, top.id, id_at_path(dir)?).map_err(anyhow::Error::msg)?;
     secure_children(dir)?;
     let status = dir.join("status.json");
     if std::fs::symlink_metadata(&status).is_ok() {
         make_status_readable(&status)?;
     }
-    Ok(())
+    Ok(MachineDirGuard { _top: top })
 }
 
 /// Let Users read the public status file (the rest of its DACL stays the
 /// inherited SYSTEM + Administrators grants).
 pub fn make_status_readable(file: &Path) -> Result<()> {
-    let h = open_vetted(file)?;
+    let h = open_vetted(file, false)?;
     if h.facts.is_dir {
         bail!("{} is a directory; delete it and run the installer again", file.display());
     }
@@ -92,7 +105,7 @@ fn secure_children(dir: &Path) -> Result<()> {
         .collect::<std::io::Result<_>>()?;
     for name in names {
         let path = dir.join(name);
-        let h = open_vetted(&path)?;
+        let h = open_vetted(&path, false)?;
         if h.facts.is_dir {
             set_dacl(&h, CHILD_DIR_DACL, UNPROTECTED_DACL_SECURITY_INFORMATION)?;
             drop(h);
@@ -104,10 +117,13 @@ fn secure_children(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+const SHARE_ALL: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+
 struct Vetted {
     handle: HANDLE,
     path: std::path::PathBuf,
     facts: ObjectFacts,
+    id: FileId,
 }
 
 impl Drop for Vetted {
@@ -122,13 +138,23 @@ fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
 
 /// Open `path` without following reparse points, gather its facts through the
 /// handle and apply the policy. The returned handle carries WRITE_DAC.
-fn open_vetted(path: &Path) -> Result<Vetted> {
+///
+/// `pin`: also request FILE_LIST_DIRECTORY and share READ|WRITE only (no
+/// FILE_SHARE_DELETE). The data-access right matters: opens that ask only for
+/// attribute/security rights are exempt from share-mode checks, so without it
+/// the missing FILE_SHARE_DELETE would protect nothing.
+fn open_vetted(path: &Path, pin: bool) -> Result<Vetted> {
     let w = wide(path.as_os_str());
+    let (extra, share) = if pin {
+        (FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE)
+    } else {
+        (0, SHARE_ALL)
+    };
     let handle = unsafe {
         CreateFileW(
             w.as_ptr(),
-            READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES | extra,
+            share,
             std::ptr::null(),
             OPEN_EXISTING,
             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
@@ -139,6 +165,9 @@ fn open_vetted(path: &Path) -> Result<Vetted> {
         let err = std::io::Error::last_os_error();
         if err.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
             bail!("{}", acl_policy::inaccessible_message(path));
+        }
+        if err.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) {
+            bail!("{}", acl_policy::held_open_message(path));
         }
         bail!("open {}: {err}", path.display());
     }
@@ -151,6 +180,7 @@ fn open_vetted(path: &Path) -> Result<Vetted> {
             is_dir: false,
             links: u32::MAX,
         },
+        id: FileId { volume: 0, index: 0 },
     };
     let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
     if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
@@ -159,9 +189,44 @@ fn open_vetted(path: &Path) -> Result<Vetted> {
     v.facts.is_reparse = info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0;
     v.facts.is_dir = info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0;
     v.facts.links = info.nNumberOfLinks;
+    v.id = file_id(&info);
     v.facts.owner = owner_of(handle, path)?;
     acl_policy::check_object(path, &v.facts).map_err(anyhow::Error::msg)?;
     Ok(v)
+}
+
+fn file_id(info: &BY_HANDLE_FILE_INFORMATION) -> FileId {
+    FileId {
+        volume: info.dwVolumeSerialNumber,
+        index: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+    }
+}
+
+/// Identity of whatever `path` names now (no-follow; attributes only).
+fn id_at_path(path: &Path) -> Result<FileId> {
+    let w = wide(path.as_os_str());
+    let handle = unsafe {
+        CreateFileW(
+            w.as_ptr(),
+            FILE_READ_ATTRIBUTES,
+            SHARE_ALL,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        bail!("re-open {}: {}", path.display(), std::io::Error::last_os_error());
+    }
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetFileInformationByHandle(handle, &mut info) } != 0;
+    let err = std::io::Error::last_os_error();
+    unsafe { CloseHandle(handle) };
+    if !ok {
+        bail!("query {}: {err}", path.display());
+    }
+    Ok(file_id(&info))
 }
 
 fn owner_of(handle: HANDLE, path: &Path) -> Result<OwnerKind> {
