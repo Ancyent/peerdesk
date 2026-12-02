@@ -27,7 +27,8 @@ use windows_sys::Win32::Security::Authorization::{
     SE_FILE_OBJECT,
 };
 use windows_sys::Win32::Security::{
-    IsWellKnownSid, SetKernelObjectSecurity, WinBuiltinAdministratorsSid, WinLocalSystemSid,
+    AclSizeInformation, GetAce, GetAclInformation, ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION,
+    INHERIT_ONLY_ACE, IsWellKnownSid, SetKernelObjectSecurity, WinBuiltinAdministratorsSid, WinLocalSystemSid,
     DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
     PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, UNPROTECTED_DACL_SECURITY_INFORMATION,
 };
@@ -69,12 +70,18 @@ pub fn secure_machine_dir(dir: &Path) -> Result<MachineDirGuard> {
     if let Some(parent) = dir.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    create_protected_dir(dir)?;
+    let created = create_protected_dir(dir)?;
     // Pinned open (see `open_vetted`): nobody can rename the dir away while
     // we hold it, and a pre-existing delete handle makes this open fail.
     let top = open_vetted(dir, true)?;
     if !top.facts.is_dir {
         bail!("{} is not a directory; delete it and run the installer again", dir.display());
+    }
+    // Never adopt a dir whose current DACL lets non-admins write: someone may
+    // already hold a WRITE_DAC handle (exempt from share checks) and rewrite
+    // the DACL after we lock it.
+    if !created && !acl_policy::dacl_is_admin_only(read_dacl(&top)?.as_deref()) {
+        bail!("{}", acl_policy::loose_dacl_message(dir));
     }
     set_dacl(&top, TOP_DACL, PROTECTED_DACL_SECURITY_INFORMATION)?;
     // The path must still name the object we locked before we walk it.
@@ -229,6 +236,87 @@ fn id_at_path(path: &Path) -> Result<FileId> {
     Ok(file_id(&info))
 }
 
+/// The object's current DACL as policy entries; `None` for a NULL DACL.
+/// ACE types other than plain allow/deny are reported as an unknown trustee
+/// with GENERIC_ALL, so they fail the check (when unsure, refuse).
+fn read_dacl(v: &Vetted) -> Result<Option<Vec<acl_policy::Ace>>> {
+    const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+    const ACCESS_DENIED_ACE_TYPE: u8 = 1;
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    let rc = unsafe {
+        GetSecurityInfo(
+            v.handle,
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut dacl,
+            std::ptr::null_mut(),
+            &mut sd,
+        )
+    };
+    if rc != ERROR_SUCCESS {
+        bail!(
+            "read DACL of {}: {}",
+            v.path.display(),
+            std::io::Error::from_raw_os_error(rc as i32)
+        );
+    }
+    let _sd = Sd(sd);
+    if dacl.is_null() {
+        return Ok(None);
+    }
+    let mut size: ACL_SIZE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe {
+        GetAclInformation(
+            dacl,
+            &mut size as *mut _ as *mut core::ffi::c_void,
+            std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+            AclSizeInformation,
+        )
+    } == 0
+    {
+        bail!("read DACL size of {}: {}", v.path.display(), std::io::Error::last_os_error());
+    }
+    let mut out = Vec::with_capacity(size.AceCount as usize);
+    for i in 0..size.AceCount {
+        let mut p: *mut core::ffi::c_void = std::ptr::null_mut();
+        if unsafe { GetAce(dacl, i, &mut p) } == 0 {
+            bail!("read ACE {i} of {}: {}", v.path.display(), std::io::Error::last_os_error());
+        }
+        let ace = unsafe { &*(p as *const ACCESS_ALLOWED_ACE) };
+        let kind = ace.Header.AceType;
+        let inherit_only = u32::from(ace.Header.AceFlags) & INHERIT_ONLY_ACE != 0;
+        out.push(if kind == ACCESS_ALLOWED_ACE_TYPE || kind == ACCESS_DENIED_ACE_TYPE {
+            let sid = &ace.SidStart as *const u32 as PSID;
+            let who = unsafe {
+                if IsWellKnownSid(sid, WinLocalSystemSid) != 0 {
+                    OwnerKind::System
+                } else if IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0 {
+                    OwnerKind::Administrators
+                } else {
+                    OwnerKind::Other
+                }
+            };
+            acl_policy::Ace {
+                sid: who,
+                mask: ace.Mask,
+                inherit_only,
+                deny: kind == ACCESS_DENIED_ACE_TYPE,
+            }
+        } else {
+            acl_policy::Ace {
+                sid: OwnerKind::Other,
+                mask: 0x1000_0000,
+                inherit_only: false,
+                deny: false,
+            }
+        });
+    }
+    Ok(Some(out))
+}
+
 fn owner_of(handle: HANDLE, path: &Path) -> Result<OwnerKind> {
     let mut owner: PSID = std::ptr::null_mut();
     let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
@@ -303,7 +391,8 @@ fn set_dacl(v: &Vetted, sddl: &str, protection: u32) -> Result<()> {
 
 /// Create `dir` with the protected DACL in place from the first instant.
 /// An existing object (dir, file or junction) is left alone for vetting.
-fn create_protected_dir(dir: &Path) -> Result<()> {
+/// Returns true when this call created it.
+fn create_protected_dir(dir: &Path) -> Result<bool> {
     let w = wide(dir.as_os_str());
     for sddl in [TOP_CREATE_SDDL, TOP_CREATE_SDDL_NO_OWNER] {
         let sd = Sd::from_sddl(sddl)?;
@@ -313,11 +402,11 @@ fn create_protected_dir(dir: &Path) -> Result<()> {
             bInheritHandle: 0,
         };
         if unsafe { CreateDirectoryW(w.as_ptr(), &sa) } != 0 {
-            return Ok(());
+            return Ok(true);
         }
         let err = std::io::Error::last_os_error();
         match err.raw_os_error() {
-            Some(e) if e == ERROR_ALREADY_EXISTS as i32 => return Ok(()),
+            Some(e) if e == ERROR_ALREADY_EXISTS as i32 => return Ok(false),
             // The token cannot name Administrators as owner: use its default.
             Some(e) if e == ERROR_INVALID_OWNER as i32 => continue,
             _ => bail!("create {}: {err}", dir.display()),
