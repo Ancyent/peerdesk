@@ -22,6 +22,7 @@ pub mod service;
 pub mod signaling;
 pub mod terminal;
 pub mod webrtc_peer;
+pub mod winservice;
 
 use anyhow::Result;
 use tracing::info;
