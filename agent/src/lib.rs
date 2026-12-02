@@ -15,6 +15,7 @@ pub mod file_transfer;
 pub mod input;
 pub mod permissions;
 pub mod logging;
+pub mod machine;
 pub mod mode;
 pub mod quality;
 pub mod service;
@@ -43,8 +44,8 @@ pub struct AgentConfig {
     pub server_url: Option<String>,
     pub api_key: Option<String>,
     pub display_index: usize,
-    /// Store config next to exe instead of user config dir.
-    pub portable: bool,
+    /// Where config and settings are stored.
+    pub location: crate::config::ConfigLocation,
     /// If true, input injection disabled (view-only/cast mode).
     pub cast_only: bool,
     /// When set, each incoming connection is sent here for an attended
@@ -70,7 +71,7 @@ impl Default for AgentConfig {
                 .ok()
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0),
-            portable: false,
+            location: crate::config::ConfigLocation::default(),
             cast_only: false,
             approval_tx: None,
             show_remote_cursor: true,
@@ -127,7 +128,7 @@ impl Drop for AbortOnDrop {
 pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     let approval_tx = agent_cfg.approval_tx.clone();
     let mut task_handles: Vec<tokio::task::AbortHandle> = Vec::new();
-    let config_path = Config::config_path(agent_cfg.portable);
+    let config_path = Config::path_for(&agent_cfg.location);
     let mut cfg = Config::load_or_create(
         &config_path,
         &agent_cfg.password,

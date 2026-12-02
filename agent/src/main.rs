@@ -181,7 +181,7 @@ async fn main() -> anyhow::Result<()> {
         server_url: effective_server.map(str::to_string).or(cfg.server_url),
         api_key: effective_api_key.map(str::to_string).or(cfg.api_key),
         display_index: 0,
-        portable: cli.portable,
+        location: peerdesk_agent::config::ConfigLocation::User { portable: cli.portable },
         cast_only: false,
         approval_tx: None, // CLI agent auto-approves (no UI)
         show_remote_cursor: true,

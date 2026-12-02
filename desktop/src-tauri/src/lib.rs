@@ -334,7 +334,7 @@ async fn start_agent(
         server_url: cfg.server_url,
         api_key: cfg.api_key,
         display_index: 0,
-        portable: false,
+        location: peerdesk_agent::config::ConfigLocation::User { portable: false },
         cast_only,
         approval_tx: Some(approval_tx),
         show_remote_cursor: settings.show_remote_cursor,

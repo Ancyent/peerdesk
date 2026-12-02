@@ -1,0 +1,218 @@
+//! Machine-wide config location: default directory, one-time migration from the
+//! per-user config, and the public (secret-free) status file.
+
+use crate::config::Config;
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// Machine-wide data dir: `%ProgramData%\PeerDesk` on Windows.
+pub fn default_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("ProgramData")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+        base.join("PeerDesk")
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from("/var/lib/peerdesk")
+    }
+}
+
+pub fn logs_dir(dir: &Path) -> PathBuf {
+    dir.join("logs")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Migration {
+    AlreadyPresent,
+    Copied,
+    NothingToCopy,
+}
+
+/// Copy the user's config (and settings) into the machine dir. Each file is
+/// copied only if its machine counterpart is absent, so re-running is safe.
+pub fn migrate_from_user(user_cfg: &Path, user_settings: &Path, machine_dir: &Path) -> Result<Migration> {
+    let m_cfg = machine_dir.join("config.json");
+    let m_set = machine_dir.join("peerdesk-settings.json");
+    let result = if m_cfg.exists() {
+        Migration::AlreadyPresent
+    } else if user_cfg.exists() {
+        std::fs::create_dir_all(machine_dir)
+            .with_context(|| format!("create {}", machine_dir.display()))?;
+        std::fs::copy(user_cfg, &m_cfg).context("copy user config to machine dir")?;
+        Migration::Copied
+    } else {
+        Migration::NothingToCopy
+    };
+    if result != Migration::NothingToCopy && !m_set.exists() && user_settings.exists() {
+        std::fs::create_dir_all(machine_dir)?;
+        std::fs::copy(user_settings, &m_set).context("copy user settings to machine dir")?;
+    }
+    Ok(result)
+}
+
+/// Public agent status; must never carry secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Status {
+    pub peer_id: String,
+    pub server_url: Option<String>,
+    pub connected: bool,
+    pub updated_at: String,
+}
+
+/// Atomic write: `status.json.tmp` then rename over `status.json`.
+pub fn write_status(dir: &Path, s: &Status) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join("status.json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(s)?)?;
+    std::fs::rename(&tmp, dir.join("status.json"))?;
+    Ok(())
+}
+
+pub fn read_status(dir: &Path) -> Option<Status> {
+    let raw = std::fs::read_to_string(dir.join("status.json")).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+pub fn status_for(cfg: &Config, connected: bool) -> Status {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    Status {
+        peer_id: cfg.peer_id.clone(),
+        server_url: cfg.server_url.clone(),
+        connected,
+        updated_at: rfc3339_utc(secs),
+    }
+}
+
+/// Unix seconds -> `YYYY-MM-DDTHH:MM:SSZ` (civil-from-days, no extra dependency).
+fn rfc3339_utc(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use std::path::Path;
+
+    fn cfg(id: &str) -> Config {
+        Config {
+            peer_id: id.into(),
+            password_hash: "h".into(),
+            server_url: Some("https://s.example".into()),
+            api_key: Some("pd_x".into()),
+            pending_token: Some("tok".into()),
+            hmac_key: Some("hk".into()),
+        }
+    }
+    fn dirs3() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let uc = t.path().join("user").join("config.json");
+        std::fs::create_dir_all(uc.parent().unwrap()).unwrap();
+        let us = t.path().join("user").join("peerdesk-settings.json");
+        let m = t.path().join("machine");
+        (t, uc, us, m)
+    }
+
+    #[test]
+    fn migrate_copies_user_config_when_machine_absent() {
+        let (_t, uc, us, m) = dirs3();
+        cfg("123456789").save(&uc).unwrap();
+        assert_eq!(migrate_from_user(&uc, &us, &m).unwrap(), Migration::Copied);
+        let got = Config::load(&m.join("config.json")).unwrap();
+        assert_eq!(got.peer_id, "123456789");
+        assert_eq!(got.api_key.as_deref(), Some("pd_x"));
+        assert_eq!(got.hmac_key.as_deref(), Some("hk"));
+        assert_eq!(got.pending_token.as_deref(), Some("tok"));
+    }
+
+    #[test]
+    fn migrate_keeps_existing_machine_config() {
+        let (_t, uc, us, m) = dirs3();
+        cfg("222222222").save(&uc).unwrap();
+        std::fs::create_dir_all(&m).unwrap();
+        cfg("111111111").save(&m.join("config.json")).unwrap();
+        assert_eq!(migrate_from_user(&uc, &us, &m).unwrap(), Migration::AlreadyPresent);
+        assert_eq!(Config::load(&m.join("config.json")).unwrap().peer_id, "111111111");
+    }
+
+    #[test]
+    fn migrate_nothing_when_no_user_config() {
+        let (_t, uc, us, m) = dirs3();
+        assert_eq!(migrate_from_user(&uc, &us, &m).unwrap(), Migration::NothingToCopy);
+        assert!(!m.join("config.json").exists());
+    }
+
+    #[test]
+    fn migrate_copies_settings_only_if_absent() {
+        let (_t, uc, us, m) = dirs3();
+        cfg("123456789").save(&uc).unwrap();
+        std::fs::write(&us, "USER").unwrap();
+        migrate_from_user(&uc, &us, &m).unwrap();
+        assert_eq!(std::fs::read_to_string(m.join("peerdesk-settings.json")).unwrap(), "USER");
+        std::fs::write(&us, "NEWER").unwrap();
+        migrate_from_user(&uc, &us, &m).unwrap();
+        assert_eq!(std::fs::read_to_string(m.join("peerdesk-settings.json")).unwrap(), "USER");
+    }
+
+    #[test]
+    fn status_roundtrip() {
+        let t = tempfile::tempdir().unwrap();
+        let s = Status {
+            peer_id: "123456789".into(),
+            server_url: Some("https://s.example".into()),
+            connected: true,
+            updated_at: "2026-01-02T03:04:05Z".into(),
+        };
+        write_status(t.path(), &s).unwrap();
+        assert_eq!(read_status(t.path()), Some(s));
+        let raw = std::fs::read_to_string(t.path().join("status.json")).unwrap();
+        for k in ["password", "hmac", "api_key"] {
+            assert!(!raw.contains(k), "{k} leaked");
+        }
+        assert!(!t.path().join("status.json.tmp").exists());
+        assert_eq!(read_status(Path::new("/nonexistent-dir-xyz")), None);
+    }
+
+    #[test]
+    fn status_for_copies_identity() {
+        let s = status_for(&cfg("123456789"), false);
+        assert_eq!(s.peer_id, "123456789");
+        assert_eq!(s.server_url.as_deref(), Some("https://s.example"));
+        assert!(!s.connected);
+        assert!(s.updated_at.ends_with('Z'));
+    }
+
+    #[test]
+    fn rfc3339_known_values() {
+        assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339_utc(1_709_210_096), "2024-02-29T12:34:56Z");
+    }
+
+    #[test]
+    fn logs_dir_is_subdir() {
+        assert_eq!(logs_dir(Path::new("/m")), Path::new("/m/logs"));
+    }
+}
