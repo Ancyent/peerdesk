@@ -222,6 +222,9 @@ fn access_mode_str(mode: &AccessMode) -> String {
 /// path — the directory itself is never listed). Still `Some` with an empty
 /// peer ID when status.json is missing or unreadable, so the app does not fall
 /// back to hosting its own embedded agent. `None` elsewhere / not installed.
+/// A legacy `--silent` registration from pre-0.6.3 installers (it never
+/// started) and SCM errors other than access denied count as not installed
+/// (`peerdesk_agent::service::classify_service`), so the app keeps hosting.
 #[cfg(not(target_os = "android"))]
 fn service_managed_status() -> Option<AgentStatusResponse> {
     #[cfg(windows)]

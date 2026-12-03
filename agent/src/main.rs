@@ -247,12 +247,18 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         ConfigLocation::User { portable: cli.portable }
     };
     let config_path = Config::path_for(&location);
-    let cfg = Config::load_or_create(
-        &config_path,
-        effective_password,
-        effective_server,
-        effective_api_key,
-    )?;
+    let cfg = if matches!(location, ConfigLocation::Machine(_)) {
+        // Never create the machine config (or its dir) by path: only
+        // --install-service and the service do, after securing the dir.
+        load_machine_config(&config_path)?
+    } else {
+        Config::load_or_create(
+            &config_path,
+            effective_password,
+            effective_server,
+            effective_api_key,
+        )?
+    };
 
     // One-shot commands
     if cli.get_id {
@@ -323,4 +329,27 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         host_mode: HostMode::User,
     })
     .await
+}
+
+/// The machine config for `--get-id` / `--reset-password`. Missing means the
+/// service was never installed properly: say how to fix it instead of
+/// creating an identity in an unsecured directory.
+fn load_machine_config(path: &std::path::Path) -> anyhow::Result<Config> {
+    Config::load(path).map_err(|e| {
+        let not_found = e
+            .chain()
+            .find_map(|c| c.downcast_ref::<std::io::Error>())
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+        if not_found {
+            anyhow::anyhow!(
+                "machine config {} missing — run install.ps1 as administrator",
+                path.display()
+            )
+        } else {
+            anyhow::anyhow!(
+                "cannot read machine config {} (run as administrator): {e:#}",
+                path.display()
+            )
+        }
+    })
 }
