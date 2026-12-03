@@ -61,6 +61,9 @@ function Wait-AgentExit {
     if ($procs.Count -gt 0) {
         $procs | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
     }
+    if (@(Get-Process -Name "peerdesk-agent" -ErrorAction SilentlyContinue).Count -gt 0) {
+        Fail "peerdesk-agent is still running; close it or restart Windows and run again."
+    }
 }
 
 function Stop-AgentService {
@@ -99,6 +102,10 @@ if ($Uninstall) {
             # Program files already gone: remove the registration directly.
             Stop-AgentService
             sc.exe delete $ServiceName | Out-Null
+            # 1060 = ERROR_SERVICE_DOES_NOT_EXIST: already gone, which is the goal.
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1060) {
+                Fail "'sc.exe delete $ServiceName' failed with exit code $LASTEXITCODE."
+            }
         }
     }
     Wait-AgentExit

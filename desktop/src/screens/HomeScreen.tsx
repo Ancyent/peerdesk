@@ -140,8 +140,13 @@ export function HomeScreen({ onConnect }: Props) {
               <SecurityCodeBanner code={securityCode} onDismiss={() => setSecurityCode(null)} />
             )}
 
-            <div style={{ fontSize: 10, color: '#93a0b2', marginBottom: 5 }}>{t('home:thisDevice.accessMode')}</div>
-            <ModeDropdown value={settings.access_mode} onChange={(m) => updateSetting('access_mode', m)} />
+            {/* A host setting, like the permission toggles: the service does not read it. */}
+            {!managed && (
+              <>
+                <div style={{ fontSize: 10, color: '#93a0b2', marginBottom: 5 }}>{t('home:thisDevice.accessMode')}</div>
+                <ModeDropdown value={settings.access_mode} onChange={(m) => updateSetting('access_mode', m)} />
+              </>
+            )}
           </>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

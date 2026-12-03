@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import '../i18n';
+import i18n from '../i18n';
 import { HomeScreen } from './HomeScreen';
 import { DEFAULT_SETTINGS, type AgentStatus } from '../types';
 
@@ -51,6 +51,7 @@ afterEach(() => {
 
 const text = () => document.body.textContent ?? '';
 const resetButton = () => document.body.querySelector('button[title="Reset password"]');
+const ACCESS_MODE_EN = 'Access mode';
 
 describe('HomeScreen and the Windows service', () => {
   it('shows service-managed notice and hides reset when managed_by_service is "running"', () => {
@@ -59,6 +60,7 @@ describe('HomeScreen and the Windows service', () => {
     expect(text()).toContain(MANAGED_EN);
     expect(text()).not.toContain(STOPPED_EN);
     expect(resetButton()).toBeNull();
+    expect(text()).not.toContain(ACCESS_MODE_EN);
   });
 
   it('shows stopped warning when "stopped"', () => {
@@ -80,5 +82,13 @@ describe('HomeScreen and the Windows service', () => {
     expect(text()).not.toContain(MANAGED_EN);
     expect(text()).not.toContain(STOPPED_EN);
     expect(resetButton()).not.toBeNull();
+    expect(text()).toContain(ACCESS_MODE_EN);
+  });
+
+  it('the notice resolves from the settings namespace too (AccountSettings, PermissionsSettings)', () => {
+    expect(i18n.getFixedT('en', 'settings')('home:serviceManaged')).toBe(MANAGED_EN);
+    expect(i18n.getFixedT('ro', 'settings')('home:serviceManaged')).toBe(
+      'Gestionat de serviciul PeerDesk. Parola este setată de administrator.',
+    );
   });
 });
