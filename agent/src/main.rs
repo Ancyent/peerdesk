@@ -182,7 +182,9 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
             let config_path = Config::path_for(&ConfigLocation::Machine(dir.clone()));
             // Before the migration: a config copied from the desktop app is
             // still a first install of the machine config.
-            let had_config = config_path.exists();
+            // Fail closed: an unreadable path must not look like a first install
+            // (that would replace the existing password).
+            let had_config = config_path.try_exists()?;
             machine::migrate_from_user(
                 &Config::config_path(false),
                 &AppSettings::settings_path(false),

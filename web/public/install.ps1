@@ -148,8 +148,12 @@ if ($Uninstall) {
         Write-Host "==> Removing $DataDir (peer ID, config, logs)..."
         Remove-Item $DataDir -Recurse -Force
     }
-    if ($Purge -and [System.Diagnostics.EventLog]::SourceExists($EventSource)) {
-        Remove-EventLog -Source $EventSource
+    if ($Purge) {
+        try {
+            if ([System.Diagnostics.EventLog]::SourceExists($EventSource)) {
+                [System.Diagnostics.EventLog]::DeleteEventSource($EventSource)
+            }
+        } catch { Write-Host "Warning: could not remove the event log source $EventSource." }
     }
 
     Write-Host ""
@@ -206,9 +210,11 @@ if ($ApiKey)   { $ExtraArgs += "--api-key=$ApiKey" }
 if ($Password) { $ExtraArgs += "--password=$Password" }
 
 # Register the event log source so the service's failure events read cleanly.
-if (-not [System.Diagnostics.EventLog]::SourceExists($EventSource)) {
-    New-EventLog -LogName Application -Source $EventSource
-}
+try {
+    if (-not [System.Diagnostics.EventLog]::SourceExists($EventSource)) {
+        [System.Diagnostics.EventLog]::CreateEventSource($EventSource, "Application")
+    }
+} catch { Write-Host "Warning: could not register the event log source $EventSource." }
 
 Write-Host "==> Installing Windows service..."
 $InstallStart = Get-Date
