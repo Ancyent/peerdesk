@@ -125,13 +125,52 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for MakeLogWriter {
     }
 }
 
+/// Keeps the file writer's background thread alive for the whole run.
+#[cfg(not(target_os = "android"))]
+static LOG_FILE_GUARD: std::sync::OnceLock<tracing_appender::non_blocking::WorkerGuard> =
+    std::sync::OnceLock::new();
+
+/// Where the app writes its log files: the folder Tauri's app_log_dir uses on
+/// Windows and Linux (%LOCALAPPDATA%\io.peerdesk.desktop\logs,
+/// ~/.local/share/io.peerdesk.desktop/logs).
+#[cfg(not(target_os = "android"))]
+fn log_dir() -> Option<std::path::PathBuf> {
+    dirs::data_local_dir().map(|d| d.join("io.peerdesk.desktop").join("logs"))
+}
+
+/// Logs go to the in-app buffer (shown in the UI) and, off Android, to a daily
+/// file `desktop.log.YYYY-MM-DD` (14 kept), so the embedded host's log survives
+/// a restart and can be sent with a bug report.
 fn init_logging() {
-    use tracing_subscriber::fmt;
-    let _ = fmt()
+    use tracing_subscriber::{filter::LevelFilter, fmt, prelude::*};
+    let memory = fmt::layer()
         .with_writer(MakeLogWriter)
         .with_ansi(false)
-        .with_target(false)
-        .try_init();
+        .with_target(false);
+    #[cfg(not(target_os = "android"))]
+    let file = log_dir().and_then(|dir| {
+        std::fs::create_dir_all(&dir).ok()?;
+        let appender = tracing_appender::rolling::RollingFileAppender::builder()
+            .rotation(tracing_appender::rolling::Rotation::DAILY)
+            .filename_prefix("desktop.log")
+            .max_log_files(14)
+            .build(&dir)
+            .ok()?;
+        let (writer, guard) = tracing_appender::non_blocking(appender);
+        let _ = LOG_FILE_GUARD.set(guard);
+        Some(fmt::layer().with_writer(writer).with_ansi(false))
+    });
+    let registry = tracing_subscriber::registry()
+        .with(LevelFilter::INFO)
+        .with(memory);
+    #[cfg(not(target_os = "android"))]
+    let _ = registry.with(file).try_init();
+    #[cfg(target_os = "android")]
+    let _ = registry.try_init();
+    #[cfg(not(target_os = "android"))]
+    if let Some(dir) = log_dir() {
+        tracing::info!("PeerDesk desktop {} logging to {}", env!("CARGO_PKG_VERSION"), dir.display());
+    }
 }
 
 /// ICE servers (STUN + TURN relay) for the desktop viewer, fetched from the
