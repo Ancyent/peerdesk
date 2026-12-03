@@ -61,3 +61,27 @@ pub fn init_file() -> Result<WorkerGuard> {
 
     Ok(guard)
 }
+
+/// Log to `<dir>/<prefix>.log.<YYYY-MM-DD>`, rolled daily (14 files kept).
+/// Used by the Windows service and session helper, which always log to file.
+/// Returns a WorkerGuard that must stay alive to flush logs.
+pub fn init_file_at(dir: &std::path::Path, prefix: &str) -> Result<WorkerGuard> {
+    std::fs::create_dir_all(dir)?;
+    let appender = tracing_appender::rolling::RollingFileAppender::builder()
+        .rotation(tracing_appender::rolling::Rotation::DAILY)
+        .filename_prefix(format!("{prefix}.log"))
+        .max_log_files(14)
+        .build(dir)
+        .map_err(|e| anyhow::anyhow!("log appender in {}: {e}", dir.display()))?;
+    let (non_blocking, guard) = tracing_appender::non_blocking(appender);
+    tracing_subscriber::fmt()
+        .with_writer(non_blocking)
+        .with_ansi(false)
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::from_default_env()
+                .add_directive(tracing::Level::INFO.into()),
+        )
+        .try_init()
+        .map_err(|e| anyhow::anyhow!("init logging: {e}"))?;
+    Ok(guard)
+}

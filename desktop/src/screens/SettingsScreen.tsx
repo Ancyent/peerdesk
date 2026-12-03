@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSettingsContext } from '../context/AppContext';
+import { useAgentContext, useSettingsContext } from '../context/AppContext';
 import { AccessSettings } from '../settings/AccessSettings';
 import { NetworkSettings } from '../settings/NetworkSettings';
 import { PermissionsSettings } from '../settings/PermissionsSettings';
@@ -14,6 +14,7 @@ interface Props { onBack: () => void; }
 export function SettingsScreen({ onBack }: Props) {
   const [active, setActive] = useState<Page>('access');
   const { settings, loaded, updateSetting } = useSettingsContext();
+  const { status } = useAgentContext();
   const { t } = useTranslation(['settings', 'common']);
 
   if (!loaded) return null;
@@ -38,9 +39,9 @@ export function SettingsScreen({ onBack }: Props) {
 
   const content = () => {
     switch (active) {
-      case 'access': return <AccessSettings settings={settings} updateSetting={updateSetting} />;
+      case 'access': return <AccessSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} />;
       case 'network': return <NetworkSettings />;
-      case 'permissions': return <PermissionsSettings settings={settings} updateSetting={updateSetting} />;
+      case 'permissions': return <PermissionsSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} />;
       case 'display': return <DisplaySettings settings={settings} updateSetting={updateSetting} />;
       case 'general': return <GeneralSettings settings={settings} updateSetting={updateSetting} />;
       case 'account': return <AccountSettings />;

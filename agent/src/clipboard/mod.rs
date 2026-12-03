@@ -32,7 +32,12 @@ pub async fn run(
             // Write incoming clipboard from viewer
             while let Ok(text) = write_rx.try_recv() {
                 if let Err(e) = clipboard.set_text(&text) {
-                    tracing::warn!("Failed to set clipboard: {}", e);
+                    // Expected while the lock/sign-in/UAC screen has the input.
+                    if crate::desktop_switch::on_secure_desktop() {
+                        tracing::debug!("Failed to set clipboard (secure desktop): {}", e);
+                    } else {
+                        tracing::warn!("Failed to set clipboard: {}", e);
+                    }
                 } else {
                     last_text = text;
                 }

@@ -74,7 +74,15 @@ pub async fn run(
     hmac_key: &str,
     to_webrtc: Sender<SignalingMessage>,
     mut from_webrtc: Receiver<SignalingMessage>,
+    connected: Option<tokio::sync::watch::Sender<bool>>,
 ) -> Result<()> {
+    // Reports registration state to whoever asked (the service helper's
+    // status file). Only real transitions are published.
+    let set_connected = |up: bool| {
+        if let Some(tx) = &connected {
+            tx.send_if_modified(|v| std::mem::replace(v, up) != up);
+        }
+    };
     if signaling_url.starts_with("ws://")
         && !signaling_url.contains("localhost")
         && !signaling_url.contains("127.0.0.1")
@@ -91,6 +99,7 @@ pub async fn run(
     let mut first = true;
     'reconnect: loop {
         if !first {
+            set_connected(false);
             tokio::time::sleep(std::time::Duration::from_secs(backoff_secs)).await;
         }
         first = false;
@@ -142,6 +151,7 @@ pub async fn run(
                             Ok(SignalingMessage::Registered { peer_id: acked }) => {
                                 tracing::info!("Registered with signaling server, peer_id={}", acked);
                                 backoff_secs = 1; // confirmed — reset after a good registration
+                                set_connected(true);
                             }
                             Ok(SignalingMessage::Error { code }) if code == "peer_id_in_use" => {
                                 // The server still holds a registration for this

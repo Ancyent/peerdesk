@@ -1,5 +1,6 @@
 use clap::Parser;
-use peerdesk_agent::{config::Config, logging, run_agent, service, AgentConfig};
+use peerdesk_agent::config::{AppSettings, Config, ConfigLocation};
+use peerdesk_agent::{logging, machine, run_agent, service, AgentConfig, HostMode};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -50,12 +51,97 @@ struct Cli {
     /// Explicit CLI flags take priority over values in this file.
     #[arg(long)]
     config: Option<std::path::PathBuf>,
+
+    /// Use the machine-wide config (%ProgramData%\PeerDesk) for --get-id /
+    /// --reset-password even when the service is not installed.
+    #[arg(long)]
+    machine: bool,
+
+    /// Run as the Windows service (started by the SCM only).
+    #[arg(long, hide = true)]
+    service: bool,
+
+    /// Run as the session helper launched by the Windows service.
+    #[arg(long, hide = true)]
+    session_helper: bool,
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
+    // The SCM dispatcher takes over the main thread, so it must run before any
+    // tokio runtime exists.
+    if cli.service {
+        #[cfg(windows)]
+        return peerdesk_agent::winservice::scm::run_dispatcher();
+        #[cfg(not(windows))]
+        anyhow::bail!("--service is only supported on Windows");
+    }
+    if cli.session_helper {
+        #[cfg(windows)]
+        return session_helper();
+        #[cfg(not(windows))]
+        anyhow::bail!("--session-helper is only supported on Windows");
+    }
+
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(async_main(cli))
+}
+
+/// The host the Windows service launches into the console session as SYSTEM:
+/// machine identity, no approval prompt (nobody may be signed in to answer
+/// it), permissions from the machine settings, public status file. The
+/// service has already secured the machine dir and holds it for its whole
+/// run, so this only uses the paths.
+#[cfg(windows)]
+fn session_helper() -> anyhow::Result<()> {
+    if !peerdesk_agent::winservice::is_system() {
+        eprintln!(
+            "--session-helper is started by the PeerDesk service only (it must run as LocalSystem)"
+        );
+        std::process::exit(2);
+    }
+    let dir = machine::default_dir();
+    let _guard = logging::init_file_at(&machine::logs_dir(&dir), "helper")?;
+    let location = ConfigLocation::Machine(dir);
+    let config_path = Config::path_for(&location);
+    // The install always writes the config; never create an identity (with an
+    // empty password) from here.
+    if !config_path.exists() {
+        tracing::error!("session helper: {} is missing — reinstall the service", config_path.display());
+        anyhow::bail!("machine config {} is missing", config_path.display());
+    }
+    tracing::info!("session helper started: pid {}", std::process::id());
+    // Before any GDI/monitor/input call: work in physical pixels, matching
+    // xcap's geometry, on scaled consoles. The helper only (not user mode).
+    peerdesk_agent::desktop_switch::enable_per_monitor_dpi_awareness();
+    let permissions =
+        peerdesk_agent::permissions::for_service_agent(&AppSettings::path_for(&location));
+    let result = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run_agent(AgentConfig {
+            // Auth uses the stored hash/HMAC; the config already exists.
+            password: String::new(),
+            server_url: None,
+            api_key: None,
+            display_index: 0,
+            location,
+            cast_only: false,
+            approval_tx: None, // unattended: the service host auto-approves
+            show_remote_cursor: true,
+            permissions,
+            host_mode: HostMode::ServiceHelper,
+        }));
+    if let Err(e) = &result {
+        tracing::error!("session helper stopped: {e:#}");
+    }
+    result
+}
+
+async fn async_main(cli: Cli) -> anyhow::Result<()> {
     // Load deploy file; CLI flags override it
     let deploy = match &cli.config {
         Some(path) => peerdesk_agent::config::DeployConfig::load(path)
@@ -83,13 +169,46 @@ async fn main() -> anyhow::Result<()> {
 
     // Service management
     if cli.install_service {
+        // Windows: the service reads the machine-wide config. Lock the dir down
+        // BEFORE migrating, so the copied identity/api_key never sits under an
+        // inherited Users-readable ACL.
+        #[cfg(windows)]
+        let (config_path, had_config, dir_guard) = {
+            let dir = machine::default_dir();
+            // Creates the dir protected, or adopts an admin-owned one; refuses
+            // anything planted. The guard pins the dir (no rename/delete) until
+            // the config is written.
+            let guard = peerdesk_agent::winservice::acl::secure_machine_dir(&dir)?;
+            let config_path = Config::path_for(&ConfigLocation::Machine(dir.clone()));
+            // Before the migration: a config copied from the desktop app is
+            // still a first install of the machine config.
+            // Fail closed: an unreadable path must not look like a first install
+            // (that would replace the existing password).
+            let had_config = config_path.try_exists()?;
+            machine::migrate_from_user(
+                &Config::config_path(false),
+                &AppSettings::settings_path(false),
+                &dir,
+            )?;
+            (config_path, had_config, guard)
+        };
+        #[cfg(not(windows))]
         let config_path = Config::config_path(cli.portable);
+        #[cfg(not(windows))]
+        let had_config = config_path.exists();
         // A password is "explicit" when the user (or the installer script) passed
         // --password / PEERDESK_PASSWORD / --config; a bare --install-service uses
         // a freshly generated one, which we must NOT force onto an existing config.
         let has_explicit_pw = cli.password.is_some() || deploy.password.is_some();
-        // Persist server/key (and create the config) so the service picks them up on start.
-        if effective_server.is_some() || effective_api_key.is_some() || has_explicit_pw {
+        let pw_plan = machine::install_password(had_config, has_explicit_pw);
+        // Persist server/key (and create the config) so the service picks them up
+        // on start. The Windows service has no other way to get an identity, so
+        // there the config is always created.
+        let must_create = cfg!(windows)
+            || effective_server.is_some()
+            || effective_api_key.is_some()
+            || has_explicit_pw;
+        if must_create {
             Config::load_or_create(
                 &config_path,
                 effective_password,
@@ -97,11 +216,25 @@ async fn main() -> anyhow::Result<()> {
                 effective_api_key,
             )?;
         }
-        // An explicitly-provided password is authoritative even for an existing
-        // config, so a redeploy can actually change the machine's access password.
-        if has_explicit_pw {
-            Config::set_password(&config_path, effective_password)?;
+        match pw_plan {
+            // An explicitly-provided password is authoritative even for an
+            // existing config, so a redeploy can actually change it.
+            machine::InstallPassword::Explicit => {
+                Config::set_password(&config_path, effective_password)?
+            }
+            // New config, or one just migrated from the desktop app (peer ID
+            // and api_key kept): give it a new password and show it once.
+            machine::InstallPassword::GenerateAndShow if must_create => {
+                Config::set_password(&config_path, effective_password)?;
+                // The only place this generated password is ever shown
+                // (install.ps1 parses this exact line).
+                println!("Password: {effective_password}");
+            }
+            _ => {}
         }
+        // Config written: release the dir before the service takes it over.
+        #[cfg(windows)]
+        drop(dir_guard);
         service::install_service()?;
         return Ok(());
     }
@@ -118,14 +251,28 @@ async fn main() -> anyhow::Result<()> {
         None
     };
 
-    // Config
-    let config_path = Config::config_path(cli.portable);
-    let cfg = Config::load_or_create(
-        &config_path,
-        effective_password,
-        effective_server,
-        effective_api_key,
-    )?;
+    // Config. --get-id / --reset-password act on the service's machine-wide
+    // config when the service is installed (or --machine is given).
+    let location = if (cli.get_id || cli.reset_password)
+        && (cli.machine || service::service_state() != service::ServiceState::NotInstalled)
+    {
+        ConfigLocation::Machine(machine::default_dir())
+    } else {
+        ConfigLocation::User { portable: cli.portable }
+    };
+    let config_path = Config::path_for(&location);
+    let cfg = if matches!(location, ConfigLocation::Machine(_)) {
+        // Never create the machine config (or its dir) by path: only
+        // --install-service and the service do, after securing the dir.
+        load_machine_config(&config_path)?
+    } else {
+        Config::load_or_create(
+            &config_path,
+            effective_password,
+            effective_server,
+            effective_api_key,
+        )?
+    };
 
     // One-shot commands
     if cli.get_id {
@@ -155,6 +302,13 @@ async fn main() -> anyhow::Result<()> {
         updated.save(&config_path)?;
         println!("New password: {new_pw}");
         println!("Peer ID:      {}", cfg.peer_id);
+        // The service's helper reads the password hash at start: restart it.
+        if matches!(location, ConfigLocation::Machine(_))
+            && service::service_state() == service::ServiceState::Running
+        {
+            service::restart_service()?;
+            println!("Service '{}' restarted to apply the new password.", service::SERVICE_NAME);
+        }
         return Ok(());
     }
 
@@ -172,7 +326,7 @@ async fn main() -> anyhow::Result<()> {
     // missing-file fallback) live in `permissions::for_service_agent`, where
     // they are tested against a real file; this binary has no test harness.
     let permissions = peerdesk_agent::permissions::for_service_agent(
-        &peerdesk_agent::config::AppSettings::settings_path(cli.portable),
+        &AppSettings::path_for(&location),
     );
 
     // Run agent
@@ -181,11 +335,35 @@ async fn main() -> anyhow::Result<()> {
         server_url: effective_server.map(str::to_string).or(cfg.server_url),
         api_key: effective_api_key.map(str::to_string).or(cfg.api_key),
         display_index: 0,
-        portable: cli.portable,
+        location,
         cast_only: false,
         approval_tx: None, // CLI agent auto-approves (no UI)
         show_remote_cursor: true,
         permissions,
+        host_mode: HostMode::User,
     })
     .await
+}
+
+/// The machine config for `--get-id` / `--reset-password`. Missing means the
+/// service was never installed properly: say how to fix it instead of
+/// creating an identity in an unsecured directory.
+fn load_machine_config(path: &std::path::Path) -> anyhow::Result<Config> {
+    Config::load(path).map_err(|e| {
+        let not_found = e
+            .chain()
+            .find_map(|c| c.downcast_ref::<std::io::Error>())
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+        if not_found {
+            anyhow::anyhow!(
+                "machine config {} missing — run install.ps1 as administrator",
+                path.display()
+            )
+        } else {
+            anyhow::anyhow!(
+                "cannot read machine config {} (run as administrator): {e:#}",
+                path.display()
+            )
+        }
+    })
 }

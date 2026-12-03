@@ -38,8 +38,11 @@ pub struct PeerConnection {
     pub clipboard_in_rx: Option<tokio::sync::mpsc::Receiver<String>>, // from viewer → agent writes to clipboard
     pub clipboard_out_tx: tokio::sync::mpsc::Sender<String>, // from agent clipboard → viewer
     pub ft_in_tx: tokio::sync::mpsc::Sender<crate::file_transfer::FtMessage>,
-    pub ft_control_rx: Option<tokio::sync::mpsc::Receiver<String>>,
     pub security_code: Arc<std::sync::Mutex<Option<String>>>,
+    /// Set when the session ends (close or drop). Stops the file-transfer
+    /// worker and its reply forwarder, which the `filetransfer` channel's own
+    /// handlers would otherwise keep alive.
+    session_end: Arc<tokio::sync::watch::Sender<bool>>,
     /// Aborts the per-session video encode/send task when this PeerConnection is
     /// dropped (on reconnect), so old encoders don't pile up.
     video_task: tokio::task::AbortHandle,
@@ -59,6 +62,7 @@ impl PeerConnection {
         pty_output: tokio::sync::broadcast::Sender<Vec<u8>>,
         pty_input_tx: tokio::sync::mpsc::Sender<crate::terminal::ClientMsg>,
         permissions: crate::permissions::Permissions,
+        host_mode: crate::HostMode,
     ) -> Result<Self> {
         let mut media_engine = MediaEngine::default();
         media_engine.register_default_codecs()?;
@@ -98,6 +102,19 @@ impl PeerConnection {
             None
         };
 
+        // A lost or closed connection must not leave keys or buttons held on
+        // the host: the input loop is shared by every session and never sees
+        // one end. Disconnected is transient (ICE may recover), so only
+        // Failed and Closed count.
+        let release_tx = input_tx.clone();
+        pc.on_peer_connection_state_change(Box::new(move |state| {
+            use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState as S;
+            if matches!(state, S::Failed | S::Closed) {
+                request_release_all(&release_tx);
+            }
+            Box::pin(async {})
+        }));
+
         // Handle incoming data channels from viewer (input events, clipboard, file transfer)
         let input_tx_clone = input_tx.clone();
         let (clipboard_in_tx, clipboard_in_rx) = tokio::sync::mpsc::channel::<String>(16);
@@ -106,6 +123,11 @@ impl PeerConnection {
         let (ft_in_tx, ft_in_rx) =
             tokio::sync::mpsc::channel::<crate::file_transfer::FtMessage>(32);
         let (ft_control_tx, ft_control_rx) = tokio::sync::mpsc::channel::<String>(32);
+        // The worker's replies go out on the viewer's `filetransfer` channel;
+        // the first such channel takes the receiver.
+        let ft_control_rx = Arc::new(std::sync::Mutex::new(Some(ft_control_rx)));
+        let (session_end, session_end_rx) = tokio::sync::watch::channel(false);
+        let session_end = Arc::new(session_end);
         let clipboard_in_tx_clone = clipboard_in_tx.clone();
         let ft_in_tx_clone = ft_in_tx.clone();
         let quality_tx_dc = quality_tx.clone();
@@ -113,7 +135,11 @@ impl PeerConnection {
         let pty_out_dc = pty_output.clone();
         let pty_in_dc = pty_input_tx.clone();
         let perms_dc = permissions;
+        let ft_control_dc = Arc::clone(&ft_control_rx);
+        let session_end_dc = Arc::clone(&session_end);
         pc.on_data_channel(Box::new(move |dc| {
+            let ft_control = Arc::clone(&ft_control_dc);
+            let session_end = Arc::clone(&session_end_dc);
             let input_tx = input_tx_clone.clone();
             let clipboard_tx = clipboard_in_tx_clone.clone();
             let ft_tx = ft_in_tx_clone.clone();
@@ -150,6 +176,11 @@ impl PeerConnection {
                 }
                 match dc.label() {
                     "input" => {
+                        let close_tx = input_tx.clone();
+                        dc.on_close(Box::new(move || {
+                            request_release_all(&close_tx);
+                            Box::pin(async {})
+                        }));
                         dc.on_message(Box::new(move |msg| {
                             let tx = input_tx.clone();
                             let data = msg.data.to_vec();
@@ -174,6 +205,37 @@ impl PeerConnection {
                         }));
                     }
                     "filetransfer" => {
+                        let replies = ft_control.lock().ok().and_then(|mut r| r.take());
+                        if let Some(mut replies) = replies {
+                            // Weak: the channel owns its message handler, which
+                            // owns a sender to the worker; a strong reference
+                            // here would keep channel, worker and forwarder
+                            // alive in a cycle after the session ends.
+                            let dc_weak = Arc::downgrade(&dc);
+                            let mut ended = session_end.subscribe();
+                            tokio::spawn(async move {
+                                loop {
+                                    let text = tokio::select! {
+                                        t = replies.recv() => match t {
+                                            Some(t) => t,
+                                            None => break,
+                                        },
+                                        _ = ended.wait_for(|e| *e) => break,
+                                    };
+                                    let Some(dc) = dc_weak.upgrade() else { break };
+                                    if dc.send_text(text).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            });
+                        }
+                        // The viewer closing the channel ends file transfer for
+                        // this session.
+                        let on_close_end = Arc::clone(&session_end);
+                        dc.on_close(Box::new(move || {
+                            on_close_end.send_replace(true);
+                            Box::pin(async {})
+                        }));
                         dc.on_message(Box::new(move |msg| {
                             let tx = ft_tx.clone();
                             let data = msg.data.to_vec();
@@ -261,7 +323,12 @@ impl PeerConnection {
         // worker is what keeps a denied session from carrying a task with
         // nothing to do.
         if permissions.file_transfer {
-            tokio::spawn(crate::file_transfer::run(ft_in_rx, ft_control_tx));
+            tokio::spawn(crate::file_transfer::run(
+                ft_in_rx,
+                ft_control_tx,
+                host_mode,
+                session_end_rx,
+            ));
         } else {
             drop(ft_in_rx);
         }
@@ -307,8 +374,8 @@ impl PeerConnection {
             clipboard_in_rx: Some(clipboard_in_rx),
             clipboard_out_tx,
             ft_in_tx,
-            ft_control_rx: Some(ft_control_rx),
             security_code: Arc::new(std::sync::Mutex::new(None)),
+            session_end,
             video_task,
         })
     }
@@ -347,6 +414,7 @@ impl PeerConnection {
     /// previous DTLS/ICE state is torn down rather than reused (a reused PC can't
     /// renegotiate DTLS with a reconnecting browser → no video).
     pub async fn close(&self) -> Result<()> {
+        self.session_end.send_replace(true);
         self.pc.close().await?;
         Ok(())
     }
@@ -357,6 +425,20 @@ impl Drop for PeerConnection {
         // Stop the per-session video encode/send loop so a reconnect doesn't
         // leave an orphan H.264 encoder running.
         self.video_task.abort();
+        self.session_end.send_replace(true);
+    }
+}
+
+/// Ask the input loop to release everything held. Called from webrtc-rs
+/// callbacks, which must not block on a full channel: `try_send`, and only
+/// when the queue is full hand the send to a task so the release still lands.
+fn request_release_all(tx: &Sender<InputEvent>) {
+    use tokio::sync::mpsc::error::TrySendError;
+    if let Err(TrySendError::Full(ev)) = tx.try_send(InputEvent::ReleaseAll) {
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            let _ = tx.send(ev).await;
+        });
     }
 }
 
@@ -453,6 +535,7 @@ mod tests {
             pty_out,
             pty_in_tx,
             crate::permissions::Permissions::default(),
+            crate::HostMode::User,
         )
         .await;
         assert!(
@@ -469,7 +552,7 @@ mod tests {
     /// branch in `PeerConnection::new` actually took the arm it should have.
     async fn peer_connection_ft_in_tx(
         file_transfer: bool,
-    ) -> tokio::sync::mpsc::Sender<crate::file_transfer::FtMessage> {
+    ) -> (PeerConnection, tokio::sync::mpsc::Sender<crate::file_transfer::FtMessage>) {
         let (_frame_tx, frame_rx) =
             tokio::sync::broadcast::channel::<std::sync::Arc<crate::capture::FrameData>>(1);
         let (input_tx, _input_rx) = tokio::sync::mpsc::channel(10);
@@ -488,14 +571,16 @@ mod tests {
             pty_out,
             pty_in_tx,
             permissions,
+            crate::HostMode::User,
         )
         .await
         .expect("PeerConnection should construct regardless of the file_transfer permission");
-        // `PeerConnection` implements `Drop` (it aborts the video task), so its
-        // `ft_in_tx` field can't be moved out — clone the sender instead. `pc`
-        // itself is then dropped, which is fine: whether `ft_in_rx` is alive
-        // is a property of the channel, not of this `PeerConnection` value.
-        pc.ft_in_tx.clone()
+        // `PeerConnection` implements `Drop` (it aborts the video task and ends
+        // the file-transfer worker), so its `ft_in_tx` field can't be moved
+        // out — clone the sender, and hand `pc` back so the session stays
+        // alive while the caller probes the worker.
+        let tx = pc.ft_in_tx.clone();
+        (pc, tx)
     }
 
     #[tokio::test]
@@ -507,7 +592,7 @@ mod tests {
         // sender (including this one) gets a channel-closed error the moment
         // something tries to send, regardless of how many sender clones are
         // still alive elsewhere — that's what proves no worker is listening.
-        let ft_in_tx = peer_connection_ft_in_tx(false).await;
+        let (_pc, ft_in_tx) = peer_connection_ft_in_tx(false).await;
         let sent = ft_in_tx
             .send(crate::file_transfer::FtMessage::Control("probe".to_string()))
             .await;
@@ -524,7 +609,7 @@ mod tests {
         // receiver unconditionally (denying file transfer even when
         // permitted) would leave the suite just as green as the bug this
         // pair was added to catch.
-        let ft_in_tx = peer_connection_ft_in_tx(true).await;
+        let (_pc, ft_in_tx) = peer_connection_ft_in_tx(true).await;
         let sent = ft_in_tx
             .send(crate::file_transfer::FtMessage::Control("probe".to_string()))
             .await;
@@ -641,27 +726,34 @@ mod tests {
             .unwrap()
     }
 
-    /// Connects a real viewer `RTCPeerConnection` to an agent `PeerConnection`
-    /// built with `Permissions { input: input_allowed, .. }`, opens an
-    /// `"input"` data channel from the viewer side, sends one input event on
-    /// it, and reports whether the agent's `input_rx` received it within a
-    /// bounded wait.
-    async fn probe_input_gate(input_allowed: bool) -> bool {
+    /// A real viewer `RTCPeerConnection` wired to an agent `PeerConnection`
+    /// (no signaling server: SDP and ICE are handed across directly), with
+    /// one viewer-created data channel `label`, returned once it is open.
+    /// The agent's `input_rx` is returned too. The peers are returned so they
+    /// stay alive for the caller.
+    async fn open_viewer_channel(
+        permissions: Permissions,
+        mode: crate::mode::SessionMode,
+        host_mode: crate::HostMode,
+        label: &str,
+    ) -> (
+        Arc<RTCPeerConnection>,
+        Arc<PeerConnection>,
+        Arc<webrtc::data_channel::RTCDataChannel>,
+        tokio::sync::mpsc::Receiver<InputEvent>,
+    ) {
         let viewer_pc = new_viewer_peer_connection().await;
 
         let (_frame_tx, frame_rx) =
             tokio::sync::broadcast::channel::<std::sync::Arc<crate::capture::FrameData>>(1);
-        let (input_tx, mut input_rx) = tokio::sync::mpsc::channel(10);
+        let (input_tx, input_rx) = tokio::sync::mpsc::channel(10);
         let (qtx, _qrx) = tokio::sync::watch::channel(crate::quality::QualitySettings::default());
         let (ctx, _crx) = tokio::sync::watch::channel((0.5_f32, 0.5_f32));
         let (pty_out, _pty_out_rx) = tokio::sync::broadcast::channel::<Vec<u8>>(16);
-        let (pty_in_tx, _pty_in_rx) =
-            tokio::sync::mpsc::channel::<crate::terminal::ClientMsg>(16);
+        let (pty_in_tx, _pty_in_rx) = tokio::sync::mpsc::channel::<crate::terminal::ClientMsg>(16);
 
-        let permissions =
-            Permissions { input: input_allowed, file_transfer: false, terminal: false };
         let mut agent_pc = PeerConnection::new(
-            crate::mode::SessionMode::Terminal,
+            mode,
             frame_rx,
             input_tx,
             vec![],
@@ -670,6 +762,7 @@ mod tests {
             pty_out,
             pty_in_tx,
             permissions,
+            host_mode,
         )
         .await
         .expect("agent PeerConnection should construct");
@@ -726,9 +819,9 @@ mod tests {
         }
 
         let dc_viewer = viewer_pc
-            .create_data_channel("input", None)
+            .create_data_channel(label, None)
             .await
-            .expect("viewer should be able to open an input data channel");
+            .expect("viewer should be able to open the data channel");
 
         let (open_tx, open_rx) = tokio::sync::oneshot::channel::<()>();
         dc_viewer.on_open(Box::new(move || {
@@ -760,8 +853,29 @@ mod tests {
 
         tokio::time::timeout(std::time::Duration::from_secs(5), open_rx)
             .await
-            .expect("viewer's input channel never opened")
+            .expect("viewer's data channel never opened")
             .expect("open signal dropped");
+
+        (viewer_pc, agent_pc, dc_viewer, input_rx)
+    }
+
+    /// Connects a viewer to an agent built with
+    /// `Permissions { input: input_allowed, .. }`, opens an `"input"` data
+    /// channel from the viewer side, sends one input event on it, and reports
+    /// whether the agent's `input_rx` received it within a bounded wait.
+    async fn probe_input_gate(input_allowed: bool) -> bool {
+        let permissions = Permissions {
+            input: input_allowed,
+            file_transfer: false,
+            terminal: false,
+        };
+        let (_viewer_pc, _agent_pc, dc_viewer, mut input_rx) = open_viewer_channel(
+            permissions,
+            crate::mode::SessionMode::Terminal,
+            crate::HostMode::User,
+            "input",
+        )
+        .await;
 
         // The payload only needs to be well-formed for the allowed case —
         // the denied case's gate is that no `on_message` handler was ever
@@ -791,6 +905,100 @@ mod tests {
             probe_input_gate(true).await,
             "input_rx received nothing despite Permissions.input == true \
              — the gate broke the pipe, not just the denial"
+        );
+    }
+    /// The file-transfer worker's replies (`ft_accept` / `ft_reject` / …) must
+    /// reach the viewer on the same `filetransfer` channel, or the viewer
+    /// waits forever. A service helper with no console user (always the case
+    /// off Windows) refuses with the "No user is signed in" reason.
+    #[tokio::test]
+    async fn file_transfer_replies_reach_the_viewer() {
+        let permissions = Permissions {
+            input: false,
+            file_transfer: true,
+            terminal: false,
+        };
+        let (_viewer_pc, _agent_pc, dc_viewer, _input_rx) = open_viewer_channel(
+            permissions,
+            crate::mode::SessionMode::Terminal,
+            crate::HostMode::ServiceHelper,
+            "filetransfer",
+        )
+        .await;
+        let (reply_tx, mut reply_rx) = tokio::sync::mpsc::channel::<String>(4);
+        dc_viewer.on_message(Box::new(move |msg| {
+            let tx = reply_tx.clone();
+            let text = String::from_utf8_lossy(&msg.data).to_string();
+            Box::pin(async move {
+                let _ = tx.send(text).await;
+            })
+        }));
+        dc_viewer
+            .send_text(r#"{"type":"ft_offer","id":"t1","name":"a.txt","size":3}"#)
+            .await
+            .expect("send ft_offer");
+
+        let reply = tokio::time::timeout(std::time::Duration::from_secs(5), reply_rx.recv())
+            .await
+            .expect("the viewer got no reply to its ft_offer")
+            .expect("reply channel closed");
+        let v: serde_json::Value = serde_json::from_str(&reply).expect("reply is JSON");
+        assert_eq!(v["type"], "ft_reject", "{reply}");
+        assert_eq!(v["id"], "t1");
+        assert_eq!(v["reason"], crate::file_transfer::NO_USER_SIGNED_IN);
+    }
+
+    /// A session that opened a `filetransfer` channel must release its
+    /// file-transfer worker when it ends. Neither the channel's message
+    /// handler (which owns a sender to the worker) nor the reply forwarder
+    /// may keep the worker, the channel or its buffer alive.
+    #[tokio::test]
+    async fn ending_the_session_ends_the_file_transfer_worker() {
+        let permissions = Permissions { input: false, file_transfer: true, terminal: false };
+        let (viewer_pc, agent_pc, dc_viewer, _input_rx) = open_viewer_channel(
+            permissions,
+            crate::mode::SessionMode::Terminal,
+            crate::HostMode::User,
+            "filetransfer",
+        )
+        .await;
+        let (reply_tx, mut reply_rx) = tokio::sync::mpsc::channel::<String>(4);
+        dc_viewer.on_message(Box::new(move |msg| {
+            let tx = reply_tx.clone();
+            let text = String::from_utf8_lossy(&msg.data).to_string();
+            Box::pin(async move {
+                let _ = tx.send(text).await;
+            })
+        }));
+        // An accepted offer leaves the worker holding a transfer buffer.
+        dc_viewer
+            .send_text(r#"{"type":"ft_offer","id":"t1","name":"a.txt","size":1000}"#)
+            .await
+            .expect("send ft_offer");
+        tokio::time::timeout(std::time::Duration::from_secs(5), reply_rx.recv())
+            .await
+            .expect("no reply to ft_offer")
+            .expect("reply channel closed");
+
+        let worker = agent_pc.ft_in_tx.downgrade();
+        // End the session the way lib.rs does: close, then drop.
+        agent_pc.close().await.expect("agent close");
+        drop(agent_pc);
+        let _ = viewer_pc.close().await;
+
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                match worker.upgrade() {
+                    None => break,
+                    Some(tx) if tx.is_closed() => break,
+                    Some(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+                }
+            }
+        })
+        .await;
+        assert!(
+            ended.is_ok(),
+            "the file-transfer worker is still running after the session ended"
         );
     }
 }

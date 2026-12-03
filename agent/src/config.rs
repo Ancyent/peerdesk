@@ -28,6 +28,21 @@ impl DeployConfig {
     }
 }
 
+/// Where the agent's config and settings live.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigLocation {
+    /// Per-user config dir, or next to the executable when `portable`.
+    User { portable: bool },
+    /// Machine-wide directory (e.g. `%ProgramData%\PeerDesk`).
+    Machine(PathBuf),
+}
+
+impl Default for ConfigLocation {
+    fn default() -> Self {
+        ConfigLocation::User { portable: false }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Config {
     pub peer_id: String,
@@ -140,6 +155,14 @@ impl Config {
                 .unwrap_or_else(|| PathBuf::from("."))
                 .join("peerdesk")
                 .join("config.json")
+        }
+    }
+
+    /// Config file path for the given location.
+    pub fn path_for(loc: &ConfigLocation) -> PathBuf {
+        match loc {
+            ConfigLocation::User { portable } => Self::config_path(*portable),
+            ConfigLocation::Machine(d) => d.join("config.json"),
         }
     }
 
@@ -409,6 +432,14 @@ impl AppSettings {
         Ok(())
     }
 
+    /// Settings file path for the given location.
+    pub fn path_for(loc: &ConfigLocation) -> PathBuf {
+        match loc {
+            ConfigLocation::User { portable } => Self::settings_path(*portable),
+            ConfigLocation::Machine(d) => d.join("peerdesk-settings.json"),
+        }
+    }
+
     /// Path to settings file — same directory as config.json.
     pub fn settings_path(portable: bool) -> PathBuf {
         Config::config_path(portable)
@@ -420,6 +451,16 @@ impl AppSettings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn path_for_machine_uses_dir() {
+        let loc = super::ConfigLocation::Machine(std::path::PathBuf::from("/x"));
+        assert_eq!(super::Config::path_for(&loc), std::path::PathBuf::from("/x/config.json"));
+        assert_eq!(
+            super::AppSettings::path_for(&loc),
+            std::path::PathBuf::from("/x/peerdesk-settings.json")
+        );
+    }
+
     use super::*;
 
     #[test]

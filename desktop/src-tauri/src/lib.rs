@@ -37,6 +37,7 @@ pub struct AgentState {
     pub pending_order: Vec<String>,
     /// Kept so `save_settings` can push new permissions to the running agent.
     /// `None` while no agent is running.
+    #[cfg(not(target_os = "android"))]
     pub permissions_tx: Option<tokio::sync::watch::Sender<peerdesk_agent::permissions::Permissions>>,
 }
 
@@ -201,16 +202,113 @@ pub struct AgentStatusResponse {
     access_mode: String,
     /// Plaintext access password if known (null for legacy configs — reset to set one).
     password: Option<String>,
+    /// Windows only: "running" | "stopped" when the PeerDesk service is
+    /// installed and hosts this machine; the app then never hosts itself.
+    managed_by_service: Option<String>,
+}
+
+#[cfg(not(target_os = "android"))]
+fn access_mode_str(mode: &AccessMode) -> String {
+    match mode {
+        AccessMode::Full => "full",
+        AccessMode::ViewOnly => "view_only",
+        AccessMode::NoIncoming => "no_incoming",
+    }
+    .to_string()
+}
+
+/// When the Windows service is installed it owns the machine's host identity:
+/// report what it publishes in `status.json` (readable unelevated by direct
+/// path — the directory itself is never listed). Still `Some` with an empty
+/// peer ID when status.json is missing or unreadable, so the app does not fall
+/// back to hosting its own embedded agent. `None` elsewhere / not installed.
+/// A legacy `--silent` registration from pre-0.6.3 installers (it never
+/// started) and SCM errors other than access denied count as not installed
+/// (`peerdesk_agent::service::classify_service`), so the app keeps hosting.
+#[cfg(not(target_os = "android"))]
+fn service_managed_status() -> Option<AgentStatusResponse> {
+    #[cfg(windows)]
+    {
+        use peerdesk_agent::service::{service_state, ServiceState};
+        let state = service_state();
+        let managed = match state {
+            ServiceState::NotInstalled => return None,
+            ServiceState::Running => "running",
+            ServiceState::Stopped => "stopped",
+        };
+        let status = peerdesk_agent::machine::read_status(&peerdesk_agent::machine::default_dir());
+        let settings = AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default();
+        Some(AgentStatusResponse {
+            running: state == ServiceState::Running,
+            peer_id: status.as_ref().map(|s| s.peer_id.clone()).unwrap_or_default(),
+            approval_status: "standalone".to_string(),
+            server_url: status.and_then(|s| s.server_url),
+            access_mode: access_mode_str(&settings.access_mode),
+            password: None,
+            managed_by_service: Some(managed.to_string()),
+        })
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// The service can be installed while this app is already hosting. The
+/// embedded host then holds the machine's peer ID on the server, which rejects
+/// the service helper's registration, so it is stopped. Used by the status
+/// poll and by the background watcher (which also covers an app closed to the
+/// tray, where nothing polls).
+#[cfg(not(target_os = "android"))]
+fn stop_embedded_host(s: &mut AgentState) {
+    if let Some(h) = s.task.take() {
+        h.abort();
+        s.running = false;
+        s.permissions_tx = None;
+        tracing::info!("The PeerDesk service hosts this machine; stopped the app's own host");
+    }
+}
+
+/// Every ~5 s while `host` runs, checks whether the service now manages this
+/// machine and stops the embedded host if so. Windows only (the service exists
+/// only there).
+#[cfg(windows)]
+fn watch_for_service_takeover(state: SharedAgentState, host: tokio::task::AbortHandle) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(5));
+        tick.tick().await; // the first tick is immediate; start_agent just checked
+        loop {
+            tick.tick().await;
+            if host.is_finished() {
+                break;
+            }
+            let managed = tokio::task::spawn_blocking(|| service_managed_status().is_some())
+                .await
+                .unwrap_or(false);
+            if managed {
+                let mut s = state.lock().await;
+                // Only one embedded host runs at a time, so while this one is
+                // alive the recorded task is this one.
+                if !host.is_finished() {
+                    stop_embedded_host(&mut s);
+                }
+                break;
+            }
+        }
+    });
 }
 
 #[tauri::command]
 async fn get_agent_status(
     state: State<'_, SharedAgentState>,
 ) -> Result<AgentStatusResponse, String> {
-    let s = state.lock().await;
+    #[cfg_attr(target_os = "android", allow(unused_mut))]
+    let mut s = state.lock().await;
 
     #[cfg(not(target_os = "android"))]
     {
+        if let Some(managed) = service_managed_status() {
+            stop_embedded_host(&mut s);
+            return Ok(managed);
+        }
         let cfg = Config::load(&Config::config_path(false)).ok();
         let settings = AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default();
 
@@ -220,12 +318,7 @@ async fn get_agent_status(
             "standalone".to_string()
         };
 
-        let access_mode = match settings.access_mode {
-            AccessMode::Full => "full",
-            AccessMode::ViewOnly => "view_only",
-            AccessMode::NoIncoming => "no_incoming",
-        }
-        .to_string();
+        let access_mode = access_mode_str(&settings.access_mode);
 
         Ok(AgentStatusResponse {
             running: s.running,
@@ -234,6 +327,7 @@ async fn get_agent_status(
             server_url: cfg.and_then(|c| c.server_url),
             access_mode,
             password: read_visible_password(),
+            managed_by_service: None,
         })
     }
 
@@ -245,6 +339,7 @@ async fn get_agent_status(
         server_url: None,
         access_mode: "full".to_string(),
         password: None,
+        managed_by_service: None,
     })
 }
 
@@ -256,6 +351,11 @@ async fn start_agent(
     app: tauri::AppHandle,
     state: State<'_, SharedAgentState>,
 ) -> Result<AgentStatusResponse, String> {
+    // The installed service hosts this machine: never start a second host
+    // (it would register a different identity with the user's config).
+    if let Some(managed) = service_managed_status() {
+        return Ok(managed);
+    }
     {
         let mut s = state.lock().await;
         if s.running {
@@ -334,11 +434,12 @@ async fn start_agent(
         server_url: cfg.server_url,
         api_key: cfg.api_key,
         display_index: 0,
-        portable: false,
+        location: peerdesk_agent::config::ConfigLocation::User { portable: false },
         cast_only,
         approval_tx: Some(approval_tx),
         show_remote_cursor: settings.show_remote_cursor,
         permissions: permissions_rx,
+        host_mode: peerdesk_agent::HostMode::User,
     };
 
     let state_arc = Arc::clone(state.inner());
@@ -355,13 +456,10 @@ async fn start_agent(
         let mut s = state.lock().await;
         s.task = Some(handle.abort_handle());
     }
+    #[cfg(windows)]
+    watch_for_service_takeover(Arc::clone(state.inner()), handle.abort_handle());
 
-    let access_mode = match settings.access_mode {
-        AccessMode::Full => "full",
-        AccessMode::ViewOnly => "view_only",
-        AccessMode::NoIncoming => "no_incoming",
-    }
-    .to_string();
+    let access_mode = access_mode_str(&settings.access_mode);
 
     Ok(AgentStatusResponse {
         running: true,
@@ -370,6 +468,7 @@ async fn start_agent(
         server_url,
         access_mode,
         password: read_visible_password(),
+        managed_by_service: None,
     })
 }
 
@@ -388,7 +487,10 @@ async fn stop_agent(state: State<'_, SharedAgentState>) -> Result<(), String> {
         handle.abort();
     }
     s.running = false;
-    s.permissions_tx = None;
+    #[cfg(not(target_os = "android"))]
+    {
+        s.permissions_tx = None;
+    }
     Ok(())
 }
 
@@ -526,6 +628,12 @@ async fn apply_config_link(
 async fn reset_password(state: State<'_, SharedAgentState>) -> Result<String, String> {
     #[cfg(not(target_os = "android"))]
     {
+        if service_managed_status().is_some() {
+            return Err(
+                "This device is managed by the PeerDesk service; its password is set by the administrator"
+                    .into(),
+            );
+        }
         let new_pw = generate_simple_password();
         let config_path = Config::config_path(false);
         let cfg = Config::load(&config_path).map_err(|e| e.to_string())?;

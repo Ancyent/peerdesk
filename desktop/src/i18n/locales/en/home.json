@@ -27,5 +27,7 @@
   "recent": {
     "title": "Recent",
     "empty": "No recent connections"
-  }
+  },
+  "serviceManaged": "Managed by the PeerDesk service. The password is set by your administrator.",
+  "serviceStopped": "The PeerDesk service is not running."
 }

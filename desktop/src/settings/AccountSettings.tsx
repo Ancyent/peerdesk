@@ -54,9 +54,13 @@ export function AccountSettings() {
 
       <div style={{ marginTop: 20 }}>
         <div style={{ fontSize: 10, color: '#b3bdca', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid #21262d', textTransform: 'uppercase' }}>{t('settings:account.sectionPassword')}</div>
-        <button onClick={handleReset} style={{ background: '#21262d', border: '1px solid #30363d', borderRadius: 6, padding: '8px 16px', fontSize: 12, color: '#e6ebf1', cursor: 'pointer' }}>
-          {t('settings:account.generatePassword')}
-        </button>
+        {status.managed_by_service ? (
+          <div style={{ fontSize: 12, color: '#b3bdca' }}>{t('home:serviceManaged')}</div>
+        ) : (
+          <button onClick={handleReset} style={{ background: '#21262d', border: '1px solid #30363d', borderRadius: 6, padding: '8px 16px', fontSize: 12, color: '#e6ebf1', cursor: 'pointer' }}>
+            {t('settings:account.generatePassword')}
+          </button>
+        )}
         {newPwd && (
           <div style={{ marginTop: 12, background: '#0a2a2e', border: '1px solid #26c6da', borderRadius: 6, padding: 12 }}>
             <div style={{ fontSize: 10, color: '#b3bdca', marginBottom: 6 }}>{t('settings:account.newPasswordHint')}</div>

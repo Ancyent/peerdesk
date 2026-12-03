@@ -1,13 +1,16 @@
 import { useTranslation } from 'react-i18next';
-import type { AppSettings } from '../types';
+import type { AgentStatus, AppSettings } from '../types';
 import { Toggle } from '../components/Toggle';
 
 interface Props {
   settings: AppSettings;
   updateSetting: <K extends keyof AppSettings>(k: K, v: AppSettings[K]) => void;
+  /** Set when the Windows service hosts this machine: these per-user toggles
+   *  would not govern it, so none are offered. */
+  managedByService?: AgentStatus['managed_by_service'];
 }
 
-export function PermissionsSettings({ settings, updateSetting }: Props) {
+export function PermissionsSettings({ settings, updateSetting, managedByService = null }: Props) {
   const { t } = useTranslation('settings');
 
   // Only toggles that govern something are offered. `allow_remote_restart` and
@@ -28,7 +31,9 @@ export function PermissionsSettings({ settings, updateSetting }: Props) {
       <div style={{ fontSize: 10, color: '#b3bdca', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid #21262d', textTransform: 'uppercase' }}>
         {t('settings:permissions.sectionTitle')}
       </div>
-      {PERMS.map((p, i) => (
+      {managedByService ? (
+        <div style={{ fontSize: 12, color: '#b3bdca', padding: '10px 0' }}>{t('home:serviceManaged')}</div>
+      ) : PERMS.map((p, i) => (
         <div key={String(p.key)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: i < PERMS.length - 1 ? '1px solid #1c2128' : 'none' }}>
           <div>
             <div style={{ fontSize: 12, color: p.pending ? '#7d8590' : '#e6ebf1' }}>{p.label}</div>

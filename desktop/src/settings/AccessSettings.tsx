@@ -1,17 +1,20 @@
 import { useTranslation } from 'react-i18next';
-import type { AppSettings } from '../types';
+import type { AgentStatus, AppSettings } from '../types';
 import { Toggle } from '../components/Toggle';
 
 interface Props {
   settings: AppSettings;
   updateSetting: <K extends keyof AppSettings>(k: K, v: AppSettings[K]) => void;
+  /** Set when the Windows service hosts this machine: it does not read these
+   *  per-user settings, so none are offered. */
+  managedByService?: AgentStatus['managed_by_service'];
 }
 
 const SectionTitle = ({ children }: { children: string }) => (
   <div style={{ fontSize: 10, color: '#b3bdca', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid #21262d', textTransform: 'uppercase' }}>{children}</div>
 );
 
-export function AccessSettings({ settings, updateSetting }: Props) {
+export function AccessSettings({ settings, updateSetting, managedByService = null }: Props) {
   const { t } = useTranslation('settings');
 
   const MODES = [
@@ -20,9 +23,20 @@ export function AccessSettings({ settings, updateSetting }: Props) {
     { value: 'no_incoming' as const, label: t('settings:access.modes.noIncoming.label'), desc: t('settings:access.modes.noIncoming.desc') },
   ];
 
+  const title = <div style={{ fontSize: 15, fontWeight: 600, color: '#e6edf3', marginBottom: 20 }}>{t('settings:access.title')}</div>;
+
+  if (managedByService) {
+    return (
+      <div style={{ padding: '20px 24px' }}>
+        {title}
+        <div style={{ fontSize: 12, color: '#b3bdca', padding: '10px 0' }}>{t('home:serviceManaged')}</div>
+      </div>
+    );
+  }
+
   return (
     <div style={{ padding: '20px 24px' }}>
-      <div style={{ fontSize: 15, fontWeight: 600, color: '#e6edf3', marginBottom: 20 }}>{t('settings:access.title')}</div>
+      {title}
 
       <div style={{ marginBottom: 20 }}>
         <SectionTitle>{t('settings:access.sectionAccessMode')}</SectionTitle>

@@ -76,4 +76,12 @@ describe('PermissionsSettings', () => {
     act(() => { toggle.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     expect(updateSetting).not.toHaveBeenCalled();
   });
+
+  it('hides every toggle behind the service notice when the service manages the host', () => {
+    render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} managedByService="running" />);
+    expect(findByText('home:serviceManaged')).not.toBeNull();
+    for (const key of ['keyboardMouse', 'clipboard', 'fileTransfer', 'audio', 'terminal']) {
+      expect(findByText(`settings:permissions.items.${key}.label`)).toBeNull();
+    }
+  });
 });

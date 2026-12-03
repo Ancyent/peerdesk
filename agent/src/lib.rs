@@ -9,18 +9,21 @@ pub mod capture;
 pub mod clipboard;
 pub mod config;
 pub mod cursor;
+pub mod desktop_switch;
 pub mod display;
 pub mod encode;
 pub mod file_transfer;
 pub mod input;
 pub mod permissions;
 pub mod logging;
+pub mod machine;
 pub mod mode;
 pub mod quality;
 pub mod service;
 pub mod signaling;
 pub mod terminal;
 pub mod webrtc_peer;
+pub mod winservice;
 
 use anyhow::Result;
 use tracing::info;
@@ -36,6 +39,16 @@ pub struct ApprovalRequest {
     pub reply: tokio::sync::oneshot::Sender<bool>,
 }
 
+/// Who is hosting. `ServiceHelper` is the SYSTEM process the Windows service
+/// launches into the console session: machine identity, no UI, and it keeps
+/// the public `status.json` current. Everything else is `User`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HostMode {
+    #[default]
+    User,
+    ServiceHelper,
+}
+
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
     pub password: String,
@@ -43,8 +56,8 @@ pub struct AgentConfig {
     pub server_url: Option<String>,
     pub api_key: Option<String>,
     pub display_index: usize,
-    /// Store config next to exe instead of user config dir.
-    pub portable: bool,
+    /// Where config and settings are stored.
+    pub location: crate::config::ConfigLocation,
     /// If true, input injection disabled (view-only/cast mode).
     pub cast_only: bool,
     /// When set, each incoming connection is sent here for an attended
@@ -58,6 +71,8 @@ pub struct AgentConfig {
     /// without restarting the agent and without cutting the session in
     /// progress.
     pub permissions: tokio::sync::watch::Receiver<crate::permissions::Permissions>,
+    /// `ServiceHelper` additionally publishes `status.json` in the machine dir.
+    pub host_mode: HostMode,
 }
 
 impl Default for AgentConfig {
@@ -70,11 +85,12 @@ impl Default for AgentConfig {
                 .ok()
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0),
-            portable: false,
+            location: crate::config::ConfigLocation::default(),
             cast_only: false,
             approval_tx: None,
             show_remote_cursor: true,
             permissions: crate::permissions::fixed(crate::permissions::Permissions::default()),
+            host_mode: HostMode::User,
         }
     }
 }
@@ -111,6 +127,20 @@ fn session_announcements(
     ]
 }
 
+/// Write the public status file and re-open it to Users (the tmp+rename in
+/// `write_status` leaves the new file with the dir's SY/BA-only ACL). Status
+/// is informational: failures are logged, never fatal.
+fn publish_status(dir: &std::path::Path, cfg: &Config, connected: bool) {
+    if let Err(e) = crate::machine::write_status(dir, &crate::machine::status_for(cfg, connected)) {
+        tracing::warn!("failed to write status.json: {}", e);
+        return;
+    }
+    #[cfg(windows)]
+    if let Err(e) = crate::winservice::acl::make_status_readable(&dir.join("status.json")) {
+        tracing::warn!("failed to make status.json readable: {}", e);
+    }
+}
+
 /// Aborts the agent's background tokio tasks (signaling, heartbeat, forwarding)
 /// when run_agent's future is dropped — e.g. when the Tauri host aborts the
 /// agent on restart. Without this the signaling reconnect loop would keep
@@ -127,7 +157,7 @@ impl Drop for AbortOnDrop {
 pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     let approval_tx = agent_cfg.approval_tx.clone();
     let mut task_handles: Vec<tokio::task::AbortHandle> = Vec::new();
-    let config_path = Config::config_path(agent_cfg.portable);
+    let config_path = Config::path_for(&agent_cfg.location);
     let mut cfg = Config::load_or_create(
         &config_path,
         &agent_cfg.password,
@@ -135,6 +165,17 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         agent_cfg.api_key.as_deref(),
     )?;
     info!("PeerDesk agent — peer_id={}", cfg.peer_id);
+
+    // Service helper: where status.json lives (the machine dir), published
+    // now as "not connected" and updated on every signaling transition.
+    let status_dir = match (&agent_cfg.host_mode, &agent_cfg.location) {
+        (HostMode::ServiceHelper, crate::config::ConfigLocation::Machine(dir)) => Some(dir.clone()),
+        (HostMode::ServiceHelper, _) => Some(crate::machine::default_dir()),
+        (HostMode::User, _) => None,
+    };
+    if let Some(dir) = &status_dir {
+        publish_status(dir, &cfg, false);
+    }
 
     let signaling_url = cfg.signaling_url();
     let api_url = cfg.api_url();
@@ -322,11 +363,16 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     // handles are not Send-safe across the shared runtime, so run it on a
     // dedicated OS thread with its own single-threaded tokio runtime.
     let session_mode = crate::mode::detect();
+    if agent_cfg.host_mode == HostMode::ServiceHelper {
+        info!("session mode: {:?} (service helper)", session_mode);
+    }
 
     let capture_display_index = agent_cfg.display_index;
     let (display_switch_tx, display_switch_rx) = tokio::sync::mpsc::channel::<usize>(4);
     let capture_quality_rx = quality_rx.clone();
     let capture_frame_tx = frame_tx.clone();
+    // The service helper runs as LocalSystem: WGC refuses it, capture via GDI.
+    let capture_secure_desktop = agent_cfg.host_mode == HostMode::ServiceHelper;
     if session_mode == crate::mode::SessionMode::Gui {
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
@@ -338,6 +384,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 capture_display_index,
                 display_switch_rx,
                 capture_quality_rx,
+                capture_secure_desktop,
             )) {
                 tracing::error!("Capture error: {}", e);
             }
@@ -356,7 +403,10 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         if agent_cfg.show_remote_cursor {
             let cursor_tx_reader = cursor_tx.clone();
             let cursor_bounds_rx = bounds_rx.clone();
-            std::thread::spawn(move || crate::cursor::run(cursor_tx_reader, cursor_bounds_rx));
+            let cursor_secure = capture_secure_desktop;
+            std::thread::spawn(move || {
+                crate::cursor::run(cursor_tx_reader, cursor_bounds_rx, cursor_secure)
+            });
         }
 
         // enigo (input injection) is !Send on macOS, so run on a dedicated OS thread.
@@ -365,12 +415,13 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
             drop(bounds_rx);
             tracing::info!("Cast-only mode: input injection disabled");
         } else {
+            let input_secure = capture_secure_desktop;
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
                     .expect("input runtime");
-                if let Err(e) = rt.block_on(input::run(input_rx, bounds_rx)) {
+                if let Err(e) = rt.block_on(input::run(input_rx, bounds_rx, input_secure)) {
                     tracing::warn!("Input error: {}", e);
                 }
             });
@@ -394,6 +445,25 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     let hmac_key = cfg.hmac_key.clone().unwrap_or_default();
     let sig_url = signaling_url;
 
+    let final_status = status_dir.clone().map(|dir| (dir, cfg.clone()));
+    let connected_tx = if let Some(dir) = status_dir {
+        let (tx, mut rx) = tokio::sync::watch::channel(false);
+        let status_cfg = cfg.clone();
+        let h = tokio::spawn(async move {
+            while rx.changed().await.is_ok() {
+                let up = *rx.borrow_and_update();
+                info!("signaling {}", if up { "connected" } else { "disconnected" });
+                publish_status(&dir, &status_cfg, up);
+            }
+            // Signaling ended (its sender is gone): never leave `connected:true`.
+            publish_status(&dir, &status_cfg, false);
+        });
+        task_handles.push(h.abort_handle());
+        Some(tx)
+    } else {
+        None
+    };
+
     // Spawn signaling client
     let sig_handle = tokio::spawn(async move {
         if let Err(e) = signaling::run(
@@ -403,6 +473,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
             &hmac_key,
             from_sig_tx,
             to_sig_rx,
+            connected_tx,
         )
         .await
         {
@@ -565,6 +636,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     pty_output,
                     pty_input_tx,
                     session_permissions,
+                    agent_cfg.host_mode,
                 )
                 .await
                 {
@@ -616,6 +688,12 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 break;
             }
         }
+    }
+
+    // The status watcher is aborted with the other tasks when this returns, so
+    // publish the final state here too.
+    if let Some((dir, status_cfg)) = &final_status {
+        publish_status(dir, status_cfg, false);
     }
 
     Ok(())
