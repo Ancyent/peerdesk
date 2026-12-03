@@ -4201,6 +4201,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bcrypt",
+ "dirs 5.0.1",
  "peerdesk-agent",
  "rand 0.8.6",
  "serde",
@@ -4212,6 +4213,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "tracing",
+ "tracing-appender",
  "tracing-subscriber",
 ]
 

@@ -30,5 +30,7 @@ rand = "0.8"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 peerdesk-agent = { path = "../../agent" }
+tracing-appender = "0.2"
+dirs = "5"
 
 [workspace]
