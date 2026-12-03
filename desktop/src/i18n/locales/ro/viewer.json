@@ -18,7 +18,10 @@
     "connectionDenied": "Conexiune refuzată de dispozitivul de la distanță",
     "remoteDisconnected": "Dispozitivul de la distanță s-a deconectat",
     "signalingUnreachable": "Serverul de semnalizare nu poate fi contactat",
-    "remoteUnreachable": "Dispozitivul de la distanță nu poate fi contactat"
+    "remoteUnreachable": "Dispozitivul de la distanță nu poate fi contactat",
+    "hmacNotConfigured": "Acest dispozitiv nu poate verifica încă parolele. Repornește PeerDesk pe el sau actualizează-l.",
+    "challengeExpired": "Cererea de conectare a expirat. Încearcă din nou.",
+    "generic": "Nu s-a putut conecta ({{code}})."
   },
   "toolbar": {
     "fullscreen": "Ecran complet",

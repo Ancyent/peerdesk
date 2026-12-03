@@ -11,6 +11,7 @@ import { DisplaySelector } from '../components/DisplaySelector';
 import { normToPx } from '../lib/viewerGeom';
 import { useStats } from '../hooks/useStats';
 import { PRESETS, type QualitySettings } from '../quality';
+import { viewerErrorKey } from '../lib/viewerErrors';
 import type { Session, SessionState } from '../types';
 import type { SignalingMessage } from '../types/messages';
 import { useAuth } from '../auth/AuthContext';
@@ -130,7 +131,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
       await webrtc.handleIceCandidate(msg.candidate);
     } else if (msg.type === 'error') {
       if (iceTimeoutRef.current) clearTimeout(iceTimeoutRef.current);
-      const m = msg.code === 'unauthorized' ? t('viewer:errors.wrongPassword') : t('viewer:errors.machineNotFound');
+      const m = t(viewerErrorKey(String(msg.code ?? '')), { code: msg.code });
       setErrMsg(m);
       setViewState('error');
       onStateChange(session.id, 'error', m);

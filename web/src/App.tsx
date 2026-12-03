@@ -30,6 +30,7 @@ import { useFileTransfer } from './hooks/useFileTransfer';
 import { getConfig } from './config';
 import type { SignalingMessage } from './types/messages';
 import { parsePath, type RoutablePage } from './routing/paths';
+import { viewerErrorKey, isWrongPasswordKey } from './lib/viewerErrors';
 import { useRoute } from './routing/useRoute';
 import { useViewerDeepLink } from './routing/useViewerDeepLink';
 import { coerceOs, type OsId } from './pages/downloads/osData';
@@ -181,7 +182,8 @@ export default function App() {
     else if (msg.type === 'error')         {
       // A saved password that no longer works (host rotated it) is stale — drop it
       // so we stop auto-connecting with it and fall back to manual entry.
-      if (msg.code === 'unauthorized' && autoSavedMachineRef.current && accessToken) {
+      const errKey = viewerErrorKey(String(msg.code ?? ''));
+      if (isWrongPasswordKey(errKey) && autoSavedMachineRef.current && accessToken) {
         // Best-effort cleanup of a stale saved password: if this fails we'll
         // just try it again and get the same "wrong credentials" error next
         // connect attempt, same as if we'd never cleared it.
@@ -189,7 +191,7 @@ export default function App() {
       }
       autoSavedMachineRef.current = null;
       pendingSaveRef.current = null;
-      setErrMsg(msg.code === 'unauthorized' ? t('dashboard:viewer.errors.wrongCredentials') : t('dashboard:viewer.errors.machineNotFound')); setViewerState('error'); setPage('connect');
+      setErrMsg(t(errKey, { code: msg.code })); setViewerState('error'); setPage('connect');
     }
     else if (msg.type === 'agent_disconnected') { webrtc.disconnect(); setErrMsg(t('dashboard:viewer.errors.remoteDisconnected')); setViewerState('error'); go('machines'); setCapabilities(null); }
     else if (msg.type === 'session_taken_over') {

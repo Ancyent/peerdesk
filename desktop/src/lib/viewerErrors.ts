@@ -1,0 +1,24 @@
+// Maps a signaling error code sent to a viewer onto an i18n key.
+const WRONG_PASSWORD = 'viewer:errors.wrongPassword';
+const NOT_FOUND = 'viewer:errors.machineNotFound';
+
+export function viewerErrorKey(code: string): string {
+  switch (code) {
+    case 'unauthorized':
+    case 'auth_failed':
+      return WRONG_PASSWORD;
+    case 'not_found':
+    case 'agent_not_found':
+      return NOT_FOUND;
+    case 'hmac_not_configured':
+      return 'viewer:errors.hmacNotConfigured';
+    case 'nonce_expired_or_not_issued':
+      return 'viewer:errors.challengeExpired';
+    default:
+      return 'viewer:errors.generic';
+  }
+}
+
+export function isWrongPasswordKey(key: string): boolean {
+  return key === WRONG_PASSWORD;
+}

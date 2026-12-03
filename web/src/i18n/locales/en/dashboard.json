@@ -25,7 +25,10 @@
       "remoteDisconnected": "Remote machine disconnected",
       "connectionDenied": "Connection denied",
       "takenOver": "This session was taken over in another window",
-      "takenOverBy": "This session was taken over by {{name}}"
+      "takenOverBy": "This session was taken over by {{name}}",
+      "hmacNotConfigured": "This machine cannot check passwords yet. Restart PeerDesk on it, or update it.",
+      "challengeExpired": "The connection request expired. Try again.",
+      "generic": "Could not connect ({{code}})."
     }
   }
 }
