@@ -39,7 +39,7 @@ export function SettingsScreen({ onBack }: Props) {
 
   const content = () => {
     switch (active) {
-      case 'access': return <AccessSettings settings={settings} updateSetting={updateSetting} />;
+      case 'access': return <AccessSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} />;
       case 'network': return <NetworkSettings />;
       case 'permissions': return <PermissionsSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} />;
       case 'display': return <DisplaySettings settings={settings} updateSetting={updateSetting} />;
