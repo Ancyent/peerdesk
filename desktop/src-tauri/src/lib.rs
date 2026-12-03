@@ -253,11 +253,20 @@ fn service_managed_status() -> Option<AgentStatusResponse> {
 async fn get_agent_status(
     state: State<'_, SharedAgentState>,
 ) -> Result<AgentStatusResponse, String> {
-    let s = state.lock().await;
+    #[cfg_attr(target_os = "android", allow(unused_mut))]
+    let mut s = state.lock().await;
 
     #[cfg(not(target_os = "android"))]
     {
         if let Some(managed) = service_managed_status() {
+            // The service can be installed while this app is already hosting.
+            // Stop the embedded host then: it holds the machine's peer ID on
+            // the server, which rejects the service helper's registration.
+            if let Some(h) = s.task.take() {
+                h.abort();
+                s.running = false;
+                s.permissions_tx = None;
+            }
             return Ok(managed);
         }
         let cfg = Config::load(&Config::config_path(false)).ok();
