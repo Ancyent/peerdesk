@@ -169,7 +169,7 @@ fn init_logging() {
     let _ = registry.try_init();
     #[cfg(not(target_os = "android"))]
     if let Some(dir) = log_dir() {
-        tracing::info!("PeerDesk desktop {} logging to {}", env!("CARGO_PKG_VERSION"), dir.display());
+        tracing::info!("PeerDesk desktop logging to {}", dir.display());
     }
 }
 

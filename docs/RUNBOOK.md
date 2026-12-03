@@ -70,6 +70,14 @@ Troubleshooting "machine doesn't appear":
   to the SPA, not the API (server URL / `/api` routing mismatch).
 - A registered-but-pending machine lives in the approvals view, not *My Machines*.
 
+### Client logs
+
+| Client | Where |
+|---|---|
+| Desktop app (incl. the host it runs) | `%LOCALAPPDATA%\io.peerdesk.desktop\logs\desktop.log.<date>` (Windows), `~/.local/share/io.peerdesk.desktop/logs/` (Linux); 14 days kept |
+| Windows service (`install.ps1`) | `%ProgramData%\PeerDesk\logs\service.log.<date>` and `helper.log.<date>` (admins only); start failures also go to the Application event log, source `PeerDesk` |
+| Linux agent (systemd, `--silent`) | `/var/log/peerdesk-agent.log` (or `~/.local/share/peerdesk/agent.log` when `/var/log` is not writable) |
+
 ## 5. Releases & versioning
 
 - Git tags drive releases. CI (`.github/workflows/build-clients.yml`) builds on any `v*` tag push and
