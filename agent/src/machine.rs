@@ -54,6 +54,34 @@ pub fn migrate_from_user(user_cfg: &Path, user_settings: &Path, machine_dir: &Pa
     Ok(result)
 }
 
+/// What `--install-service` does with the access password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallPassword {
+    /// `--password` (or a deploy file) was given: it always wins.
+    Explicit,
+    /// No config existed before this install (a brand-new identity, or one
+    /// just migrated from the desktop app): set a freshly generated password
+    /// and print it. A migrated config's password was chosen for attended
+    /// use and was never shown by the installer, so it must not silently
+    /// become the unattended password.
+    GenerateAndShow,
+    /// Re-run over an existing config without `--password`: keep it, so an
+    /// upgrade never locks anyone out.
+    Keep,
+}
+
+/// `had_config` is whether the target config existed BEFORE this install
+/// (before any migration).
+pub fn install_password(had_config: bool, explicit: bool) -> InstallPassword {
+    if explicit {
+        InstallPassword::Explicit
+    } else if had_config {
+        InstallPassword::Keep
+    } else {
+        InstallPassword::GenerateAndShow
+    }
+}
+
 /// Copy to `<dst>.tmp`, then rename over `dst`: a crash never leaves a
 /// half-written config (it holds the identity and the api_key).
 fn copy_atomic(src: &Path, dst: &Path) -> Result<()> {
@@ -187,6 +215,17 @@ mod tests {
         std::fs::write(&us, "NEWER").unwrap();
         migrate_from_user(&uc, &us, &m).unwrap();
         assert_eq!(std::fs::read_to_string(m.join("peerdesk-settings.json")).unwrap(), "USER");
+    }
+
+    #[test]
+    fn install_password_decisions() {
+        // First install, migrated or brand new, no --password: new shown password.
+        assert_eq!(install_password(false, false), InstallPassword::GenerateAndShow);
+        // Re-run over an existing machine config: keep it (no lockout).
+        assert_eq!(install_password(true, false), InstallPassword::Keep);
+        // --password always wins.
+        assert_eq!(install_password(false, true), InstallPassword::Explicit);
+        assert_eq!(install_password(true, true), InstallPassword::Explicit);
     }
 
     #[test]

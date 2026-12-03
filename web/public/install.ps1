@@ -10,6 +10,8 @@
 # Running it again over an installed agent upgrades it in place: the service is
 # stopped, the binary replaced and the service restarted. The existing peer ID
 # and password are kept unless -Password is given.
+# The first install takes over the peer ID of the desktop app (or of an older
+# agent) of the user running it, but always gets a NEW password, shown below.
 
 param(
     [string]$ApiKey = "",
@@ -171,7 +173,8 @@ $ExtraArgs = @()
 if ($Server)   { $ExtraArgs += "--server=$Server" }
 if ($ApiKey)   { $ExtraArgs += "--api-key=$ApiKey" }
 # Only an explicit password replaces the existing one; otherwise the agent
-# keeps it, or generates one for a new config and prints "Password: ...".
+# keeps it, or - on the first install, also when it takes over the desktop
+# app's peer ID - generates a new one and prints "Password: ...".
 if ($Password) { $ExtraArgs += "--password=$Password" }
 
 Write-Host "==> Installing Windows service..."

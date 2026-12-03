@@ -173,26 +173,32 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         // BEFORE migrating, so the copied identity/api_key never sits under an
         // inherited Users-readable ACL.
         #[cfg(windows)]
-        let (config_path, dir_guard) = {
+        let (config_path, had_config, dir_guard) = {
             let dir = machine::default_dir();
             // Creates the dir protected, or adopts an admin-owned one; refuses
             // anything planted. The guard pins the dir (no rename/delete) until
             // the config is written.
             let guard = peerdesk_agent::winservice::acl::secure_machine_dir(&dir)?;
+            let config_path = Config::path_for(&ConfigLocation::Machine(dir.clone()));
+            // Before the migration: a config copied from the desktop app is
+            // still a first install of the machine config.
+            let had_config = config_path.exists();
             machine::migrate_from_user(
                 &Config::config_path(false),
                 &AppSettings::settings_path(false),
                 &dir,
             )?;
-            (Config::path_for(&ConfigLocation::Machine(dir)), guard)
+            (config_path, had_config, guard)
         };
         #[cfg(not(windows))]
         let config_path = Config::config_path(cli.portable);
-        let existed = config_path.exists();
+        #[cfg(not(windows))]
+        let had_config = config_path.exists();
         // A password is "explicit" when the user (or the installer script) passed
         // --password / PEERDESK_PASSWORD / --config; a bare --install-service uses
         // a freshly generated one, which we must NOT force onto an existing config.
         let has_explicit_pw = cli.password.is_some() || deploy.password.is_some();
+        let pw_plan = machine::install_password(had_config, has_explicit_pw);
         // Persist server/key (and create the config) so the service picks them up
         // on start. The Windows service has no other way to get an identity, so
         // there the config is always created.
@@ -207,16 +213,22 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
                 effective_server,
                 effective_api_key,
             )?;
-            if !existed && !has_explicit_pw {
+        }
+        match pw_plan {
+            // An explicitly-provided password is authoritative even for an
+            // existing config, so a redeploy can actually change it.
+            machine::InstallPassword::Explicit => {
+                Config::set_password(&config_path, effective_password)?
+            }
+            // New config, or one just migrated from the desktop app (peer ID
+            // and api_key kept): give it a new password and show it once.
+            machine::InstallPassword::GenerateAndShow if must_create => {
+                Config::set_password(&config_path, effective_password)?;
                 // The only place this generated password is ever shown
                 // (install.ps1 parses this exact line).
                 println!("Password: {effective_password}");
             }
-        }
-        // An explicitly-provided password is authoritative even for an existing
-        // config, so a redeploy can actually change the machine's access password.
-        if has_explicit_pw {
-            Config::set_password(&config_path, effective_password)?;
+            _ => {}
         }
         // Config written: release the dir before the service takes it over.
         #[cfg(windows)]
