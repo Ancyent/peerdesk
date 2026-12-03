@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Inbound firewall rule for the desktop app, so the first WebRTC session it
+  hosts does not stop at a Windows Defender Firewall prompt. Pulled into the
+  CI MSI through bundle.windows.wix (fragmentPaths + componentRefs) in
+  tauri.conf.json. The per-user NSIS setup.exe runs without admin and adds no
+  rule.
+
+  Tauri's bundler (tauri-bundler 2.9.x) scans every fragment for
+  "http://schemas.microsoft.com/wix/<Name>" namespaces and passes the
+  matching Wix<Name>.dll from its WiX 3.14 toolset to candle and light, so
+  declaring the fw namespace below is what enables WixFirewallExtension.
+
+  The rule name is a literal: {{product_name}} renders empty in fragments
+  (verified on a VM: the extension then fails with 0x80070057), and the CI
+  MSI is never white-labelled. "Path" is the File Id Tauri's main.wxs gives
+  the main executable.
+
+  The extension's custom actions are deferred and non-impersonated, use the
+  Windows Firewall COM API (no console window), create the rule on install
+  and remove it on uninstall. A rule that already carries the name is
+  updated rather than duplicated, and on a major upgrade Tauri schedules
+  RemoveExistingProducts afterInstallInitialize, so the old version's removal
+  runs before this version adds the rule. IgnoreFailure keeps a firewall that
+  cannot be configured from failing the install.
+
+  The component has no file of its own, so the install directory is its key
+  path; CreateFolder is what ICE18 requires for that.
+
+  The Guid must never change between versions.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:fw="http://schemas.microsoft.com/wix/FirewallExtension">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="FirewallRule" Guid="489717ef-e64c-441d-82b8-0be58c368b2f" KeyPath="yes">
+        <CreateFolder />
+        <fw:FirewallException Id="FirewallRuleInbound"
+                              Name="PeerDesk"
+                              Program="[#Path]"
+                              Scope="any"
+                              Profile="all"
+                              IgnoreFailure="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

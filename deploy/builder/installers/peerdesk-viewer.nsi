@@ -140,6 +140,19 @@ Section "Install"
   SetOutPath "$INSTDIR"
   File "${BINARY_NAME}"
 
+  ; Inbound firewall rule for the app, so the first WebRTC session it hosts
+  ; does not stop at a Windows Defender Firewall prompt. Delete-then-add keeps
+  ; it idempotent: a reinstall or an upgrade over a build that predates this
+  ; (whose uninstaller never removed it) still ends with exactly one rule.
+  ; nsExec runs netsh without a console window, and neither exit code is
+  ; checked: "no rules match" on a first install is expected, and a firewall
+  ; that cannot be configured must not fail the install. Full $SYSDIR path for
+  ; the same reason as powershell.exe above.
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${APPNAME}"'
+  Pop $0
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${APPNAME}" dir=in action=allow program="$INSTDIR\${BINARY_NAME}" enable=yes profile=any'
+  Pop $0
+
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
   CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${BINARY_NAME}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -154,6 +167,8 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${APPNAME}"'
+  Pop $0
   Delete "$INSTDIR\${BINARY_NAME}"
   Delete "$INSTDIR\uninstall.exe"
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
