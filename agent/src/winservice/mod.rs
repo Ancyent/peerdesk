@@ -7,6 +7,8 @@ pub mod acl;
 pub mod launch;
 #[cfg(windows)]
 pub mod scm;
+#[cfg(windows)]
+pub mod user_dirs;
 
 /// True when this process runs as LocalSystem (token user SID is S-1-5-18).
 /// The session helper refuses to host otherwise: it reads the machine

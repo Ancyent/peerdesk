@@ -636,6 +636,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     pty_output,
                     pty_input_tx,
                     session_permissions,
+                    agent_cfg.host_mode,
                 )
                 .await
                 {
