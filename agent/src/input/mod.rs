@@ -46,6 +46,7 @@ pub async fn run(
     // macOS hosts translate Ctrl<->Cmd so a Windows/Linux viewer's Ctrl+C copies.
     let translate_cmd = cfg!(target_os = "macos");
     let mut held: keymap::HeldKeys<enigo::Key> = keymap::HeldKeys::default();
+    let mut held_buttons = HeldButtons::default();
     while let Some(event) = rx.recv().await {
         // Service helper: inject into whichever desktop has the input (the
         // lock, sign-in and UAC screens are on Winlogon).
@@ -71,26 +72,20 @@ pub async fn run(
                 }
             }
             // Browser MouseEvent.button is the W3C standard: 0=left, 1=middle, 2=right.
-            InputEvent::MouseDown { button: 0 } => enigo
-                .button(enigo::Button::Left, Press)
-                .map_err(|e| anyhow::anyhow!("{e:?}")),
-            InputEvent::MouseDown { button: 1 } => enigo
-                .button(enigo::Button::Middle, Press)
-                .map_err(|e| anyhow::anyhow!("{e:?}")),
-            InputEvent::MouseDown { button: 2 } => enigo
-                .button(enigo::Button::Right, Press)
-                .map_err(|e| anyhow::anyhow!("{e:?}")),
-            InputEvent::MouseDown { .. } => Ok(()),
-            InputEvent::MouseUp { button: 0 } => enigo
-                .button(enigo::Button::Left, Release)
-                .map_err(|e| anyhow::anyhow!("{e:?}")),
-            InputEvent::MouseUp { button: 1 } => enigo
-                .button(enigo::Button::Middle, Release)
-                .map_err(|e| anyhow::anyhow!("{e:?}")),
-            InputEvent::MouseUp { button: 2 } => enigo
-                .button(enigo::Button::Right, Release)
-                .map_err(|e| anyhow::anyhow!("{e:?}")),
-            InputEvent::MouseUp { .. } => Ok(()),
+            InputEvent::MouseDown { button } => match enigo_button(button) {
+                Some(b) => {
+                    held_buttons.press(button);
+                    enigo.button(b, Press).map_err(|e| anyhow::anyhow!("{e:?}"))
+                }
+                None => Ok(()),
+            },
+            InputEvent::MouseUp { button } => match enigo_button(button) {
+                Some(b) => {
+                    held_buttons.release(button);
+                    enigo.button(b, Release).map_err(|e| anyhow::anyhow!("{e:?}"))
+                }
+                None => Ok(()),
+            },
             InputEvent::KeyDown { ref key, ref code } => {
                 if keymap::is_shortcut_modifier(code) {
                     held_mods.insert(code.clone());
@@ -138,20 +133,71 @@ pub async fn run(
                     .map_err(|e| anyhow::anyhow!("{e:?}"))
             }
             InputEvent::ReleaseAll => {
-                for p in held.drain() {
-                    let _ = send_pressed(&mut enigo, p, Release);
-                }
+                release_all(&mut enigo, &mut held, &mut held_buttons);
                 held_mods.clear();
                 Ok(())
             }
         };
     }
     // Input stopped (the agent is shutting down): release whatever is still held so no
-    // key stays down on the host.
-    for p in held.drain() {
-        let _ = send_pressed(&mut enigo, p, Release);
-    }
+    // key or button stays down on the host.
+    release_all(&mut enigo, &mut held, &mut held_buttons);
     Ok(())
+}
+
+/// Releases every key and mouse button this input path still holds.
+#[cfg(feature = "gui-capture")]
+fn release_all(
+    enigo: &mut Enigo,
+    held: &mut keymap::HeldKeys<enigo::Key>,
+    held_buttons: &mut HeldButtons,
+) {
+    for p in held.drain() {
+        let _ = send_pressed(enigo, p, Release);
+    }
+    for b in held_buttons.drain().into_iter().filter_map(enigo_button) {
+        let _ = enigo.button(b, Release);
+    }
+}
+
+/// The viewer's W3C button number as an enigo button (0=left, 1=middle, 2=right).
+#[cfg(feature = "gui-capture")]
+fn enigo_button(button: u8) -> Option<enigo::Button> {
+    match button {
+        0 => Some(enigo::Button::Left),
+        1 => Some(enigo::Button::Middle),
+        2 => Some(enigo::Button::Right),
+        _ => None,
+    }
+}
+
+/// Mouse buttons pressed through this input path (W3C numbers 0..=7), so a
+/// viewer that goes away mid-drag never leaves a button down on the host.
+#[derive(Debug, Default)]
+pub struct HeldButtons(u8);
+
+impl HeldButtons {
+    fn bit(button: u8) -> u8 {
+        if button < 8 {
+            1 << button
+        } else {
+            0
+        }
+    }
+
+    pub fn press(&mut self, button: u8) {
+        self.0 |= Self::bit(button);
+    }
+
+    pub fn release(&mut self, button: u8) {
+        self.0 &= !Self::bit(button);
+    }
+
+    /// Takes every held button (ascending), for releasing them all.
+    pub fn drain(&mut self) -> Vec<u8> {
+        let held = std::mem::take(&mut self.0);
+        (0..8).filter(|b| held & (1 << b) != 0).collect()
+    }
 }
 
 /// Presses or releases a recorded key the way it was pressed.
@@ -247,6 +293,34 @@ mod tests {
     #[test]
     fn viewers_cannot_send_release_all() {
         assert!(serde_json::from_str::<InputEvent>(r#"{"type":"release_all"}"#).is_err());
+    }
+
+    #[test]
+    fn held_buttons_track_press_and_release() {
+        let mut h = HeldButtons::default();
+        h.press(0);
+        h.press(2);
+        h.press(2); // repeated down: still one record
+        h.release(0);
+        assert_eq!(h.drain(), vec![2]);
+        assert_eq!(h.drain(), Vec::<u8>::new(), "drain empties the record");
+    }
+
+    #[test]
+    fn held_buttons_release_all_returns_every_button() {
+        let mut h = HeldButtons::default();
+        for b in [2, 0, 1] {
+            h.press(b);
+        }
+        assert_eq!(h.drain(), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn held_buttons_ignore_out_of_range_and_unpressed() {
+        let mut h = HeldButtons::default();
+        h.press(200);
+        h.release(1); // never pressed
+        assert!(h.drain().is_empty());
     }
 
     #[test]

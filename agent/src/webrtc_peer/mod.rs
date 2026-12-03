@@ -102,17 +102,17 @@ impl PeerConnection {
             None
         };
 
-        // A lost or closed connection must not leave keys held on the host:
-        // the input loop is shared by every session and never sees one end.
+        // A lost or closed connection must not leave keys or buttons held on
+        // the host: the input loop is shared by every session and never sees
+        // one end. Disconnected is transient (ICE may recover), so only
+        // Failed and Closed count.
         let release_tx = input_tx.clone();
         pc.on_peer_connection_state_change(Box::new(move |state| {
-            let tx = release_tx.clone();
-            Box::pin(async move {
-                use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState as S;
-                if matches!(state, S::Disconnected | S::Failed | S::Closed) {
-                    let _ = tx.send(InputEvent::ReleaseAll).await;
-                }
-            })
+            use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState as S;
+            if matches!(state, S::Failed | S::Closed) {
+                request_release_all(&release_tx);
+            }
+            Box::pin(async {})
         }));
 
         // Handle incoming data channels from viewer (input events, clipboard, file transfer)
@@ -178,10 +178,8 @@ impl PeerConnection {
                     "input" => {
                         let close_tx = input_tx.clone();
                         dc.on_close(Box::new(move || {
-                            let tx = close_tx.clone();
-                            Box::pin(async move {
-                                let _ = tx.send(InputEvent::ReleaseAll).await;
-                            })
+                            request_release_all(&close_tx);
+                            Box::pin(async {})
                         }));
                         dc.on_message(Box::new(move |msg| {
                             let tx = input_tx.clone();
@@ -428,6 +426,19 @@ impl Drop for PeerConnection {
         // leave an orphan H.264 encoder running.
         self.video_task.abort();
         self.session_end.send_replace(true);
+    }
+}
+
+/// Ask the input loop to release everything held. Called from webrtc-rs
+/// callbacks, which must not block on a full channel: `try_send`, and only
+/// when the queue is full hand the send to a task so the release still lands.
+fn request_release_all(tx: &Sender<InputEvent>) {
+    use tokio::sync::mpsc::error::TrySendError;
+    if let Err(TrySendError::Full(ev)) = tx.try_send(InputEvent::ReleaseAll) {
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            let _ = tx.send(ev).await;
+        });
     }
 }
 
