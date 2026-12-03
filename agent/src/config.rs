@@ -449,6 +449,26 @@ impl AppSettings {
     }
 }
 
+/// What a plain console run of the agent does with the access password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunPassword {
+    /// No config yet: the (given or generated) password is stored and shown.
+    New,
+    /// Config exists and a password was given: it replaces the stored one.
+    Apply,
+    /// Config exists, none given: the stored password stays. Only its hash is
+    /// on disk, so it cannot be shown; nothing new may be printed in its place.
+    Keep,
+}
+
+pub fn run_password(config_exists: bool, explicit: bool) -> RunPassword {
+    match (config_exists, explicit) {
+        (false, _) => RunPassword::New,
+        (true, true) => RunPassword::Apply,
+        (true, false) => RunPassword::Keep,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -872,5 +892,13 @@ mod tests {
         let s = AppSettings { auto_update: false, ..AppSettings::default() };
         s.save(&path).unwrap();
         assert!(!AppSettings::load(&path).unwrap().auto_update);
+    }
+
+    #[test]
+    fn run_password_never_invents_a_password_for_an_existing_config() {
+        assert_eq!(run_password(false, false), RunPassword::New);
+        assert_eq!(run_password(false, true), RunPassword::New);
+        assert_eq!(run_password(true, true), RunPassword::Apply);
+        assert_eq!(run_password(true, false), RunPassword::Keep);
     }
 }
