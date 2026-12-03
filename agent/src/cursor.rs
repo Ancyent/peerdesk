@@ -27,6 +27,7 @@ pub fn normalize_in_bounds(cx: i32, cy: i32, b: DisplayBounds) -> Option<(f32, f
 pub fn run(
     tx: tokio::sync::watch::Sender<(f32, f32)>,
     bounds_rx: tokio::sync::watch::Receiver<DisplayBounds>,
+    secure_desktop: bool,
 ) {
     let enigo = match Enigo::new(&Settings::default()) {
         Ok(e) => e,
@@ -36,9 +37,20 @@ pub fn run(
         }
     };
     let mut last = (f32::NAN, f32::NAN);
+    // Service helper: GetCursorPos fails while this thread is on a desktop
+    // without the input, so follow it (checked every ~250 ms).
+    let mut last_follow: Option<std::time::Instant> = None;
     loop {
         if tx.is_closed() {
             return;
+        }
+        if secure_desktop
+            && last_follow.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(250))
+        {
+            last_follow = Some(std::time::Instant::now());
+            if let Some(name) = crate::desktop_switch::follow_input_desktop() {
+                tracing::debug!("cursor: input desktop is now {name}");
+            }
         }
         if let Ok((cx, cy)) = enigo.location() {
             let b = *bounds_rx.borrow();
@@ -59,6 +71,7 @@ pub fn run(
 pub fn run(
     _tx: tokio::sync::watch::Sender<(f32, f32)>,
     _bounds_rx: tokio::sync::watch::Receiver<DisplayBounds>,
+    _secure_desktop: bool,
 ) {
 }
 

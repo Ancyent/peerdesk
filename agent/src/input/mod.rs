@@ -34,12 +34,20 @@ pub enum InputEvent {
 pub async fn run(
     mut rx: Receiver<InputEvent>,
     bounds_rx: tokio::sync::watch::Receiver<crate::display::DisplayBounds>,
+    secure_desktop: bool,
 ) -> Result<()> {
     let mut enigo = Enigo::new(&Settings::default())?;
     let mut held_mods: std::collections::HashSet<String> = std::collections::HashSet::new();
     // macOS hosts translate Ctrl<->Cmd so a Windows/Linux viewer's Ctrl+C copies.
     let translate_cmd = cfg!(target_os = "macos");
     while let Some(event) = rx.recv().await {
+        // Service helper: inject into whichever desktop has the input (the
+        // lock, sign-in and UAC screens are on Winlogon).
+        if secure_desktop {
+            if let Some(name) = crate::desktop_switch::follow_input_desktop() {
+                tracing::info!("input: input desktop is now {name}");
+            }
+        }
         let _ = match event {
             InputEvent::MouseMove { x, y } => {
                 let b = *bounds_rx.borrow();
@@ -120,6 +128,7 @@ pub async fn run(
 pub async fn run(
     mut rx: Receiver<InputEvent>,
     _bounds_rx: tokio::sync::watch::Receiver<crate::display::DisplayBounds>,
+    _secure_desktop: bool,
 ) -> Result<()> {
     while rx.recv().await.is_some() {}
     Ok(())

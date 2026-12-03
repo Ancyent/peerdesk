@@ -9,6 +9,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod config;
 pub mod cursor;
+pub mod desktop_switch;
 pub mod display;
 pub mod encode;
 pub mod file_transfer;
@@ -402,7 +403,10 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         if agent_cfg.show_remote_cursor {
             let cursor_tx_reader = cursor_tx.clone();
             let cursor_bounds_rx = bounds_rx.clone();
-            std::thread::spawn(move || crate::cursor::run(cursor_tx_reader, cursor_bounds_rx));
+            let cursor_secure = capture_secure_desktop;
+            std::thread::spawn(move || {
+                crate::cursor::run(cursor_tx_reader, cursor_bounds_rx, cursor_secure)
+            });
         }
 
         // enigo (input injection) is !Send on macOS, so run on a dedicated OS thread.
@@ -411,12 +415,13 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
             drop(bounds_rx);
             tracing::info!("Cast-only mode: input injection disabled");
         } else {
+            let input_secure = capture_secure_desktop;
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
                     .expect("input runtime");
-                if let Err(e) = rt.block_on(input::run(input_rx, bounds_rx)) {
+                if let Err(e) = rt.block_on(input::run(input_rx, bounds_rx, input_secure)) {
                     tracing::warn!("Input error: {}", e);
                 }
             });
@@ -440,6 +445,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     let hmac_key = cfg.hmac_key.clone().unwrap_or_default();
     let sig_url = signaling_url;
 
+    let final_status = status_dir.clone().map(|dir| (dir, cfg.clone()));
     let connected_tx = if let Some(dir) = status_dir {
         let (tx, mut rx) = tokio::sync::watch::channel(false);
         let status_cfg = cfg.clone();
@@ -449,6 +455,8 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 info!("signaling {}", if up { "connected" } else { "disconnected" });
                 publish_status(&dir, &status_cfg, up);
             }
+            // Signaling ended (its sender is gone): never leave `connected:true`.
+            publish_status(&dir, &status_cfg, false);
         });
         task_handles.push(h.abort_handle());
         Some(tx)
@@ -679,6 +687,12 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 break;
             }
         }
+    }
+
+    // The status watcher is aborted with the other tasks when this returns, so
+    // publish the final state here too.
+    if let Some((dir, status_cfg)) = &final_status {
+        publish_status(dir, status_cfg, false);
     }
 
     Ok(())

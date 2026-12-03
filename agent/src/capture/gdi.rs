@@ -17,7 +17,7 @@ pub fn bgra_to_rgba(buf: &mut [u8]) {
 #[cfg(windows)]
 pub fn capture_rect(x: i32, y: i32, w: u32, h: u32) -> anyhow::Result<super::FrameData> {
     use windows_sys::Win32::Graphics::Gdi::{
-        BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
+        BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetDC, ReleaseDC,
         SelectObject, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT, DIB_RGB_COLORS, SRCCOPY,
     };
 
@@ -57,6 +57,8 @@ pub fn capture_rect(x: i32, y: i32, w: u32, h: u32) -> anyhow::Result<super::Fra
         let ok = BitBlt(mem, 0, 0, w as i32, h as i32, screen, x, y, SRCCOPY | CAPTUREBLT);
         let len = (w as usize) * (h as usize) * 4;
         let result = if ok != 0 {
+            // GDI may batch the BitBlt; flush before reading the DIB bits.
+            GdiFlush();
             let mut data = std::slice::from_raw_parts(bits as *const u8, len).to_vec();
             bgra_to_rgba(&mut data);
             Ok(super::FrameData { width: w, height: h, data })
@@ -80,5 +82,13 @@ mod tests {
         let mut px = vec![1, 2, 3, 0, 10, 20, 30, 7];
         bgra_to_rgba(&mut px);
         assert_eq!(px, vec![3, 2, 1, 255, 30, 20, 10, 255]);
+    }
+
+    #[test]
+    fn bgra_to_rgba_swaps_channels() {
+        // GDI leaves alpha 0, so the alpha byte is forced opaque (not kept).
+        let mut px = vec![1, 2, 3, 4];
+        bgra_to_rgba(&mut px);
+        assert_eq!(px, vec![3, 2, 1, 255]);
     }
 }

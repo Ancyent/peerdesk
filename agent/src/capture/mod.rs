@@ -229,7 +229,12 @@ pub async fn run(
     Ok(())
 }
 
-/// Paced GDI capture of the selected monitor (service helper). Monitor
+/// Longest gap between two input-desktop checks in the GDI loop.
+#[cfg(all(windows, feature = "gui-capture"))]
+const DESKTOP_POLL_MS: u64 = 250;
+
+/// Paced GDI capture of the selected monitor (service helper), following the
+/// input desktop (Default, Winlogon) before every frame. Monitor
 /// geometry comes from the same `Monitor::all()` order as `list_displays`, and
 /// is re-read on a display switch or a failed frame (resolution change).
 #[cfg(all(windows, feature = "gui-capture"))]
@@ -245,10 +250,18 @@ async fn gdi_capture(
         let m = pick_monitor(&monitors, index).ok()?;
         Some((m.x().ok()?, m.y().ok()?, m.width().ok()?, m.height().ok()?))
     };
+    use crate::desktop_switch::follow_input_desktop;
     tracing::info!("capture: GDI (service helper)");
     let mut rect = None;
     let mut failing = false;
+    let mut last_size = (0, 0);
     loop {
+        // Lock screen, sign-in and UAC live on the Winlogon desktop: capture
+        // whichever desktop has the input. Checked before every frame.
+        if let Some(name) = follow_input_desktop() {
+            tracing::info!("capture: input desktop is now {name}");
+            rect = None;
+        }
         match switch_rx.try_recv() {
             Ok(idx) => {
                 tracing::info!("Switching capture to display {}", idx);
@@ -271,6 +284,10 @@ async fn gdi_capture(
                     tracing::info!("GDI capture recovered");
                     failing = false;
                 }
+                if (f.width, f.height) != last_size {
+                    last_size = (f.width, f.height);
+                    tracing::info!("capture: GDI frame {}x{}", f.width, f.height);
+                }
                 let q = *quality_rx.borrow();
                 let (dw, dh) = scale::target_dims(f.width, f.height, q.max_height);
                 let f = if (dw, dh) != (f.width, f.height) {
@@ -284,9 +301,28 @@ async fn gdi_capture(
                 };
                 let _ = tx.send(std::sync::Arc::new(f));
                 let frame_ms = (1000 / q.fps.max(1)) as u64;
-                tokio::time::sleep(Duration::from_millis(frame_ms)).await;
+                // Sleep in slices of at most 250 ms so a desktop switch is
+                // picked up quickly even at a low frame rate.
+                let mut left = frame_ms;
+                while left > DESKTOP_POLL_MS {
+                    tokio::time::sleep(Duration::from_millis(DESKTOP_POLL_MS)).await;
+                    left -= DESKTOP_POLL_MS;
+                    if let Some(name) = follow_input_desktop() {
+                        tracing::info!("capture: input desktop is now {name}");
+                        rect = None;
+                        left = 0;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(left)).await;
             }
             Err(e) => {
+                // The input desktop switched during the frame: not a failure,
+                // retry at once on the new desktop.
+                if let Some(name) = follow_input_desktop() {
+                    tracing::info!("capture: input desktop is now {name}");
+                    rect = None;
+                    continue;
+                }
                 // Log the first failure of a run, not every retry.
                 if !failing {
                     tracing::warn!("GDI capture failed: {}", e);

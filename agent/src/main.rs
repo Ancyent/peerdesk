@@ -114,6 +114,9 @@ fn session_helper() -> anyhow::Result<()> {
         anyhow::bail!("machine config {} is missing", config_path.display());
     }
     tracing::info!("session helper started: pid {}", std::process::id());
+    // Before any GDI/monitor/input call: work in physical pixels, matching
+    // xcap's geometry, on scaled consoles. The helper only (not user mode).
+    peerdesk_agent::desktop_switch::enable_per_monitor_dpi_awareness();
     let permissions =
         peerdesk_agent::permissions::for_service_agent(&AppSettings::path_for(&location));
     let result = tokio::runtime::Builder::new_multi_thread()
