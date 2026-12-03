@@ -37,6 +37,7 @@ pub struct AgentState {
     pub pending_order: Vec<String>,
     /// Kept so `save_settings` can push new permissions to the running agent.
     /// `None` while no agent is running.
+    #[cfg(not(target_os = "android"))]
     pub permissions_tx: Option<tokio::sync::watch::Sender<peerdesk_agent::permissions::Permissions>>,
 }
 
@@ -435,7 +436,10 @@ async fn stop_agent(state: State<'_, SharedAgentState>) -> Result<(), String> {
         handle.abort();
     }
     s.running = false;
-    s.permissions_tx = None;
+    #[cfg(not(target_os = "android"))]
+    {
+        s.permissions_tx = None;
+    }
     Ok(())
 }
 
