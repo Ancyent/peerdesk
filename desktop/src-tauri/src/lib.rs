@@ -249,6 +249,50 @@ fn service_managed_status() -> Option<AgentStatusResponse> {
     None
 }
 
+/// The service can be installed while this app is already hosting. The
+/// embedded host then holds the machine's peer ID on the server, which rejects
+/// the service helper's registration, so it is stopped. Used by the status
+/// poll and by the background watcher (which also covers an app closed to the
+/// tray, where nothing polls).
+#[cfg(not(target_os = "android"))]
+fn stop_embedded_host(s: &mut AgentState) {
+    if let Some(h) = s.task.take() {
+        h.abort();
+        s.running = false;
+        s.permissions_tx = None;
+        tracing::info!("The PeerDesk service hosts this machine; stopped the app's own host");
+    }
+}
+
+/// Every ~5 s while `host` runs, checks whether the service now manages this
+/// machine and stops the embedded host if so. Windows only (the service exists
+/// only there).
+#[cfg(windows)]
+fn watch_for_service_takeover(state: SharedAgentState, host: tokio::task::AbortHandle) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(5));
+        tick.tick().await; // the first tick is immediate; start_agent just checked
+        loop {
+            tick.tick().await;
+            if host.is_finished() {
+                break;
+            }
+            let managed = tokio::task::spawn_blocking(|| service_managed_status().is_some())
+                .await
+                .unwrap_or(false);
+            if managed {
+                let mut s = state.lock().await;
+                // Only one embedded host runs at a time, so while this one is
+                // alive the recorded task is this one.
+                if !host.is_finished() {
+                    stop_embedded_host(&mut s);
+                }
+                break;
+            }
+        }
+    });
+}
+
 #[tauri::command]
 async fn get_agent_status(
     state: State<'_, SharedAgentState>,
@@ -259,14 +303,7 @@ async fn get_agent_status(
     #[cfg(not(target_os = "android"))]
     {
         if let Some(managed) = service_managed_status() {
-            // The service can be installed while this app is already hosting.
-            // Stop the embedded host then: it holds the machine's peer ID on
-            // the server, which rejects the service helper's registration.
-            if let Some(h) = s.task.take() {
-                h.abort();
-                s.running = false;
-                s.permissions_tx = None;
-            }
+            stop_embedded_host(&mut s);
             return Ok(managed);
         }
         let cfg = Config::load(&Config::config_path(false)).ok();
@@ -416,6 +453,8 @@ async fn start_agent(
         let mut s = state.lock().await;
         s.task = Some(handle.abort_handle());
     }
+    #[cfg(windows)]
+    watch_for_service_takeover(Arc::clone(state.inner()), handle.abort_handle());
 
     let access_mode = access_mode_str(&settings.access_mode);
 
