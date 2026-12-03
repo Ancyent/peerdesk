@@ -38,15 +38,8 @@ pub fn transfer_dir_for(
     }
 }
 
-/// `name`, or the first of "stem (1).ext", "stem (2).ext", … for which
-/// `exists` is false — the way browsers avoid clobbering a download.
-pub fn unique_name(name: &str, exists: impl Fn(&str) -> bool) -> String {
-    (0..)
-        .map(|n| candidate_name(name, n))
-        .find(|c| !exists(c))
-        .expect("an unbounded counter always finds a free name")
-}
-
+/// The `n`th name to try for `name`: the name itself, then "stem (1).ext",
+/// "stem (2).ext", … — the way browsers avoid clobbering a download.
 fn candidate_name(name: &str, n: u32) -> String {
     if n == 0 {
         return name.to_string();
@@ -60,6 +53,34 @@ fn candidate_name(name: &str, n: u32) -> String {
     }
 }
 
+/// True for the names Windows maps to devices (CON, NUL, COM1, …) whatever
+/// the extension: opening "nul.txt" there opens the NUL device, not a file.
+fn is_reserved_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("");
+    let stem = stem.trim_end_matches([' ', '.']).to_ascii_uppercase();
+    match stem.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
+        s if s.len() == 4 && (s.starts_with("COM") || s.starts_with("LPT")) => {
+            matches!(s.as_bytes()[3], b'1'..=b'9')
+        }
+        _ => false,
+    }
+}
+
+/// The viewer-supplied `name` reduced to a bare basename, or why it can't
+/// be saved under any name derived from it.
+fn safe_basename(name: &str) -> Result<&str, String> {
+    let base = Path::new(name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty() && !n.contains(':'))
+        .ok_or_else(|| format!("unsafe file name: {name:?}"))?;
+    if is_reserved_device_name(base) {
+        return Err(format!("{base:?} is a reserved device name on Windows"));
+    }
+    Ok(base)
+}
+
 /// Write `bytes` into `dir` under the viewer-supplied `name`, reduced to a
 /// bare basename. The file is always created new (`create_new` refuses any
 /// existing entry, including a dangling or planted symlink, junction or
@@ -68,11 +89,7 @@ fn candidate_name(name: &str, n: u32) -> String {
 pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     use std::io::Write;
 
-    let base = Path::new(name)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|n| !n.is_empty() && !n.contains(':'))
-        .ok_or_else(|| format!("unsafe file name: {name:?}"))?;
+    let base = safe_basename(name)?;
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     for n in 0..10_000 {
         let path = dir.join(candidate_name(base, n));
@@ -150,15 +167,26 @@ async fn reject(control_tx: &Sender<String>, id: &str, reason: &str) {
         .await;
 }
 
+/// Receives transfers for one session until the viewer stops sending or
+/// `session_end` turns true (or its sender is gone), then returns, dropping
+/// any half-received transfer.
 pub async fn run(
     mut rx: Receiver<FtMessage>,
     control_tx: Sender<String>,
     mode: HostMode,
+    mut session_end: tokio::sync::watch::Receiver<bool>,
 ) -> Result<()> {
     // (id, name, expected_size, accumulated_bytes)
     let mut active: Option<(String, String, u64, Vec<u8>)> = None;
 
-    while let Some(msg) = rx.recv().await {
+    loop {
+        let msg = tokio::select! {
+            m = rx.recv() => match m {
+                Some(m) => m,
+                None => break,
+            },
+            _ = session_end.wait_for(|e| *e) => break,
+        };
         match msg {
             FtMessage::Control(json) => {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) {
@@ -170,6 +198,10 @@ pub async fn run(
 
                             if size > 1_073_741_824 {
                                 reject(&control_tx, &id, "file too large (max 1 GB)").await;
+                                continue;
+                            }
+                            if let Err(reason) = safe_basename(&name) {
+                                reject(&control_tx, &id, &reason).await;
                                 continue;
                             }
                             // Resolved per transfer: a user may sign in or out
@@ -281,23 +313,20 @@ mod tests {
     }
 
     #[test]
-    fn unique_name_keeps_a_free_name() {
-        assert_eq!(unique_name("a.txt", |_| false), "a.txt");
+    fn candidate_name_starts_with_the_name_itself() {
+        assert_eq!(candidate_name("a.txt", 0), "a.txt");
     }
 
     #[test]
-    fn unique_name_appends_counter_before_extension() {
-        assert_eq!(unique_name("a.txt", |n| n == "a.txt"), "a (1).txt");
-        assert_eq!(
-            unique_name("a.txt", |n| n == "a.txt" || n == "a (1).txt"),
-            "a (2).txt"
-        );
+    fn candidate_name_appends_counter_before_extension() {
+        assert_eq!(candidate_name("a.txt", 1), "a (1).txt");
+        assert_eq!(candidate_name("a.txt", 2), "a (2).txt");
     }
 
     #[test]
-    fn unique_name_without_extension() {
-        assert_eq!(unique_name("README", |n| n == "README"), "README (1)");
-        assert_eq!(unique_name(".bashrc", |n| n == ".bashrc"), ".bashrc (1)");
+    fn candidate_name_without_extension() {
+        assert_eq!(candidate_name("README", 1), "README (1)");
+        assert_eq!(candidate_name(".bashrc", 1), ".bashrc (1)");
     }
 
     #[test]
@@ -322,6 +351,38 @@ mod tests {
         let written = write_new(dir.path(), "evil.txt", b"payload").unwrap();
         assert_eq!(written, dir.path().join("evil (1).txt"));
         assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn write_new_rejects_reserved_device_names() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "CON",
+            "prn",
+            "Aux",
+            "nul.txt",
+            "NUL.tar.gz",
+            "com1",
+            "COM9.log",
+            "lpt1",
+            "Lpt9.txt",
+            "CONIN$",
+            "conout$.txt",
+        ] {
+            let err = write_new(dir.path(), name, b"z").unwrap_err();
+            assert!(err.contains("reserved"), "{name}: {err}");
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        // Look-alikes are ordinary names.
+        for name in [
+            "console.txt",
+            "com10.txt",
+            "lpt0",
+            "nul_report.txt",
+            "aux-notes",
+        ] {
+            write_new(dir.path(), name, b"z").unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
     }
 
     #[test]
