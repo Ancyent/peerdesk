@@ -1,5 +1,5 @@
 use clap::Parser;
-use peerdesk_agent::config::{AppSettings, Config, ConfigLocation};
+use peerdesk_agent::config::{run_password, AppSettings, Config, ConfigLocation, RunPassword};
 use peerdesk_agent::{logging, machine, run_agent, service, AgentConfig, HostMode};
 
 #[derive(Parser, Debug)]
@@ -261,6 +261,20 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         ConfigLocation::User { portable: cli.portable }
     };
     let config_path = Config::path_for(&location);
+    // An existing config keeps its password unless one is given: never show
+    // (or derive the HMAC key from) a freshly generated one that was not stored.
+    let run_pw = if cli.get_id || cli.reset_password {
+        RunPassword::Keep
+    } else {
+        run_password(
+            config_path.try_exists()?,
+            cli.password.is_some() || deploy.password.is_some(),
+        )
+    };
+    let config_password: &str = match run_pw {
+        RunPassword::Keep => "",
+        RunPassword::New | RunPassword::Apply => effective_password,
+    };
     let cfg = if matches!(location, ConfigLocation::Machine(_)) {
         // Never create the machine config (or its dir) by path: only
         // --install-service and the service do, after securing the dir.
@@ -268,11 +282,14 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
     } else {
         Config::load_or_create(
             &config_path,
-            effective_password,
+            config_password,
             effective_server,
             effective_api_key,
         )?
     };
+    if run_pw == RunPassword::Apply {
+        Config::set_password(&config_path, effective_password)?;
+    }
 
     // One-shot commands
     if cli.get_id {
@@ -316,8 +333,17 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
     if !cli.silent {
         println!("┌─────────────────────────────────┐");
         println!("│  Peer ID : {:>21} │", cfg.peer_id);
-        println!("│  Password: {:>21} │", effective_password);
-        println!("└─────────────────────────────────┘");
+        match run_pw {
+            RunPassword::Keep => {
+                println!("│  Password: {:>21} │", "(unchanged)");
+                println!("└─────────────────────────────────┘");
+                println!("The password set earlier still applies. Forgot it? Run with --reset-password.");
+            }
+            RunPassword::New | RunPassword::Apply => {
+                println!("│  Password: {:>21} │", effective_password);
+                println!("└─────────────────────────────────┘");
+            }
+        }
     }
     tracing::info!("peer_id={} — ready for connections", cfg.peer_id);
 
@@ -331,7 +357,7 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
 
     // Run agent
     run_agent(AgentConfig {
-        password: effective_password.to_string(),
+        password: config_password.to_string(),
         server_url: effective_server.map(str::to_string).or(cfg.server_url),
         api_key: effective_api_key.map(str::to_string).or(cfg.api_key),
         display_index: 0,
