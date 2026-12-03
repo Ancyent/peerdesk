@@ -87,8 +87,8 @@ describe('HomeScreen and the Windows service', () => {
 
   it('the notice resolves from the settings namespace too (AccountSettings, PermissionsSettings)', () => {
     expect(i18n.getFixedT('en', 'settings')('home:serviceManaged')).toBe(MANAGED_EN);
-    expect(i18n.getFixedT('ro', 'settings')('home:serviceManaged')).toBe(
-      'Gestionat de serviciul PeerDesk. Parola este setată de administrator.',
-    );
+    const ro = i18n.getFixedT('ro', 'settings')('home:serviceManaged');
+    expect(ro).toBe(i18n.getFixedT('ro', 'home')('serviceManaged'));
+    expect(ro).not.toBe(MANAGED_EN);
   });
 });
