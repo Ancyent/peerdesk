@@ -5,6 +5,10 @@ export interface AgentStatus {
   server_url: string | null;
   access_mode: 'full' | 'view_only' | 'no_incoming';
   password: string | null;
+  /// Windows only: set when the PeerDesk service is installed and owns this
+  /// machine's host identity ("running" | "stopped"); the app then shows the
+  /// service's ID and does not host itself. Always null elsewhere.
+  managed_by_service: null | 'running' | 'stopped';
 }
 
 export interface AppSettings {

@@ -29,6 +29,9 @@ export function HomeScreen({ onConnect }: Props) {
   };
 
   const denied = status.approval_status === 'denied';
+  // Windows: the installed PeerDesk service hosts this machine; the app only
+  // shows its identity. The password is the administrator's, so no reset.
+  const managed = status.managed_by_service;
 
   const handleResetPwd = async () => {
     try {
@@ -49,51 +52,62 @@ export function HomeScreen({ onConnect }: Props) {
           {t('home:thisDevice.title')}
         </div>
 
-        {status.peer_id ? (
+        {status.peer_id || managed ? (
           <>
-            <div style={{ fontSize: 26, fontWeight: 700, color: '#26c6da', letterSpacing: 4, fontFamily: 'monospace', marginBottom: 14 }}>
-              {fmt(status.peer_id)}
-            </div>
+            {status.peer_id && (
+              <div style={{ fontSize: 26, fontWeight: 700, color: '#26c6da', letterSpacing: 4, fontFamily: 'monospace', marginBottom: 14 }}>
+                {fmt(status.peer_id)}
+              </div>
+            )}
 
             <div style={{ fontSize: 10, color: '#93a0b2', marginBottom: 5 }}>{t('home:thisDevice.password')}</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 14 }}>
-              {status.password ? (
-                <div style={{ fontSize: 18, color: '#26c6da', letterSpacing: 2, flex: 1, fontFamily: 'monospace', fontWeight: 600 }}>
-                  {showPwd ? status.password : '•'.repeat(status.password.length)}
-                </div>
-              ) : (
-                <div style={{ fontSize: 13, color: '#b3bdca', flex: 1 }}>{t('home:thisDevice.passwordHidden')}</div>
-              )}
-              {status.password && (
+            {managed ? (
+              <div style={{ marginBottom: 14 }}>
+                <div style={{ fontSize: 12, color: '#b3bdca' }}>{t('home:serviceManaged')}</div>
+                {managed === 'stopped' && (
+                  <div style={{ fontSize: 12, color: '#e3b341', marginTop: 6 }}>{t('home:serviceStopped')}</div>
+                )}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 14 }}>
+                {status.password ? (
+                  <div style={{ fontSize: 18, color: '#26c6da', letterSpacing: 2, flex: 1, fontFamily: 'monospace', fontWeight: 600 }}>
+                    {showPwd ? status.password : '•'.repeat(status.password.length)}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 13, color: '#b3bdca', flex: 1 }}>{t('home:thisDevice.passwordHidden')}</div>
+                )}
+                {status.password && (
+                  <button
+                    onClick={() => setShowPwd((v) => !v)}
+                    title={showPwd ? t('home:thisDevice.hide') : t('home:thisDevice.show')}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'rgba(38,198,218,0.10)', border: '1px solid rgba(38,198,218,0.30)', borderRadius: 6, color: '#26c6da', cursor: 'pointer' }}
+                  >
+                    {showPwd ? (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                    ) : (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                    )}
+                  </button>
+                )}
+                {status.password && (
+                  <button
+                    onClick={() => navigator.clipboard.writeText(status.password!)}
+                    title={t('home:thisDevice.copyPassword')}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'rgba(38,198,218,0.10)', border: '1px solid rgba(38,198,218,0.30)', borderRadius: 6, color: '#26c6da', cursor: 'pointer' }}
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                  </button>
+                )}
                 <button
-                  onClick={() => setShowPwd((v) => !v)}
-                  title={showPwd ? t('home:thisDevice.hide') : t('home:thisDevice.show')}
+                  onClick={handleResetPwd}
+                  title={t('home:thisDevice.resetPassword')}
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'rgba(38,198,218,0.10)', border: '1px solid rgba(38,198,218,0.30)', borderRadius: 6, color: '#26c6da', cursor: 'pointer' }}
                 >
-                  {showPwd ? (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
-                  ) : (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
-                  )}
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 4v6h-6" /><path d="M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
                 </button>
-              )}
-              {status.password && (
-                <button
-                  onClick={() => navigator.clipboard.writeText(status.password!)}
-                  title={t('home:thisDevice.copyPassword')}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'rgba(38,198,218,0.10)', border: '1px solid rgba(38,198,218,0.30)', borderRadius: 6, color: '#26c6da', cursor: 'pointer' }}
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
-                </button>
-              )}
-              <button
-                onClick={handleResetPwd}
-                title={t('home:thisDevice.resetPassword')}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'rgba(38,198,218,0.10)', border: '1px solid rgba(38,198,218,0.30)', borderRadius: 6, color: '#26c6da', cursor: 'pointer' }}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 4v6h-6" /><path d="M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
-              </button>
-            </div>
+              </div>
+            )}
 
             {newPwd && (
               <div style={{ background: '#0a2a2e', border: '1px solid #26c6da', borderRadius: 6, padding: 10, marginBottom: 12 }}>

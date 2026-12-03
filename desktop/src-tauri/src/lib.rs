@@ -201,6 +201,51 @@ pub struct AgentStatusResponse {
     access_mode: String,
     /// Plaintext access password if known (null for legacy configs — reset to set one).
     password: Option<String>,
+    /// Windows only: "running" | "stopped" when the PeerDesk service is
+    /// installed and hosts this machine; the app then never hosts itself.
+    managed_by_service: Option<String>,
+}
+
+#[cfg(not(target_os = "android"))]
+fn access_mode_str(mode: &AccessMode) -> String {
+    match mode {
+        AccessMode::Full => "full",
+        AccessMode::ViewOnly => "view_only",
+        AccessMode::NoIncoming => "no_incoming",
+    }
+    .to_string()
+}
+
+/// When the Windows service is installed it owns the machine's host identity:
+/// report what it publishes in `status.json` (readable unelevated by direct
+/// path — the directory itself is never listed). Still `Some` with an empty
+/// peer ID when status.json is missing or unreadable, so the app does not fall
+/// back to hosting its own embedded agent. `None` elsewhere / not installed.
+#[cfg(not(target_os = "android"))]
+fn service_managed_status() -> Option<AgentStatusResponse> {
+    #[cfg(windows)]
+    {
+        use peerdesk_agent::service::{service_state, ServiceState};
+        let state = service_state();
+        let managed = match state {
+            ServiceState::NotInstalled => return None,
+            ServiceState::Running => "running",
+            ServiceState::Stopped => "stopped",
+        };
+        let status = peerdesk_agent::machine::read_status(&peerdesk_agent::machine::default_dir());
+        let settings = AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default();
+        Some(AgentStatusResponse {
+            running: state == ServiceState::Running,
+            peer_id: status.as_ref().map(|s| s.peer_id.clone()).unwrap_or_default(),
+            approval_status: "standalone".to_string(),
+            server_url: status.and_then(|s| s.server_url),
+            access_mode: access_mode_str(&settings.access_mode),
+            password: None,
+            managed_by_service: Some(managed.to_string()),
+        })
+    }
+    #[cfg(not(windows))]
+    None
 }
 
 #[tauri::command]
@@ -211,6 +256,9 @@ async fn get_agent_status(
 
     #[cfg(not(target_os = "android"))]
     {
+        if let Some(managed) = service_managed_status() {
+            return Ok(managed);
+        }
         let cfg = Config::load(&Config::config_path(false)).ok();
         let settings = AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default();
 
@@ -220,12 +268,7 @@ async fn get_agent_status(
             "standalone".to_string()
         };
 
-        let access_mode = match settings.access_mode {
-            AccessMode::Full => "full",
-            AccessMode::ViewOnly => "view_only",
-            AccessMode::NoIncoming => "no_incoming",
-        }
-        .to_string();
+        let access_mode = access_mode_str(&settings.access_mode);
 
         Ok(AgentStatusResponse {
             running: s.running,
@@ -234,6 +277,7 @@ async fn get_agent_status(
             server_url: cfg.and_then(|c| c.server_url),
             access_mode,
             password: read_visible_password(),
+            managed_by_service: None,
         })
     }
 
@@ -245,6 +289,7 @@ async fn get_agent_status(
         server_url: None,
         access_mode: "full".to_string(),
         password: None,
+        managed_by_service: None,
     })
 }
 
@@ -256,6 +301,11 @@ async fn start_agent(
     app: tauri::AppHandle,
     state: State<'_, SharedAgentState>,
 ) -> Result<AgentStatusResponse, String> {
+    // The installed service hosts this machine: never start a second host
+    // (it would register a different identity with the user's config).
+    if let Some(managed) = service_managed_status() {
+        return Ok(managed);
+    }
     {
         let mut s = state.lock().await;
         if s.running {
@@ -357,12 +407,7 @@ async fn start_agent(
         s.task = Some(handle.abort_handle());
     }
 
-    let access_mode = match settings.access_mode {
-        AccessMode::Full => "full",
-        AccessMode::ViewOnly => "view_only",
-        AccessMode::NoIncoming => "no_incoming",
-    }
-    .to_string();
+    let access_mode = access_mode_str(&settings.access_mode);
 
     Ok(AgentStatusResponse {
         running: true,
@@ -371,6 +416,7 @@ async fn start_agent(
         server_url,
         access_mode,
         password: read_visible_password(),
+        managed_by_service: None,
     })
 }
 
@@ -527,6 +573,12 @@ async fn apply_config_link(
 async fn reset_password(state: State<'_, SharedAgentState>) -> Result<String, String> {
     #[cfg(not(target_os = "android"))]
     {
+        if service_managed_status().is_some() {
+            return Err(
+                "This device is managed by the PeerDesk service; its password is set by the administrator"
+                    .into(),
+            );
+        }
         let new_pw = generate_simple_password();
         let config_path = Config::config_path(false);
         let cfg = Config::load(&config_path).map_err(|e| e.to_string())?;

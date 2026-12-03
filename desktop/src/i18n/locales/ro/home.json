@@ -27,5 +27,7 @@
   "recent": {
     "title": "Recente",
     "empty": "Nicio conexiune recentă"
-  }
+  },
+  "serviceManaged": "Gestionat de serviciul PeerDesk. Parola este setată de administrator.",
+  "serviceStopped": "Serviciul PeerDesk nu rulează."
 }
