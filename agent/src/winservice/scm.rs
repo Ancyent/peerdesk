@@ -71,8 +71,16 @@ fn service_main(_args: Vec<OsString>) {
     };
     if let Err(e) = run_service(secured) {
         tracing::error!("service failed: {e:#}");
+        // The file log may not exist (the dir could not be secured): the
+        // Event Log is the one place this is always visible.
+        super::eventlog::report_error(&format!("The PeerDesk service stopped: {e:#}"));
     }
 }
+
+/// Exit code reported to the SCM when the service stops because of an error.
+/// Non-zero, so the recovery actions apply (with the failure-actions flag,
+/// which `--install-service` sets).
+const FAILURE_EXIT: u32 = 1;
 
 fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
     let wake = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
@@ -112,46 +120,46 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
 
     let status = service_control_handler::register(SERVICE_NAME, handler)
         .context("RegisterServiceCtrlHandlerEx")?;
-    let set = |state: ServiceState, accept: ServiceControlAccept| {
+    let set = |state: ServiceState, accept: ServiceControlAccept, exit_code: ServiceExitCode| {
         status.set_service_status(ServiceStatus {
             service_type: ServiceType::OWN_PROCESS,
             current_state: state,
             controls_accepted: accept,
-            exit_code: ServiceExitCode::Win32(0),
+            exit_code,
             checkpoint: 0,
-            wait_hint: Duration::from_secs(10),
+            wait_hint: if state == ServiceState::Stopped {
+                Duration::ZERO
+            } else {
+                Duration::from_secs(10)
+            },
             process_id: None,
         })
     };
-    let _dir_guard = match secured {
-        Ok(g) => g,
-        Err(e) => {
-            let _ = status.set_service_status(ServiceStatus {
-                service_type: ServiceType::OWN_PROCESS,
-                current_state: ServiceState::Stopped,
-                controls_accepted: ServiceControlAccept::empty(),
-                exit_code: ServiceExitCode::ServiceSpecific(1),
-                checkpoint: 0,
-                wait_hint: Duration::ZERO,
-                process_id: None,
-            });
-            return Err(e.context("secure machine dir"));
-        }
-    };
-    set(
-        ServiceState::Running,
-        ServiceControlAccept::STOP
-            | ServiceControlAccept::SHUTDOWN
-            | ServiceControlAccept::SESSION_CHANGE,
-    )
-    .context("set RUNNING")?;
-    tracing::info!("service started (pid {})", std::process::id());
 
-    let result = supervise(wake.0, &rx);
+    let result = (|| -> Result<()> {
+        let _dir_guard = secured.context("secure machine dir")?;
+        set(
+            ServiceState::Running,
+            ServiceControlAccept::STOP
+                | ServiceControlAccept::SHUTDOWN
+                | ServiceControlAccept::SESSION_CHANGE,
+            ServiceExitCode::Win32(0),
+        )
+        .context("set RUNNING")?;
+        tracing::info!("service started (pid {})", std::process::id());
+        let r = supervise(wake.0, &rx);
+        let _ = set(ServiceState::StopPending, ServiceControlAccept::empty(), ServiceExitCode::Win32(0));
+        r
+    })();
 
-    let _ = set(ServiceState::StopPending, ServiceControlAccept::empty());
     tracing::info!("service stopping");
-    let _ = set(ServiceState::Stopped, ServiceControlAccept::empty());
+    // Every error path ends here with a non-zero exit code, so the SCM
+    // counts it as a failure and runs the recovery actions.
+    let exit_code = match &result {
+        Ok(()) => ServiceExitCode::Win32(0),
+        Err(_) => ServiceExitCode::ServiceSpecific(FAILURE_EXIT),
+    };
+    let _ = set(ServiceState::Stopped, ServiceControlAccept::empty(), exit_code);
     result
 }
 

@@ -234,6 +234,10 @@ fn install_windows_service(exe_path: &str) -> Result<()> {
             "restart/5000/restart/5000/restart/5000",
         ],
     )?;
+    // Without this flag the actions above apply only to crashes, not to the
+    // service stopping itself with a non-zero exit code (e.g. when it cannot
+    // secure its machine dir).
+    run_cmd("sc", &["failureflag", SERVICE_NAME, "1"])?;
     run_cmd("sc", &["start", SERVICE_NAME])?;
     if !wait_for_state(INSTALL_START_TIMEOUT, |s| s == ServiceState::Running) {
         bail!(

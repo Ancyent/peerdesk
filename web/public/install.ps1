@@ -29,6 +29,9 @@ $InstallDir = "$env:ProgramFiles\PeerDesk"
 $AgentExe = "$InstallDir\peerdesk-agent.exe"
 $DataDir = "$env:ProgramData\PeerDesk"
 $LogDir = "$DataDir\logs"
+# The service reports failures it cannot write to $LogDir (e.g. when it cannot
+# secure $DataDir) to the Application event log under this source.
+$EventSource = "PeerDesk"
 
 function Fail([string]$Message) {
     Write-Host "ERROR: $Message" -ForegroundColor Red
@@ -79,6 +82,28 @@ function Stop-AgentService {
     Wait-AgentExit
 }
 
+# Where to look when the service does not start: its own log, and the
+# Application event log for what it could not write there.
+function Show-ServiceErrors {
+    $log = Get-ChildItem -Path $LogDir -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($log) {
+        Write-Host "Last lines of $($log.FullName):"
+        Get-Content -Path $log.FullName -Tail 20 | ForEach-Object { Write-Host "    $_" }
+    } else {
+        Write-Host "No log files in $LogDir."
+    }
+    $events = @()
+    try {
+        $events = @(Get-EventLog -LogName Application -Source $EventSource -After $InstallStart -Newest 5 -ErrorAction Stop)
+    } catch { }
+    if ($events.Count -gt 0) {
+        Write-Host "Service errors in the Application event log (source $EventSource):"
+        foreach ($e in $events) { Write-Host "    $($e.TimeGenerated): $($e.Message)" }
+    } else {
+        Write-Host "Also check the Application event log, source $EventSource (Event Viewer)."
+    }
+}
+
 function Remove-AgentFirewallRule {
     Get-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 }
@@ -122,6 +147,9 @@ if ($Uninstall) {
     if ($Purge -and (Test-Path $DataDir)) {
         Write-Host "==> Removing $DataDir (peer ID, config, logs)..."
         Remove-Item $DataDir -Recurse -Force
+    }
+    if ($Purge -and [System.Diagnostics.EventLog]::SourceExists($EventSource)) {
+        Remove-EventLog -Source $EventSource
     }
 
     Write-Host ""
@@ -177,11 +205,19 @@ if ($ApiKey)   { $ExtraArgs += "--api-key=$ApiKey" }
 # app's peer ID - generates a new one and prints "Password: ...".
 if ($Password) { $ExtraArgs += "--password=$Password" }
 
+# Register the event log source so the service's failure events read cleanly.
+if (-not [System.Diagnostics.EventLog]::SourceExists($EventSource)) {
+    New-EventLog -LogName Application -Source $EventSource
+}
+
 Write-Host "==> Installing Windows service..."
+$InstallStart = Get-Date
 $out = Invoke-Agent (@("--install-service") + $ExtraArgs)
 if ($LASTEXITCODE -ne 0) {
     # 0xC0000135 (-1073741515) = a DLL is missing, e.g. the Visual C++ runtime.
-    Fail "'$AgentExe --install-service' failed with exit code $LASTEXITCODE (see the message above)."
+    $code = $LASTEXITCODE
+    Show-ServiceErrors
+    Fail "'$AgentExe --install-service' failed with exit code $code (see the messages above)."
 }
 $GeneratedPw = $false
 if (-not $Password) {
@@ -200,13 +236,7 @@ try { $svc.WaitForStatus("Running", [TimeSpan]::FromSeconds(15)) } catch { }
 $svc.Refresh()
 if ($svc.Status -ne "Running") {
     Write-Host "ERROR: the $ServiceName service is not running (status: $($svc.Status))." -ForegroundColor Red
-    $log = Get-ChildItem -Path $LogDir -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($log) {
-        Write-Host "Last lines of $($log.FullName):"
-        Get-Content -Path $log.FullName -Tail 20 | ForEach-Object { Write-Host "    $_" }
-    } else {
-        Write-Host "No log files in $LogDir."
-    }
+    Show-ServiceErrors
     exit 1
 }
 
