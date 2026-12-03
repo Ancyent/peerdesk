@@ -102,6 +102,19 @@ impl PeerConnection {
             None
         };
 
+        // A lost or closed connection must not leave keys held on the host:
+        // the input loop is shared by every session and never sees one end.
+        let release_tx = input_tx.clone();
+        pc.on_peer_connection_state_change(Box::new(move |state| {
+            let tx = release_tx.clone();
+            Box::pin(async move {
+                use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState as S;
+                if matches!(state, S::Disconnected | S::Failed | S::Closed) {
+                    let _ = tx.send(InputEvent::ReleaseAll).await;
+                }
+            })
+        }));
+
         // Handle incoming data channels from viewer (input events, clipboard, file transfer)
         let input_tx_clone = input_tx.clone();
         let (clipboard_in_tx, clipboard_in_rx) = tokio::sync::mpsc::channel::<String>(16);
@@ -163,6 +176,13 @@ impl PeerConnection {
                 }
                 match dc.label() {
                     "input" => {
+                        let close_tx = input_tx.clone();
+                        dc.on_close(Box::new(move || {
+                            let tx = close_tx.clone();
+                            Box::pin(async move {
+                                let _ = tx.send(InputEvent::ReleaseAll).await;
+                            })
+                        }));
                         dc.on_message(Box::new(move |msg| {
                             let tx = input_tx.clone();
                             let data = msg.data.to_vec();

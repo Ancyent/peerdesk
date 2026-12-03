@@ -28,6 +28,11 @@ pub enum InputEvent {
         code: String,
     },
     Scroll { delta_x: i32, delta_y: i32 },
+    /// Sent by the agent itself when the viewer goes away (input channel
+    /// closed, connection lost): release every key the session still holds.
+    /// The input loop outlives sessions, so it cannot wait for its own end.
+    #[serde(skip)]
+    ReleaseAll,
 }
 
 #[cfg(feature = "gui-capture")]
@@ -132,9 +137,16 @@ pub async fn run(
                     .scroll(delta_y, enigo::Axis::Vertical)
                     .map_err(|e| anyhow::anyhow!("{e:?}"))
             }
+            InputEvent::ReleaseAll => {
+                for p in held.drain() {
+                    let _ = send_pressed(&mut enigo, p, Release);
+                }
+                held_mods.clear();
+                Ok(())
+            }
         };
     }
-    // Input stopped (the session ended): release whatever is still held so no
+    // Input stopped (the agent is shutting down): release whatever is still held so no
     // key stays down on the host.
     for p in held.drain() {
         let _ = send_pressed(&mut enigo, p, Release);
@@ -230,6 +242,11 @@ mod tests {
         let json = r#"{"type":"mouse_move","x":0.5,"y":0.25}"#;
         let event: InputEvent = serde_json::from_str(json).unwrap();
         assert!(matches!(event, InputEvent::MouseMove { x, y } if x == 0.5 && y == 0.25));
+    }
+
+    #[test]
+    fn viewers_cannot_send_release_all() {
+        assert!(serde_json::from_str::<InputEvent>(r#"{"type":"release_all"}"#).is_err());
     }
 
     #[test]
