@@ -91,6 +91,7 @@ pub async fn run(
                 }
                 let modifier_held = !held_mods.is_empty();
                 match keymap::resolve(code, key, modifier_held, translate_cmd) {
+                    Some(enigo::Key::Unicode(c)) if unicode_packet(c, false) => Ok(()),
                     Some(k) => enigo.key(k, Press).map_err(|e| anyhow::anyhow!("{e:?}")),
                     None => Ok(()),
                 }
@@ -98,6 +99,7 @@ pub async fn run(
             InputEvent::KeyUp { ref key, ref code } => {
                 let modifier_held = !held_mods.is_empty();
                 let res = match keymap::resolve(code, key, modifier_held, translate_cmd) {
+                    Some(enigo::Key::Unicode(c)) if unicode_packet(c, true) => Ok(()),
                     Some(k) => enigo.key(k, Release).map_err(|e| anyhow::anyhow!("{e:?}")),
                     None => Ok(()),
                 };
@@ -119,6 +121,45 @@ pub async fn run(
         };
     }
     Ok(())
+}
+
+/// Types `c` as a Unicode packet (`KEYEVENTF_UNICODE`) when enigo cannot map it
+/// to a key on the current layout (see `keymap::needs_unicode_packet`), and
+/// returns true; returns false to let enigo type it as a key. The packet does
+/// not depend on the Shift state, so a held Shift does not change it.
+#[cfg(all(feature = "gui-capture", windows))]
+fn unicode_packet(c: char, key_up: bool) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, VkKeyScanW, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+        KEYEVENTF_UNICODE,
+    };
+    if c.is_control() {
+        return false;
+    }
+    let mut buf = [0u16; 2];
+    let units = c.encode_utf16(&mut buf);
+    // A character outside the BMP never maps to a single key.
+    let mappable = units.len() == 1 && !keymap::needs_unicode_packet(unsafe { VkKeyScanW(units[0]) });
+    if mappable {
+        return false;
+    }
+    let flags = KEYEVENTF_UNICODE | if key_up { KEYEVENTF_KEYUP } else { 0 };
+    let inputs: Vec<INPUT> = units
+        .iter()
+        .map(|&u| {
+            let mut i: INPUT = unsafe { std::mem::zeroed() };
+            i.r#type = INPUT_KEYBOARD;
+            i.Anonymous.ki = KEYBDINPUT { wVk: 0, wScan: u, dwFlags: flags, time: 0, dwExtraInfo: 0 };
+            i
+        })
+        .collect();
+    unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+    true
+}
+
+#[cfg(all(feature = "gui-capture", not(windows)))]
+fn unicode_packet(_c: char, _key_up: bool) -> bool {
+    false
 }
 
 /// Headless build: no input injection (no enigo/X11). Drains the channel so the

@@ -52,6 +52,16 @@ pub fn code_to_vk(code: &str) -> Option<u32> {
     None
 }
 
+/// True when `VkKeyScanW`'s result for a character means enigo 0.2.1 cannot
+/// type it on Windows. enigo hands the whole result (shift state in the high
+/// byte) to `MapVirtualKeyW`, which then returns 0, so every character that
+/// needs Shift or AltGr ('A', '!', '@') or has no key on the layout (-1) was
+/// silently dropped. Such characters are sent as a Unicode packet instead.
+pub fn needs_unicode_packet(vk_scan: i16) -> bool {
+    let r = vk_scan as u16;
+    r == 0xFFFF || (r >> 8) != 0
+}
+
 /// Physical key for letters/digits when a modifier is held (so the shortcut
 /// combines). Windows uses the virtual-key; other platforms return None and the
 /// caller falls back to Unicode (which combines with modifiers on Linux).
@@ -145,6 +155,18 @@ mod tests {
         assert_eq!(code_to_vk("Digit1"), Some(0x31)); // VK_1
         assert_eq!(code_to_vk("F5"), None);
         assert_eq!(code_to_vk("Enter"), None);
+    }
+
+    #[test]
+    fn unicode_packet_only_when_enigo_cannot_map() {
+        // VkKeyScanW on a US layout: 'a' = 0x0041 (no shift), 'A' = 0x0141
+        // (Shift), '!' = 0x0131, AltGr chars carry 0x06, unmapped = -1.
+        assert!(!needs_unicode_packet(0x0041));
+        assert!(!needs_unicode_packet(0x0031));
+        assert!(needs_unicode_packet(0x0141));
+        assert!(needs_unicode_packet(0x0131));
+        assert!(needs_unicode_packet(0x0645));
+        assert!(needs_unicode_packet(-1));
     }
 
     #[test]
