@@ -6,7 +6,7 @@
 //! event | timeout) and turns whichever fires into a supervisor `Event`.
 
 use super::launch::{spawn_helper, HelperProcess};
-use super::supervisor::{Action, Event, Supervisor};
+use super::supervisor::{session_usable, Action, Event, Supervisor, LOGOFF_KILL_CODE};
 use crate::service::SERVICE_NAME;
 use anyhow::{Context, Result};
 use std::collections::VecDeque;
@@ -40,7 +40,12 @@ pub fn run_dispatcher() -> Result<()> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ctl {
     Stop,
-    SessionChanged,
+    /// Logon / console connect of this session.
+    SessionStarted(u32),
+    /// Logoff of this session.
+    SessionEnded(u32),
+    /// Console disconnect: re-poll.
+    SessionChanged(u32),
 }
 
 /// Auto-reset Win32 event used to wake the loop from the control handler.
@@ -82,10 +87,15 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
         let ctl = match control {
             ServiceControl::Stop | ServiceControl::Shutdown => Some(Ctl::Stop),
             ServiceControl::SessionChange(p) => match p.reason {
-                SessionChangeReason::ConsoleConnect
-                | SessionChangeReason::ConsoleDisconnect
-                | SessionChangeReason::SessionLogon
-                | SessionChangeReason::SessionLogoff => Some(Ctl::SessionChanged),
+                SessionChangeReason::ConsoleConnect | SessionChangeReason::SessionLogon => {
+                    Some(Ctl::SessionStarted(p.notification.session_id))
+                }
+                SessionChangeReason::SessionLogoff => {
+                    Some(Ctl::SessionEnded(p.notification.session_id))
+                }
+                SessionChangeReason::ConsoleDisconnect => {
+                    Some(Ctl::SessionChanged(p.notification.session_id))
+                }
                 // Lock/unlock (and remote-session churn) keep the same console
                 // session: the helper follows the desktop switch itself.
                 _ => None,
@@ -145,11 +155,45 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
     result
 }
 
-fn console_session() -> Option<u32> {
-    match unsafe { WTSGetActiveConsoleSessionId() } {
-        0xFFFF_FFFF => None,
-        id => Some(id),
+/// `WTS_CONNECTSTATE_CLASS` of a session, or `None` if it cannot be queried
+/// (for example because it is already gone).
+fn connect_state(session: u32) -> Option<i32> {
+    use windows_sys::Win32::System::RemoteDesktop::{
+        WTSConnectState, WTSFreeMemory, WTSQuerySessionInformationW,
+    };
+    let mut buf: windows_sys::core::PWSTR = std::ptr::null_mut();
+    let mut len = 0u32;
+    let ok = unsafe {
+        WTSQuerySessionInformationW(std::ptr::null_mut(), session, WTSConnectState, &mut buf, &mut len)
+    };
+    if ok == 0 || buf.is_null() {
+        return None;
     }
+    let state = if len as usize >= std::mem::size_of::<i32>() {
+        Some(unsafe { std::ptr::read_unaligned(buf as *const i32) })
+    } else {
+        None
+    };
+    unsafe { WTSFreeMemory(buf.cast()) };
+    state
+}
+
+/// The active console session, if a helper may run in it now. A session that
+/// is not Active/Connected (being torn down, or gone) counts as none.
+fn console_session(last: &mut Option<(u32, Option<i32>)>) -> Option<u32> {
+    let id = match unsafe { WTSGetActiveConsoleSessionId() } {
+        0xFFFF_FFFF => {
+            *last = None;
+            return None;
+        }
+        id => id,
+    };
+    let state = connect_state(id);
+    if *last != Some((id, state)) {
+        tracing::info!("console session {id}, connect state {state:?}");
+        *last = Some((id, state));
+    }
+    state.filter(|s| session_usable(*s)).map(|_| id)
 }
 
 enum Woke {
@@ -198,6 +242,7 @@ fn launch(
             // A failed launch counts as an immediate exit so the backoff applies.
             queue.push_back(Event::HelperExited {
                 uptime: Duration::ZERO,
+                logoff_kill: false,
             });
         }
     }
@@ -215,7 +260,9 @@ fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<()> {
     let exe = std::env::current_exe().context("current_exe")?;
     let mut sup = Supervisor::new();
     let mut helper: Option<HelperProcess> = None;
-    let mut queue: VecDeque<Event> = VecDeque::from([Event::ConsoleSession(console_session())]);
+    let mut console = None;
+    let mut queue: VecDeque<Event> =
+        VecDeque::from([Event::ConsoleSession(console_session(&mut console))]);
     let mut timeout = Duration::ZERO;
 
     loop {
@@ -229,6 +276,10 @@ fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<()> {
                     timeout = STEADY_POLL;
                     stop_helper(&mut helper, "console session changed");
                     launch(session, &exe, &mut helper, &mut queue);
+                }
+                Action::Terminate => {
+                    timeout = Duration::ZERO;
+                    stop_helper(&mut helper, "its session logged off");
                 }
                 Action::Wait(d) => timeout = d,
                 Action::TerminateAndExit => {
@@ -244,24 +295,34 @@ fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<()> {
                 let ctls: Vec<Ctl> = rx.try_iter().collect();
                 if ctls.contains(&Ctl::Stop) {
                     queue.push_front(Event::Stop);
-                } else if ctls.contains(&Ctl::SessionChanged) {
-                    tracing::info!("console session change notified");
-                    queue.push_back(Event::SessionChanged);
+                } else {
+                    for ctl in ctls {
+                        tracing::info!("session change notified: {ctl:?}");
+                        queue.push_back(match ctl {
+                            Ctl::SessionStarted(id) => Event::SessionStarted(id),
+                            Ctl::SessionEnded(id) => Event::SessionEnded(id),
+                            Ctl::SessionChanged(_) | Ctl::Stop => Event::SessionChanged,
+                        });
+                    }
                 }
             }
             Woke::HelperExited => {
                 if let Some(h) = helper.take() {
                     let uptime = h.started_at().elapsed();
+                    let code = h.exit_code().unwrap_or(0);
                     tracing::info!(
                         "helper pid {} exited (code {:#x}) after {:.1}s",
                         h.pid(),
-                        h.exit_code().unwrap_or(0),
+                        code,
                         uptime.as_secs_f32()
                     );
-                    queue.push_back(Event::HelperExited { uptime });
+                    queue.push_back(Event::HelperExited {
+                        uptime,
+                        logoff_kill: code == LOGOFF_KILL_CODE,
+                    });
                 }
             }
-            Woke::Timeout => queue.push_back(Event::ConsoleSession(console_session())),
+            Woke::Timeout => queue.push_back(Event::ConsoleSession(console_session(&mut console))),
         }
     }
 }
