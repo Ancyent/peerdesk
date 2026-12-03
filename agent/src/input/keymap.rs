@@ -62,6 +62,62 @@ pub fn needs_unicode_packet(vk_scan: i16) -> bool {
     r == 0xFFFF || (r >> 8) != 0
 }
 
+/// How a key went down on the host: as a Unicode packet carrying a char, or
+/// as an injected key (generic so the bookkeeping is testable without enigo).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pressed<K> {
+    Packet(char),
+    Key(K),
+}
+
+/// Keys currently held on the host, by the viewer's physical key. A release
+/// must undo exactly what the press did: the viewer's `key` can differ between
+/// the two events when Shift changes in between ('H' down, 'h' up), and
+/// resolving it again could release something never pressed and strand the
+/// real key.
+#[derive(Debug)]
+pub struct HeldKeys<K> {
+    held: std::collections::HashMap<String, Pressed<K>>,
+}
+
+impl<K> Default for HeldKeys<K> {
+    fn default() -> Self {
+        Self { held: std::collections::HashMap::new() }
+    }
+}
+
+impl<K: Copy + PartialEq> HeldKeys<K> {
+    /// The record id: the physical key, or the character when the viewer sent
+    /// no code (synthetic input).
+    pub fn id(code: &str, key: &str) -> String {
+        if code.is_empty() {
+            format!("key:{key}")
+        } else {
+            code.to_string()
+        }
+    }
+
+    /// Records a press. Returns the earlier press of the same physical key when
+    /// it differs (an auto-repeat after Shift changed), which the caller must
+    /// release first; a plain auto-repeat returns None.
+    pub fn press(&mut self, id: String, p: Pressed<K>) -> Option<Pressed<K>> {
+        match self.held.insert(id, p) {
+            Some(old) if old != p => Some(old),
+            _ => None,
+        }
+    }
+
+    /// Takes the record for a release, if that key was pressed.
+    pub fn release(&mut self, id: &str) -> Option<Pressed<K>> {
+        self.held.remove(id)
+    }
+
+    /// Takes every record, for releasing all keys when input stops.
+    pub fn drain(&mut self) -> Vec<Pressed<K>> {
+        self.held.drain().map(|(_, p)| p).collect()
+    }
+}
+
 /// Physical key for letters/digits when a modifier is held (so the shortcut
 /// combines). Windows uses the virtual-key; other platforms return None and the
 /// caller falls back to Unicode (which combines with modifiers on Linux).
@@ -167,6 +223,39 @@ mod tests {
         assert!(needs_unicode_packet(0x0131));
         assert!(needs_unicode_packet(0x0645));
         assert!(needs_unicode_packet(-1));
+    }
+
+    #[test]
+    fn release_undoes_the_press_whatever_the_key_says() {
+        // "Hi" typed fast: 'H' went down as a packet, its key-up says 'h'.
+        let mut h: HeldKeys<u32> = HeldKeys::default();
+        let id = HeldKeys::<u32>::id("KeyH", "H");
+        assert_eq!(h.press(id, Pressed::Packet('H')), None);
+        assert_eq!(h.release(&HeldKeys::<u32>::id("KeyH", "h")), Some(Pressed::Packet('H')));
+        assert_eq!(h.release("KeyH"), None);
+    }
+
+    #[test]
+    fn shift_during_a_held_key_releases_the_original_press() {
+        // 'a' held (key), Shift pressed: the repeat is 'A' (packet), the
+        // release says 'A'. The key press must be released, not stranded.
+        let mut h: HeldKeys<u32> = HeldKeys::default();
+        assert_eq!(h.press("KeyA".into(), Pressed::Key(0x41)), None);
+        assert_eq!(h.press("KeyA".into(), Pressed::Key(0x41)), None); // plain repeat
+        assert_eq!(h.press("KeyA".into(), Pressed::Packet('A')), Some(Pressed::Key(0x41)));
+        assert_eq!(h.release("KeyA"), Some(Pressed::Packet('A')));
+    }
+
+    #[test]
+    fn codeless_events_are_tracked_by_character_and_drain_releases_all() {
+        let mut h: HeldKeys<u32> = HeldKeys::default();
+        assert_eq!(HeldKeys::<u32>::id("", "x"), "key:x");
+        h.press(HeldKeys::<u32>::id("", "x"), Pressed::Packet('x'));
+        h.press("ShiftLeft".into(), Pressed::Key(0x10));
+        let mut all = h.drain();
+        all.sort_by_key(|p| matches!(p, Pressed::Key(_)));
+        assert_eq!(all, vec![Pressed::Packet('x'), Pressed::Key(0x10)]);
+        assert!(h.drain().is_empty());
     }
 
     #[test]
