@@ -25,7 +25,10 @@
       "remoteDisconnected": "Mașina la distanță s-a deconectat",
       "connectionDenied": "Conexiune refuzată",
       "takenOver": "Sesiunea a fost preluată în altă fereastră",
-      "takenOverBy": "Sesiunea a fost preluată de {{name}}"
+      "takenOverBy": "Sesiunea a fost preluată de {{name}}",
+      "hmacNotConfigured": "Această mașină nu poate verifica încă parolele. Repornește PeerDesk pe ea sau actualizeaz-o.",
+      "challengeExpired": "Cererea de conectare a expirat. Încearcă din nou.",
+      "generic": "Nu s-a putut conecta ({{code}})."
     }
   }
 }
