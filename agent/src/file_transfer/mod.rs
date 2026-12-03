@@ -22,6 +22,24 @@ pub const NO_USER_SIGNED_IN: &str =
 pub const DOWNLOADS_NOT_FOUND: &str =
     "The signed-in user's Downloads folder could not be found on the remote computer.";
 
+/// Sent back as the `ft_reject` reason when the service host's console is on
+/// a secure desktop (lock, sign-in or UAC screen).
+pub const REMOTE_LOCKED: &str =
+    "The remote computer is locked; file transfer is unavailable.";
+
+/// The service host refuses transfers while a secure desktop has the input:
+/// whoever is at the viewer cannot see where the file lands, and the
+/// signed-in user is not at their desktop. User-mode hosts are unaffected.
+pub fn refuse_on_secure_desktop(
+    mode: HostMode,
+    on_secure_desktop: impl Fn() -> bool,
+) -> Result<(), String> {
+    match mode {
+        HostMode::ServiceHelper if on_secure_desktop() => Err(REMOTE_LOCKED.to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// Where an incoming file goes. `User` hosts keep today's behaviour (the
 /// process owner's Downloads). The service helper runs as SYSTEM, whose
 /// Downloads nobody would ever look in, so it uses the signed-in console
@@ -207,7 +225,15 @@ pub async fn run(
                             // Resolved per transfer: a user may sign in or out
                             // while the session is open.
                             let ready = tokio::task::spawn_blocking(move || {
-                                in_target_context(mode, |_| Ok(()))
+                                // Nobody signed in is the more precise reason
+                                // at the sign-in screen, so it is checked first.
+                                in_target_context(mode, |_| Ok(()))?;
+                                // As SYSTEM, not inside the user impersonation
+                                // (the user cannot open the Winlogon desktop).
+                                refuse_on_secure_desktop(
+                                    mode,
+                                    crate::desktop_switch::on_secure_desktop,
+                                )
                             })
                             .await
                             .unwrap_or_else(|e| Err(format!("transfer check failed: {e}")));
@@ -283,6 +309,20 @@ mod tests {
     fn transfer_dir_is_valid_path() {
         let dir = dirs::download_dir().unwrap_or_else(|| PathBuf::from("/tmp/peerdesk-transfers"));
         assert!(!dir.as_os_str().is_empty());
+    }
+
+    #[test]
+    fn service_mode_refuses_on_secure_desktop() {
+        let err =
+            refuse_on_secure_desktop(crate::HostMode::ServiceHelper, || true).unwrap_err();
+        assert_eq!(err, REMOTE_LOCKED);
+        assert!(refuse_on_secure_desktop(crate::HostMode::ServiceHelper, || false).is_ok());
+    }
+
+    #[test]
+    fn user_mode_ignores_secure_desktop() {
+        // A user-mode host keeps today's behaviour; the state is not even read.
+        assert!(refuse_on_secure_desktop(crate::HostMode::User, || panic!("queried")).is_ok());
     }
 
     #[test]
