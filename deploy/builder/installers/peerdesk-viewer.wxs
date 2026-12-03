@@ -167,8 +167,42 @@
       building and reading the emitted InstallExecuteSequence rather than by
       reading documentation.
     -->
+    <!--
+      Inbound firewall rule for the app, so the first WebRTC session it hosts
+      does not stop at a Windows Defender Firewall prompt.
+
+      wixl has no WixFirewallExtension (the CI MSI uses it) and cannot build a
+      Directory-sourced custom action, so this is netsh through the same
+      Property-sourced, deferred, non-impersonated form as the WebView2 action
+      above, and the bare "netsh.exe" follows the same reasoning as the bare
+      "powershell.exe" there. Running as LocalSystem from the msiexec service
+      also means no console window appears on the user's desktop.
+
+      FirewallRuleDelete runs on every install, repair and uninstall;
+      FirewallRuleAdd only when not uninstalling. Delete-then-add keeps it
+      idempotent, and on a major upgrade the previous version is removed at
+      1501, so whatever it did to the rule happens before these run and the
+      upgrade ends with exactly one rule. Return="ignore" on both: "no rules
+      match" is netsh's answer on a first install, and a firewall that cannot
+      be configured must never fail the install.
+
+      Both Targets are formatted when the script is written, so
+      [INSTALLFOLDER] resolves even though the actions are deferred. The
+      literal sequence numbers sit just before the WebView2 action for the
+      reason given at its Custom element below.
+    -->
+    <Property Id="FirewallNetshExe" Value="netsh.exe" />
+    <CustomAction Id="FirewallRuleDelete" Property="FirewallNetshExe"
+      ExeCommand="advfirewall firewall delete rule name=&quot;$(var.ProductName)&quot;"
+      Execute="deferred" Return="ignore" Impersonate="no" />
+    <CustomAction Id="FirewallRuleAdd" Property="FirewallNetshExe"
+      ExeCommand="advfirewall firewall add rule name=&quot;$(var.ProductName)&quot; dir=in action=allow program=&quot;[INSTALLFOLDER]$(var.BinaryName)&quot; enable=yes profile=any"
+      Execute="deferred" Return="ignore" Impersonate="no" />
+
     <InstallExecuteSequence>
       <RemoveExistingProducts Sequence="1501" />
+      <Custom Action="FirewallRuleDelete" Sequence="6597" />
+      <Custom Action="FirewallRuleAdd" Sequence="6598">NOT REMOVE~="ALL"</Custom>
       <Custom Action="DownloadAndInvokeBootstrapper" Sequence="6599">NOT(REMOVE OR INSTALLED_WEBVIEW2_VERSION)</Custom>
     </InstallExecuteSequence>
 
