@@ -8,6 +8,8 @@ export interface TransferState {
   size: number;
   sent: number;
   status: 'sending' | 'done' | 'error';
+  /** The host's own words when it refused or failed the transfer. */
+  reason?: string;
 }
 
 export function useFileTransfer(ftChannel: RTCDataChannel | null) {
@@ -22,9 +24,15 @@ export function useFileTransfer(ftChannel: RTCDataChannel | null) {
       if (msg.type === 'ft_accept' && resolve) {
         pendingResolve.current.delete(msg.id!);
         resolve(true);
-      } else if (msg.type === 'ft_reject' && resolve) {
-        pendingResolve.current.delete(msg.id!);
-        resolve(false);
+      } else if (msg.type === 'ft_reject') {
+        // Not only a refused offer: the host also rejects a transfer it had
+        // accepted when it cannot save the file. Without this the bar would
+        // stay on "sending" for a file that never arrived.
+        setTransfer(s => s && s.id === msg.id ? { ...s, status: 'error', reason: msg.reason } : s);
+        if (resolve) {
+          pendingResolve.current.delete(msg.id!);
+          resolve(false);
+        }
       } else if (msg.type === 'ft_done') {
         setTransfer(s => s ? { ...s, status: 'done' } : null);
         setTimeout(() => setTransfer(null), 3000);
