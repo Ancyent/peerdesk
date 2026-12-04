@@ -117,16 +117,33 @@ pub fn read_status(dir: &Path) -> Option<Status> {
 }
 
 pub fn status_for(cfg: &Config, connected: bool) -> Status {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
     Status {
         peer_id: cfg.peer_id.clone(),
         server_url: cfg.server_url.clone(),
         connected,
-        updated_at: rfc3339_utc(secs),
+        updated_at: now_rfc3339(),
     }
+}
+
+/// Rewrite a `connected:true` status as disconnected. For the service: the
+/// helper that wrote it may have been killed or crashed before it could.
+/// Returns whether the file was rewritten (false: missing or already false).
+pub fn mark_disconnected(dir: &Path) -> Result<bool> {
+    match read_status(dir) {
+        Some(s) if s.connected => {
+            write_status(dir, &Status { connected: false, updated_at: now_rfc3339(), ..s })?;
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
+fn now_rfc3339() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    rfc3339_utc(secs)
 }
 
 /// Unix seconds -> `YYYY-MM-DDTHH:MM:SSZ` (civil-from-days, no extra dependency).
@@ -226,6 +243,32 @@ mod tests {
         // --password always wins.
         assert_eq!(install_password(false, true), InstallPassword::Explicit);
         assert_eq!(install_password(true, true), InstallPassword::Explicit);
+    }
+
+    #[test]
+    fn mark_disconnected_clears_a_connected_status_left_behind() {
+        // The helper writes connected:true and may then be killed (session
+        // change, logoff, service stop) before it can say otherwise.
+        let t = tempfile::tempdir().unwrap();
+        let s = Status {
+            peer_id: "123456789".into(),
+            server_url: Some("https://s.example".into()),
+            connected: true,
+            updated_at: "2026-01-02T03:04:05Z".into(),
+        };
+        write_status(t.path(), &s).unwrap();
+        assert!(mark_disconnected(t.path()).unwrap());
+        let after = read_status(t.path()).unwrap();
+        assert!(!after.connected);
+        assert_eq!(after.peer_id, s.peer_id);
+        assert_eq!(after.server_url, s.server_url);
+        assert_ne!(after.updated_at, s.updated_at);
+
+        // Already disconnected, or no file at all: nothing to write.
+        assert!(!mark_disconnected(t.path()).unwrap());
+        let empty = tempfile::tempdir().unwrap();
+        assert!(!mark_disconnected(empty.path()).unwrap());
+        assert!(!empty.path().join("status.json").exists());
     }
 
     #[test]

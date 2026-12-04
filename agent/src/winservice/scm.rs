@@ -260,6 +260,24 @@ fn stop_helper(helper: &mut Option<HelperProcess>, why: &str) {
     if let Some(h) = helper.take() {
         tracing::info!("terminating helper pid {} ({why})", h.pid());
         h.terminate(TERMINATE_GRACE);
+        mark_offline();
+    }
+}
+
+/// A helper that is killed or crashes never gets to say it disconnected, so
+/// its last `connected:true` would stay in status.json. Informational, like
+/// every status write: failures are logged, never fatal.
+fn mark_offline() {
+    let dir = crate::machine::default_dir();
+    match crate::machine::mark_disconnected(&dir) {
+        Ok(false) => {}
+        Ok(true) => {
+            // The rename in write_status leaves the dir's SY/BA-only ACL.
+            if let Err(e) = super::acl::make_status_readable(&dir.join("status.json")) {
+                tracing::warn!("failed to make status.json readable: {e}");
+            }
+        }
+        Err(e) => tracing::warn!("failed to mark status.json disconnected: {e}"),
     }
 }
 
@@ -316,6 +334,7 @@ fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<()> {
             }
             Woke::HelperExited => {
                 if let Some(h) = helper.take() {
+                    mark_offline();
                     let uptime = h.started_at().elapsed();
                     let code = h.exit_code().unwrap_or(0);
                     tracing::info!(
