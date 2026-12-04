@@ -104,12 +104,10 @@ impl PeerConnection {
 
         // A lost or closed connection must not leave keys or buttons held on
         // the host: the input loop is shared by every session and never sees
-        // one end. Disconnected is transient (ICE may recover), so only
-        // Failed and Closed count.
+        // one end.
         let release_tx = input_tx.clone();
         pc.on_peer_connection_state_change(Box::new(move |state| {
-            use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState as S;
-            if matches!(state, S::Failed | S::Closed) {
+            if releases_input(state) {
                 request_release_all(&release_tx);
             }
             Box::pin(async {})
@@ -429,6 +427,18 @@ impl Drop for PeerConnection {
     }
 }
 
+/// Connection states that let go of every key and button the viewer holds.
+/// Disconnected counts too: a viewer that is killed or loses its network sits
+/// there ~5 s in, while Failed takes another ~25 s, and that long a held key
+/// repeats or a held button drags on the host. If ICE recovers, the viewer's
+/// next events press again; only a key held through the blip is let go.
+fn releases_input(
+    state: webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState,
+) -> bool {
+    use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState as S;
+    matches!(state, S::Disconnected | S::Failed | S::Closed)
+}
+
 /// Ask the input loop to release everything held. Called from webrtc-rs
 /// callbacks, which must not block on a full channel: `try_send`, and only
 /// when the queue is full hand the send to a task so the release still lands.
@@ -514,6 +524,17 @@ async fn send_video_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_viewer_releases_input_without_waiting_for_failed() {
+        use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState as S;
+        assert!(releases_input(S::Disconnected), "a killed viewer only reaches Failed ~30 s later");
+        assert!(releases_input(S::Failed));
+        assert!(releases_input(S::Closed));
+        assert!(!releases_input(S::Connected));
+        assert!(!releases_input(S::Connecting));
+        assert!(!releases_input(S::New));
+    }
     use crate::permissions::Permissions;
 
     #[tokio::test]
