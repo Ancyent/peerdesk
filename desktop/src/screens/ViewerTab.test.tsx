@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi, onTestFinished } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
@@ -180,6 +180,44 @@ describe('ViewerTab input capability gate', () => {
     const video = container!.querySelector('video')!;
     act(() => { video.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
     expect(sendInput.current).toHaveBeenCalled();
+  });
+});
+
+describe('ViewerTab video stage', () => {
+  async function mountConnected() {
+    mount();
+    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
+    fakeStream.current = new MediaStream();
+    await act(async () => { await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true }); });
+    return container!.querySelector('video')!;
+  }
+
+  it('fills the stage instead of sizing itself from the frame', async () => {
+    // In the flex row a <video> with width:100% took its minimum height from
+    // the frame's aspect ratio; a 4:3 screen came out taller than the window
+    // and its bottom rows were cut off.
+    const video = await mountConnected();
+    expect(video.style.position).toBe('absolute');
+    expect(video.style.width).toBe('100%');
+    expect(video.style.height).toBe('100%');
+    expect(video.parentElement!.style.overflow).toBe('hidden');
+  });
+
+  it('puts the stage in fullscreen, not the video element', async () => {
+    // A fullscreen <video> gets the webview's native media controls, which
+    // swallowed clicks meant for the remote machine.
+    const video = await mountConnected();
+    const targets: Element[] = [];
+    // happy-dom has no Fullscreen API; supply one for this test only.
+    Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
+      configurable: true,
+      value: function (this: HTMLElement) { targets.push(this); return Promise.resolve(); },
+    });
+    onTestFinished(() => { delete (HTMLElement.prototype as { requestFullscreen?: unknown }).requestFullscreen; });
+    const btn = Array.from(container!.querySelectorAll('button')).find(b => b.textContent?.includes('Fullscreen'));
+    expect(btn, 'toolbar fullscreen button').toBeDefined();
+    act(() => { btn!.click(); });
+    expect(targets).toEqual([video.parentElement]);
   });
 });
 

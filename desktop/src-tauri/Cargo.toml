@@ -32,5 +32,6 @@ rand = "0.8"
 peerdesk-agent = { path = "../../agent" }
 tracing-appender = "0.2"
 dirs = "5"
+tauri-plugin-single-instance = "2"
 
 [workspace]

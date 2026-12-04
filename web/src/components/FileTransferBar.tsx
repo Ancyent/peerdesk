@@ -43,7 +43,7 @@ export function FileTransferBar({ transfer, onSendFile }: Props) {
             <span style={{ marginLeft: 8, color: '#9ca3af', flexShrink: 0 }}>
               {transfer.status === 'sending' && `${pct}%`}
               {transfer.status === 'done' && <span style={{ color: '#22c55e' }}>&#10003; {t('viewer:fileTransfer.sent')}</span>}
-              {transfer.status === 'error' && <span style={{ color: '#ef4444' }}>{t('viewer:fileTransfer.failed')}</span>}
+              {transfer.status === 'error' && <span style={{ color: '#ef4444' }} title={transfer.reason}>{t('viewer:fileTransfer.failed')}{transfer.reason ? `: ${transfer.reason}` : ''}</span>}
             </span>
           </div>
           {transfer.status === 'sending' && (

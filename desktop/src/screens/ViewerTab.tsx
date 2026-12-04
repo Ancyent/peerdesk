@@ -224,7 +224,10 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     } else {
-      videoRef.current?.requestFullscreen().catch(() => {});
+      // The stage, not the <video>: a fullscreen video element gets the
+      // webview's native media controls, which swallow clicks meant for the
+      // remote machine. Same target the web viewer uses.
+      videoRef.current?.parentElement?.requestFullscreen().catch(() => {});
     }
   };
 
@@ -321,14 +324,17 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
         canFileTransfer={capabilities?.file_transfer}
         canInput={capabilities?.input}
       />
-      <div style={{ flex: 1, position: 'relative', display: 'flex', minHeight: 0 }}>
+      <div style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden', background: '#000' }}>
         <DisplaySelector displays={displays} current={currentDisplay} onChange={handleDisplaySwitch} />
         <video
           ref={videoRef}
           autoPlay
           muted
           tabIndex={0}
-          style={{ flex: 1, width: '100%', objectFit: 'contain', display: 'block', cursor: canInput ? 'crosshair' : 'default', outline: 'none' }}
+          // Pinned to the stage. As a flex item with width:100% its minimum
+          // height came from the frame's aspect ratio, so a 4:3 screen grew
+          // taller than the window and lost its bottom rows.
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block', cursor: canInput ? 'crosshair' : 'default', outline: 'none' }}
           onMouseMove={e => {
             if (!canInput) return;
             const rect = e.currentTarget.getBoundingClientRect();
