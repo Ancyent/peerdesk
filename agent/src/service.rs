@@ -86,17 +86,36 @@ pub fn classify_service(q: &ScmQuery) -> ServiceState {
     }
 }
 
-/// State of the PeerDesk service this build installs (see
-/// [`classify_service`]). Non-Windows: always `NotInstalled` (the systemd
-/// unit is not consulted; the machine-config switch is Windows-only).
+/// State of the PeerDesk service this build installs: the SCM registration
+/// on Windows (see [`classify_service`]), the systemd unit on Linux.
 pub fn service_state() -> ServiceState {
     #[cfg(target_os = "windows")]
     {
         classify_service(&query_service())
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let unit = std::path::Path::new(SYSTEMD_UNIT_PATH).exists();
+        let active = unit
+            && std::process::Command::new("systemctl")
+                .args(["is-active", "--quiet", SERVICE_NAME])
+                .status()
+                .is_ok_and(|s| s.success());
+        systemd_state(unit, active)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         ServiceState::NotInstalled
+    }
+}
+
+/// Only our unit file counts as installed; `is-active` then says whether it runs.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn systemd_state(unit_exists: bool, active: bool) -> ServiceState {
+    match (unit_exists, active) {
+        (false, _) => ServiceState::NotInstalled,
+        (true, true) => ServiceState::Running,
+        (true, false) => ServiceState::Stopped,
     }
 }
 
@@ -113,8 +132,8 @@ fn registered_state() -> ServiceState {
     }
 }
 
-/// Stop and start the Windows service so its helper re-reads the machine
-/// config (e.g. after `--reset-password`). Non-Windows: unsupported.
+/// Restart the service so it re-reads the machine config (e.g. after
+/// `--reset-password`).
 pub fn restart_service() -> Result<()> {
     #[cfg(target_os = "windows")]
     {
@@ -128,11 +147,23 @@ pub fn restart_service() -> Result<()> {
         }
         Ok(())
     }
-    #[cfg(not(target_os = "windows"))]
-    bail!("Service restart is only supported on Windows")
+    #[cfg(target_os = "linux")]
+    {
+        run_cmd("systemctl", &["restart", SERVICE_NAME])
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    bail!("Service restart is only supported on Windows and Linux")
 }
 
 // ── Linux (systemd) ───────────────────────────────────────────────────────────
+
+/// HOME the systemd unit pins for the service. Its config is therefore
+/// `<this>/.config/peerdesk/config.json`, which `machine::default_dir` names.
+#[cfg(target_os = "linux")]
+pub const LINUX_SERVICE_HOME: &str = "/root";
+
+#[cfg(target_os = "linux")]
+const SYSTEMD_UNIT_PATH: &str = "/etc/systemd/system/peerdesk-agent.service";
 
 #[cfg(target_os = "linux")]
 pub fn build_systemd_unit(exe_path: &str) -> String {
@@ -150,7 +181,7 @@ pub fn build_systemd_unit(exe_path: &str) -> String {
          # commands (install, --reset-password) write. Without this the service\n\
          # inherits systemd's HOME (often unset) and dirs::config_dir() resolves\n\
          # to a different path, so a password reset never reaches the service.\n\
-         Environment=HOME=/root\n\
+         Environment=HOME={home}\n\
          ExecStart={exe} --silent\n\
          Restart=on-failure\n\
          # 5 s at first, growing to 5 min while it keeps failing (systemd 254+;\n\
@@ -161,15 +192,16 @@ pub fn build_systemd_unit(exe_path: &str) -> String {
          \n\
          [Install]\n\
          WantedBy=multi-user.target\n",
-        exe = exe_path
+        exe = exe_path,
+        home = LINUX_SERVICE_HOME,
     )
 }
 
 #[cfg(target_os = "linux")]
 fn install_systemd(exe_path: &str) -> Result<()> {
     let unit = build_systemd_unit(exe_path);
-    let unit_path = format!("/etc/systemd/system/{}.service", SERVICE_NAME);
-    std::fs::write(&unit_path, &unit)
+    let unit_path = SYSTEMD_UNIT_PATH;
+    std::fs::write(unit_path, &unit)
         .with_context(|| format!("Cannot write {unit_path} — run as root"))?;
     println!("Written: {unit_path}");
     run_cmd("systemctl", &["daemon-reload"])?;
@@ -186,9 +218,9 @@ fn install_systemd(exe_path: &str) -> Result<()> {
 fn uninstall_systemd() -> Result<()> {
     run_cmd("systemctl", &["stop", SERVICE_NAME]).ok();
     run_cmd("systemctl", &["disable", SERVICE_NAME]).ok();
-    let unit_path = format!("/etc/systemd/system/{}.service", SERVICE_NAME);
-    if std::path::Path::new(&unit_path).exists() {
-        std::fs::remove_file(&unit_path)
+    let unit_path = SYSTEMD_UNIT_PATH;
+    if std::path::Path::new(unit_path).exists() {
+        std::fs::remove_file(unit_path)
             .with_context(|| format!("Cannot remove {unit_path} — run as root"))?;
     }
     run_cmd("systemctl", &["daemon-reload"])?;
@@ -453,6 +485,27 @@ mod tests {
         assert!(unit.contains("WantedBy=multi-user.target"));
         // HOME must be pinned so the service and interactive root share one config.
         assert!(unit.contains("Environment=HOME=/root"));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_machine_config_is_the_one_the_systemd_service_reads() {
+        // The unit pins HOME; --machine, --get-id and --reset-password must
+        // land on that same config.json, whoever runs them.
+        let unit = build_systemd_unit("/usr/local/bin/peerdesk-agent");
+        assert!(unit.contains(&format!("Environment=HOME={LINUX_SERVICE_HOME}\n")));
+        assert_eq!(
+            crate::machine::default_dir(),
+            std::path::Path::new(LINUX_SERVICE_HOME).join(".config").join("peerdesk")
+        );
+    }
+
+    #[test]
+    fn systemd_state_follows_the_unit_file_and_activity() {
+        assert_eq!(systemd_state(false, false), ServiceState::NotInstalled);
+        assert_eq!(systemd_state(false, true), ServiceState::NotInstalled);
+        assert_eq!(systemd_state(true, false), ServiceState::Stopped);
+        assert_eq!(systemd_state(true, true), ServiceState::Running);
     }
 
     #[test]

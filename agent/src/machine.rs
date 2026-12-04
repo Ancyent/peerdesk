@@ -6,7 +6,9 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// Machine-wide data dir: `%ProgramData%\PeerDesk` on Windows.
+/// Machine-wide data dir: `%ProgramData%\PeerDesk` on Windows; on Linux the
+/// config dir of the HOME the systemd unit pins, i.e. where the service reads
+/// its config.json (`/root/.config/peerdesk`).
 pub fn default_dir() -> PathBuf {
     #[cfg(windows)]
     {
@@ -15,7 +17,13 @@ pub fn default_dir() -> PathBuf {
             .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
         base.join("PeerDesk")
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        PathBuf::from(crate::service::LINUX_SERVICE_HOME)
+            .join(".config")
+            .join("peerdesk")
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         PathBuf::from("/var/lib/peerdesk")
     }

@@ -52,8 +52,9 @@ struct Cli {
     #[arg(long)]
     config: Option<std::path::PathBuf>,
 
-    /// Use the machine-wide config (%ProgramData%\PeerDesk) for --get-id /
-    /// --reset-password even when the service is not installed.
+    /// Use the service's config (%ProgramData%\PeerDesk on Windows,
+    /// /root/.config/peerdesk on Linux) for --get-id / --reset-password even
+    /// when the service is not installed.
     #[arg(long)]
     machine: bool,
 
@@ -192,7 +193,11 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
             )?;
             (config_path, had_config, guard)
         };
-        #[cfg(not(windows))]
+        // Linux: the config the systemd unit reads (its HOME is pinned), not
+        // the invoking user's, which differs when sudo keeps HOME.
+        #[cfg(target_os = "linux")]
+        let config_path = Config::path_for(&ConfigLocation::Machine(machine::default_dir()));
+        #[cfg(not(any(windows, target_os = "linux")))]
         let config_path = Config::config_path(cli.portable);
         #[cfg(not(windows))]
         let had_config = config_path.exists();
@@ -382,13 +387,15 @@ fn load_machine_config(path: &std::path::Path) -> anyhow::Result<Config> {
             .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
         if not_found {
             anyhow::anyhow!(
-                "machine config {} missing — run install.ps1 as administrator",
-                path.display()
+                "machine config {} missing — {}",
+                path.display(),
+                if cfg!(windows) { "run install.ps1 as administrator" } else { "run install.sh as root" }
             )
         } else {
             anyhow::anyhow!(
-                "cannot read machine config {} (run as administrator): {e:#}",
-                path.display()
+                "cannot read machine config {} ({}): {e:#}",
+                path.display(),
+                if cfg!(windows) { "run as administrator" } else { "run with sudo" }
             )
         }
     })
