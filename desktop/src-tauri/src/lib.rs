@@ -533,6 +533,30 @@ async fn stop_agent(state: State<'_, SharedAgentState>) -> Result<(), String> {
     Ok(())
 }
 
+// ── main window / tray ───────────────────────────────────────────────────────
+
+#[cfg(desktop)]
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Whether closing the main window should only hide it. Read on every close
+/// so the Settings toggle applies at once; an unreadable settings file falls
+/// back to the default (hide), the same reading the rest of the app uses.
+#[cfg(desktop)]
+fn hide_on_close() -> bool {
+    hide_on_close_at(&AppSettings::settings_path(false))
+}
+
+#[cfg(desktop)]
+fn hide_on_close_at(path: &std::path::Path) -> bool {
+    AppSettings::load(path).unwrap_or_default().minimize_to_tray
+}
+
 // ── get_settings ─────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -876,7 +900,22 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+        // First, so a second launch never gets as far as starting its own
+        // host: it just brings back the window of the copy already running,
+        // which may be sitting hidden in the tray.
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+                show_main_window(app);
+            }))
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .on_window_event(|window, event| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    if window.label() == "main" && hide_on_close() {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+            });
     }
 
     builder
@@ -914,12 +953,7 @@ pub fn run() {
                 let _tray = TrayIconBuilder::new()
                     .menu(&menu)
                     .on_menu_event(|app, event| match event.id.as_ref() {
-                        "show" => {
-                            if let Some(w) = app.get_webview_window("main") {
-                                let _ = w.show();
-                                let _ = w.set_focus();
-                            }
-                        }
+                        "show" => show_main_window(app),
                         "quit" => app.exit(0),
                         _ => {}
                     })
@@ -930,11 +964,7 @@ pub fn run() {
                             ..
                         } = event
                         {
-                            let app = tray.app_handle();
-                            if let Some(w) = app.get_webview_window("main") {
-                                let _ = w.show();
-                                let _ = w.set_focus();
-                            }
+                            show_main_window(tray.app_handle());
                         }
                     })
                     .build(app)?;
@@ -943,4 +973,29 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running PeerDesk");
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("pd-hide-on-close-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("settings.json")
+    }
+
+    #[test]
+    fn close_hides_by_default_when_no_settings_were_saved() {
+        assert!(hide_on_close_at(&scratch("missing")));
+    }
+
+    #[test]
+    fn close_quits_when_the_host_turned_the_toggle_off() {
+        let path = scratch("off");
+        let s = AppSettings { minimize_to_tray: false, ..Default::default() };
+        s.save(&path).unwrap();
+        assert!(!hide_on_close_at(&path));
+    }
 }
