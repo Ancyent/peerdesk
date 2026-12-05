@@ -1,5 +1,7 @@
+import logging
+import os
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from deps import get_db, get_current_user, get_api_key, get_current_membership
@@ -13,6 +15,11 @@ from access import assert_admin
 import access
 
 router = APIRouter(prefix="/machines", tags=["machines"])
+log = logging.getLogger(__name__)
+
+# Agents older than v0.6.7 send heartbeats without their API key. Set
+# HEARTBEAT_REQUIRE_API_KEY=1 once those have been reinstalled to refuse them.
+HEARTBEAT_REQUIRE_API_KEY = os.getenv("HEARTBEAT_REQUIRE_API_KEY", "").strip().lower() in ("1", "true", "yes")
 
 # A machine is "online" only if it sent a heartbeat recently. The agent beats
 # every 30s; allow a few misses before showing it offline. Computed on read so
@@ -354,10 +361,27 @@ async def machine_heartbeat(
     peer_id: str,
     online: bool = True,
     db: AsyncSession = Depends(get_db),
+    x_api_key: str | None = Header(None, alias="X-API-Key"),
 ):
-    """Agent calls this to update online status — no auth required."""
+    """Agent calls this to keep its machine online, sending its X-API-Key.
+
+    A key must belong to the machine's account (any of its keys: a reinstall
+    can bring a newly issued one). Agents from before v0.6.7 send no key;
+    they are let through until HEARTBEAT_REQUIRE_API_KEY is switched on.
+    """
+    if x_api_key is None:
+        if HEARTBEAT_REQUIRE_API_KEY:
+            raise HTTPException(401, "X-API-Key required")
+        log.info("heartbeat without an API key for peer_id=%s (agent older than v0.6.7)", peer_id)
+        caller_account = None
+    else:
+        api_key = await get_api_key(x_api_key, db)
+        caller_account = api_key.account_id or await _account_id_for_creator(db, api_key.created_by)
+
     result = await db.execute(select(Machine).where(Machine.peer_id == peer_id))
     machine = result.scalar_one_or_none()
+    if machine and caller_account is not None and not access.machine_belongs_to_account(machine, caller_account):
+        raise HTTPException(403, "Not this account's machine")
     if machine:
         machine.is_online = online
         machine.last_seen_at = datetime.now(timezone.utc)

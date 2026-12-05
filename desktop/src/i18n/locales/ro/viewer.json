@@ -16,6 +16,8 @@
     "wrongPassword": "Parolă greșită",
     "machineNotFound": "Dispozitiv negăsit",
     "connectionDenied": "Conexiune refuzată de dispozitivul de la distanță",
+    "takenOver": "Sesiunea a fost preluată de un alt utilizator",
+    "takenOverBy": "Sesiunea a fost preluată de {{name}}",
     "remoteDisconnected": "Dispozitivul de la distanță s-a deconectat",
     "signalingUnreachable": "Serverul de semnalizare nu poate fi contactat",
     "remoteUnreachable": "Dispozitivul de la distanță nu poate fi contactat",

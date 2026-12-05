@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import release_cache
 from routers import (
-    auth, machines, users, turn, sessions, totp, branding, companies, locations, groups,
+    auth, machines, users, turn, totp, branding, companies, locations, groups,
     tokens, api_keys, releases, team,
 )
 
@@ -42,7 +42,6 @@ app.include_router(auth.router)
 app.include_router(machines.router)
 app.include_router(users.router)
 app.include_router(turn.router)
-app.include_router(sessions.router)
 app.include_router(totp.router)
 app.include_router(branding.router)
 app.include_router(companies.router)

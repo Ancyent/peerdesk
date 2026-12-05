@@ -136,6 +136,20 @@ async def handle_viewer_authenticated(
     return viewer_id
 
 
+def release_viewer(state: ConnectionState, viewer_id: str) -> None:
+    """Drop every trace of one viewer session once its socket is gone.
+
+    The agent link is removed only while it still points at this viewer: a
+    viewer that was displaced must not unlink the one that took over.
+    """
+    agent_pid = state.viewer_to_agent.pop(viewer_id, None)
+    if agent_pid and state.agent_to_viewer.get(agent_pid) == viewer_id:
+        state.agent_to_viewer.pop(agent_pid, None)
+    state.viewer_connections.pop(viewer_id, None)
+    state.viewer_pending.pop(viewer_id, None)
+    state.viewer_identity.pop(viewer_id, None)
+
+
 async def handle_join(
     state: ConnectionState,
     redis: aioredis.Redis,

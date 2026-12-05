@@ -327,3 +327,30 @@ describe('ViewerTab identifies the viewer on the HMAC auth_response', () => {
     expect('token' in m).toBe(false);
   });
 });
+
+describe('ViewerTab when another viewer takes the session over', () => {
+  async function mountConnected() {
+    mount();
+    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
+    fakeStream.current = new MediaStream();
+    await act(async () => {
+      await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true });
+    });
+    expect(container!.querySelector('video')).not.toBeNull();
+  }
+
+  it('leaves the frozen video and names who took over', async () => {
+    // The message used to fall through the handler, leaving a dead stream on
+    // screen with no explanation.
+    await mountConnected();
+    await act(async () => { await capturedOnSignal.current!({ type: 'session_taken_over', by_name: 'Ana Pop' }); });
+    expect(container!.querySelector('video')).toBeNull();
+    expect(container!.textContent).toContain('This session was taken over by Ana Pop');
+  });
+
+  it('explains it even when the other viewer is anonymous', async () => {
+    await mountConnected();
+    await act(async () => { await capturedOnSignal.current!({ type: 'session_taken_over' }); });
+    expect(container!.textContent).toContain('This session was taken over by another viewer');
+  });
+});

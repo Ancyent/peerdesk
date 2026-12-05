@@ -150,6 +150,18 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
       onStateChange(session.id, 'error', t('viewer:errors.remoteDisconnected'));
       onClose();
       setCapabilities(null);
+    } else if (msg.type === 'session_taken_over') {
+      // Another viewer was approved on this host; signaling has already
+      // dropped this one, so the stream is dead. Say so instead of freezing.
+      if (iceTimeoutRef.current) clearTimeout(iceTimeoutRef.current);
+      webrtc.disconnect();
+      const m = msg.by_name
+        ? t('viewer:errors.takenOverBy', { name: msg.by_name })
+        : t('viewer:errors.takenOver');
+      setErrMsg(m);
+      setViewState('error');
+      onStateChange(session.id, 'error', m);
+      setCapabilities(null);
     } else if (msg.type === 'capabilities') {
       setCapabilities({ input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal });
     }
