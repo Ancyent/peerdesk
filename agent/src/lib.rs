@@ -266,11 +266,11 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     // Heartbeat: keep this machine marked online in the dashboard while the
     // agent runs. Without this the machine registers but stays is_online=false
     // (shown offline even after approval). Sends immediately, then every 30s.
-    if let (Some(url), Some(_)) = (api_url.clone(), effective_key.clone()) {
+    if let (Some(url), Some(hb_key)) = (api_url.clone(), effective_key.clone()) {
         let hb_peer = cfg.peer_id.clone();
         let hb = tokio::spawn(async move {
             loop {
-                if let Err(e) = api_client::send_heartbeat(&url, &hb_peer, true).await {
+                if let Err(e) = api_client::send_heartbeat(&url, &hb_key, &hb_peer, true).await {
                     tracing::debug!("heartbeat error: {}", e);
                 }
                 tokio::time::sleep(tokio::time::Duration::from_secs(30)).await;

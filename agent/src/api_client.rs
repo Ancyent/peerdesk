@@ -144,10 +144,23 @@ pub async fn check_approval_status(api_url: &str, api_key: &str, peer_id: &str) 
     Ok(res.json::<ApprovalStatusResponse>().await?.approval_status)
 }
 
-pub async fn send_heartbeat(api_url: &str, peer_id: &str, online: bool) -> Result<()> {
-    let client = reqwest::Client::new();
-    let res = client
+/// The heartbeat carries the agent's API key: the server refuses a key from
+/// another account, so a known peer_id alone cannot keep a machine online.
+fn heartbeat_request(
+    client: &reqwest::Client,
+    api_url: &str,
+    api_key: &str,
+    peer_id: &str,
+    online: bool,
+) -> reqwest::RequestBuilder {
+    client
         .patch(format!("{}/machines/{}/heartbeat?online={}", api_url, peer_id, online))
+        .header("X-API-Key", api_key)
+}
+
+pub async fn send_heartbeat(api_url: &str, api_key: &str, peer_id: &str, online: bool) -> Result<()> {
+    let client = reqwest::Client::new();
+    let res = heartbeat_request(&client, api_url, api_key, peer_id, online)
         .send()
         .await?;
     if !res.status().is_success() {
@@ -201,6 +214,17 @@ mod tests {
     fn hostname_not_empty() {
         let h = get_hostname();
         assert!(!h.is_empty());
+    }
+
+    #[test]
+    fn the_heartbeat_sends_the_api_key() {
+        let client = reqwest::Client::new();
+        let req = heartbeat_request(&client, "http://srv/api", "pd_key", "123456789", true)
+            .build()
+            .unwrap();
+        assert_eq!(req.method(), reqwest::Method::PATCH);
+        assert_eq!(req.url().as_str(), "http://srv/api/machines/123456789/heartbeat?online=true");
+        assert_eq!(req.headers().get("X-API-Key").unwrap(), "pd_key");
     }
 
     #[test]
