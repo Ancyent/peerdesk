@@ -16,6 +16,8 @@
     "wrongPassword": "Wrong password",
     "machineNotFound": "Machine not found",
     "connectionDenied": "Connection denied by remote machine",
+    "takenOver": "This session was taken over by another viewer",
+    "takenOverBy": "This session was taken over by {{name}}",
     "remoteDisconnected": "Remote machine disconnected",
     "signalingUnreachable": "Could not reach signaling server",
     "remoteUnreachable": "Could not reach remote machine",
