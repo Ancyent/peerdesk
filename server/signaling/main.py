@@ -15,6 +15,7 @@ from session import (
     forward_to_peer,
     generate_nonce,
     handle_approval,
+    release_viewer,
     handle_join,
     handle_viewer_authenticated,
     register_agent,
@@ -100,6 +101,10 @@ async def websocket_endpoint(ws: WebSocket):
         return
     peer_id: Optional[str] = None
     viewer_id: Optional[str] = None
+    # Every viewer session this socket opened. One socket can join many times
+    # (Connect, no answer, Back, Connect again) and a failed join resets
+    # viewer_id to None, so the cleanup cannot rely on the last value alone.
+    viewer_ids: set[str] = set()
 
     try:
         async for raw in ws.iter_text():
@@ -157,6 +162,7 @@ async def websocket_endpoint(ws: WebSocket):
                         viewer_id = await handle_viewer_authenticated(
                             state, redis_client, peer_id_req, ws, viewer_ip, identity=identity
                         )
+                        viewer_ids.add(viewer_id)
                     else:
                         audit_log("connection_attempt", peer_id_req, viewer_ip, "auth_failed", method="hmac")
                         await ws.send_json({"type": "error", "code": "auth_failed"})
@@ -168,6 +174,7 @@ async def websocket_endpoint(ws: WebSocket):
                         token=data.get("token"),
                     )
                     if viewer_id:
+                        viewer_ids.add(viewer_id)
                         audit_log("connection_attempt", data["peer_id"], viewer_ip, "approved")
                     else:
                         audit_log("connection_attempt", data.get("peer_id", ""), viewer_ip, "auth_failed")
@@ -209,10 +216,5 @@ async def websocket_endpoint(ws: WebSocket):
         # as other exceptions entirely.
         if peer_id:
             await unregister_agent(state, redis_client, peer_id)
-        if viewer_id:
-            agent_pid = state.viewer_to_agent.pop(viewer_id, None)
-            if agent_pid:
-                state.agent_to_viewer.pop(agent_pid, None)
-            state.viewer_connections.pop(viewer_id, None)
-            state.viewer_pending.pop(viewer_id, None)
-            state.viewer_identity.pop(viewer_id, None)
+        for vid in viewer_ids:
+            release_viewer(state, vid)

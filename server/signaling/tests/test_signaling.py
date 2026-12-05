@@ -386,3 +386,61 @@ def test_auth_response_without_a_token_stays_anonymous_but_approved(monkeypatch)
     stored, resolver = _hmac_viewer_flow(monkeypatch, {}, None)
     assert stored is None
     resolver.assert_awaited_once_with(None)
+
+
+def test_every_viewer_id_on_a_socket_is_released_when_it_closes(monkeypatch):
+    """Several joins on one socket are normal: Connect, the host never answers,
+    Back, Connect again. main.py kept only the last viewer_id, and a failed
+    join overwrote it with None, so the `finally` released nothing and the
+    first join's pending socket and identity stayed in state forever."""
+    import bcrypt
+    import session as session_module
+
+    main, fake, client = _ws_test_client(monkeypatch)
+
+    password = "s3cr3t-pw"
+    pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+    fake.hgetall = AsyncMock(return_value={"password_hash": pw_hash})
+    monkeypatch.setattr(
+        session_module, "resolve_viewer", AsyncMock(return_value={"id": "u-1", "name": "Ana"})
+    )
+
+    with client.websocket_connect("/ws") as agent_ws:
+        agent_ws.send_json({
+            "type": "register", "peer_id": "123456789",
+            "password_hash": pw_hash, "hmac_key": "key-v1",
+        })
+        assert agent_ws.receive_json()["type"] == "registered"
+
+        with client.websocket_connect("/ws") as viewer_ws:
+            viewer_ws.send_json({"type": "join", "peer_id": "123456789", "password": password, "token": "t"})
+            first = agent_ws.receive_json()["viewer_id"]
+
+            viewer_ws.send_json({"type": "join", "peer_id": "123456789", "password": "wrong"})
+            assert viewer_ws.receive_json()["code"] == "unauthorized"
+
+            viewer_ws.send_json({"type": "join", "peer_id": "123456789", "password": password, "token": "t"})
+            second = agent_ws.receive_json()["viewer_id"]
+            assert first in main.state.viewer_pending and second in main.state.viewer_pending
+
+        for vid in (first, second):
+            assert vid not in main.state.viewer_pending
+            assert vid not in main.state.viewer_identity
+            assert vid not in main.state.viewer_connections
+            assert vid not in main.state.viewer_to_agent
+
+
+@pytest.mark.asyncio
+async def test_releasing_a_displaced_viewer_keeps_the_new_viewers_link():
+    """A viewer released after being displaced must not unlink the agent from
+    the viewer that took over."""
+    from session import release_viewer
+    state = ConnectionState()
+    state.agent_to_viewer["123456789"] = "new"
+    state.viewer_to_agent["new"] = "123456789"
+    state.viewer_to_agent["old"] = "123456789"
+
+    release_viewer(state, "old")
+
+    assert state.agent_to_viewer["123456789"] == "new"
+    assert "old" not in state.viewer_to_agent
