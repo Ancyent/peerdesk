@@ -46,6 +46,15 @@ enum Ctl {
     SessionEnded(u32),
     /// Console disconnect: re-poll.
     SessionChanged(u32),
+    /// The update loop swapped in a new binary: restart into it.
+    Updated,
+}
+
+/// Why [`supervise`] returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Exit {
+    Stopped,
+    Updated,
 }
 
 /// Auto-reset Win32 event used to wake the loop from the control handler.
@@ -89,6 +98,7 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
     }
     let wake = std::sync::Arc::new(WakeEvent(wake));
     let (tx, rx) = mpsc::channel::<Ctl>();
+    let update_tx = tx.clone();
 
     let handler_wake = wake.clone();
     let handler = move |control: ServiceControl| -> ServiceControlHandlerResult {
@@ -136,7 +146,7 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
         })
     };
 
-    let result = (|| -> Result<()> {
+    let result = (|| -> Result<Exit> {
         let _dir_guard = secured.context("secure machine dir")?;
         set(
             ServiceState::Running,
@@ -147,6 +157,7 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
         )
         .context("set RUNNING")?;
         tracing::info!("service started (pid {})", std::process::id());
+        spawn_update_thread(wake.clone(), update_tx);
         let r = supervise(wake.0, &rx);
         let _ = set(ServiceState::StopPending, ServiceControlAccept::empty(), ServiceExitCode::Win32(0));
         r
@@ -155,12 +166,89 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
     tracing::info!("service stopping");
     // Every error path ends here with a non-zero exit code, so the SCM
     // counts it as a failure and runs the recovery actions.
+    // An update exits non-zero too: the recovery action (restart) then starts
+    // the new binary.
     let exit_code = match &result {
-        Ok(()) => ServiceExitCode::Win32(0),
+        Ok(Exit::Stopped) => ServiceExitCode::Win32(0),
+        Ok(Exit::Updated) => {
+            ServiceExitCode::ServiceSpecific(crate::update::UPDATE_RESTART_EXIT_CODE as u32)
+        }
         Err(_) => ServiceExitCode::ServiceSpecific(FAILURE_EXIT),
     };
     let _ = set(ServiceState::Stopped, ServiceControlAccept::empty(), exit_code);
-    result
+    result.map(|_| ())
+}
+
+/// How often the service re-reads the update policy the helper persists from
+/// the server's heartbeat answer.
+const POLICY_REFRESH: Duration = Duration::from_secs(5 * 60);
+
+/// Run the update loop on its own thread and runtime. When a new binary has
+/// been swapped in, wake [`supervise`] with [`Ctl::Updated`]. The helper is
+/// not self-updating; the policy and session state come from the machine
+/// files it keeps (config.json, status.json).
+fn spawn_update_thread(wake: std::sync::Arc<WakeEvent>, tx: mpsc::Sender<Ctl>) {
+    let dir = crate::machine::default_dir();
+    let config_path = crate::Config::path_for(&crate::config::ConfigLocation::Machine(dir.clone()));
+    let cfg = match crate::Config::load(&config_path) {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!("auto-update: cannot read {}: {e:#}; not updating", config_path.display());
+            return;
+        }
+    };
+    let Some(server_base) = cfg.server_base() else {
+        tracing::info!("auto-update: no server configured; not updating");
+        return;
+    };
+    let exe = match crate::update::usable_exe(std::env::current_exe()) {
+        Ok(exe) => exe,
+        Err(e) => {
+            tracing::warn!("auto-update: {e}; not updating");
+            return;
+        }
+    };
+    let spawned = std::thread::Builder::new().name("auto-update".into()).spawn(move || {
+        let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(rt) => rt,
+            Err(e) => {
+                tracing::warn!("auto-update: runtime: {e}; not updating");
+                return;
+            }
+        };
+        let staged = rt.block_on(async move {
+            let (policy_tx, policy_rx) = tokio::sync::watch::channel(cfg.update_policy());
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(POLICY_REFRESH).await;
+                    match crate::Config::load(&config_path) {
+                        Ok(c) => {
+                            policy_tx.send_if_modified(|p| {
+                                let new = c.update_policy();
+                                let changed = *p != new;
+                                *p = new;
+                                changed
+                            });
+                        }
+                        Err(e) => tracing::debug!("auto-update: re-reading policy: {e:#}"),
+                    }
+                }
+            });
+            let stager = crate::update::runner::ReleaseStager { server_base, exe };
+            crate::update::runner::run_update_loop(policy_rx, stager, move || {
+                crate::machine::read_status(&dir)
+                    .map(|s| s.viewer_active)
+                    .unwrap_or(false)
+            })
+            .await
+        });
+        tracing::info!("updated to v{}, restarting", staged.version);
+        let _ = tx.send(Ctl::Updated);
+        unsafe { SetEvent(wake.0) };
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("auto-update: thread: {e}; not updating");
+    }
 }
 
 /// `WTS_CONNECTSTATE_CLASS` of a session, or `None` if it cannot be queried
@@ -281,8 +369,9 @@ fn mark_offline() {
     }
 }
 
-/// The supervision loop. Returns when a Stop/Shutdown control arrives.
-fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<()> {
+/// The supervision loop. Returns when a Stop/Shutdown control arrives, or
+/// when the update loop has swapped in a new binary.
+fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<Exit> {
     let exe = std::env::current_exe().context("current_exe")?;
     let mut sup = Supervisor::new();
     let mut helper: Option<HelperProcess> = None;
@@ -310,7 +399,7 @@ fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<()> {
                 Action::Wait(d) => timeout = d,
                 Action::TerminateAndExit => {
                     stop_helper(&mut helper, "service stop");
-                    return Ok(());
+                    return Ok(Exit::Stopped);
                 }
             }
             continue;
@@ -321,13 +410,18 @@ fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<()> {
                 let ctls: Vec<Ctl> = rx.try_iter().collect();
                 if ctls.contains(&Ctl::Stop) {
                     queue.push_front(Event::Stop);
+                } else if ctls.contains(&Ctl::Updated) {
+                    stop_helper(&mut helper, "agent updated");
+                    return Ok(Exit::Updated);
                 } else {
                     for ctl in ctls {
                         tracing::info!("session change notified: {ctl:?}");
                         queue.push_back(match ctl {
                             Ctl::SessionStarted(id) => Event::SessionStarted(id),
                             Ctl::SessionEnded(id) => Event::SessionEnded(id),
-                            Ctl::SessionChanged(_) | Ctl::Stop => Event::SessionChanged,
+                            Ctl::SessionChanged(_) | Ctl::Stop | Ctl::Updated => {
+                                Event::SessionChanged
+                            }
                         });
                     }
                 }

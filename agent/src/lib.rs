@@ -74,6 +74,11 @@ pub struct AgentConfig {
     pub permissions: tokio::sync::watch::Receiver<crate::permissions::Permissions>,
     /// `ServiceHelper` additionally publishes `status.json` in the machine dir.
     pub host_mode: HostMode,
+    /// Run the auto-update loop and restart into the new binary after a swap.
+    /// True for the CLI agent and the Linux service; false for the Windows
+    /// session helper (the service owns updates) and the desktop app (the
+    /// Tauri updater owns it).
+    pub self_update: bool,
 }
 
 impl Default for AgentConfig {
@@ -92,6 +97,7 @@ impl Default for AgentConfig {
             show_remote_cursor: true,
             permissions: crate::permissions::fixed(crate::permissions::Permissions::default()),
             host_mode: HostMode::User,
+            self_update: false,
         }
     }
 }
@@ -154,6 +160,52 @@ impl Drop for AbortOnDrop {
             h.abort();
         }
     }
+}
+
+/// Clears the viewer-session flag when dropped. A peer connection dropped
+/// without `close()` never reports Closed, and a stale `true` would hold the
+/// updater back for good.
+struct SessionFlagReset(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl Drop for SessionFlagReset {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Spawn the self-update loop for this run. Resolves to the installed version
+/// once a new binary has been swapped in; never resolves when updating is off
+/// or impossible here (no server, unusable executable path).
+fn spawn_update_loop(
+    cfg: &Config,
+    policy: tokio::sync::watch::Receiver<crate::update::UpdatePolicy>,
+    session_active: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    task_handles: &mut Vec<tokio::task::AbortHandle>,
+) -> Option<(std::path::PathBuf, tokio::sync::oneshot::Receiver<String>)> {
+    let Some(server_base) = cfg.server_base() else {
+        info!("auto-update: no server configured; not updating");
+        return None;
+    };
+    let exe = match crate::update::usable_exe(std::env::current_exe()) {
+        Ok(exe) => exe,
+        Err(e) => {
+            tracing::warn!("auto-update: {e}; not updating");
+            return None;
+        }
+    };
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+    let stager = crate::update::runner::ReleaseStager {
+        server_base,
+        exe: exe.clone(),
+    };
+    let h = tokio::spawn(async move {
+        let staged = crate::update::runner::run_update_loop(policy, stager, move || {
+            session_active.load(std::sync::atomic::Ordering::SeqCst)
+        })
+        .await;
+        let _ = done_tx.send(staged.version);
+    });
+    task_handles.push(h.abort_handle());
+    Some((exe, done_rx))
 }
 
 pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
@@ -226,8 +278,8 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     let effective_key = cfg.api_key.clone().or(agent_cfg.api_key);
 
     // Current update policy: seeded from the config, replaced when the server's
-    // heartbeat answer differs. Task 8's update loop consumes the receiver.
-    let (update_policy_tx, _update_policy_rx) = tokio::sync::watch::channel(cfg.update_policy());
+    // heartbeat answer differs. The update loop (self_update only) consumes it.
+    let (update_policy_tx, update_policy_rx) = tokio::sync::watch::channel(cfg.update_policy());
 
     if let (Some(url), Some(key)) = (&api_url, &effective_key) {
         match api_client::register_machine(
@@ -481,6 +533,35 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     // True while a viewer's peer connection is up (set by every session's
     // PeerConnection). The updater never swaps the binary while it is set.
     let session_active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // Whatever way this run ends, no session outlives it.
+    let _session_reset = SessionFlagReset(std::sync::Arc::clone(&session_active));
+
+    let update = if agent_cfg.self_update {
+        spawn_update_loop(
+            &cfg,
+            update_policy_rx,
+            std::sync::Arc::clone(&session_active),
+            &mut task_handles,
+        )
+    } else {
+        drop(update_policy_rx);
+        None
+    };
+    let (update_exe, update_rx) = match update {
+        Some((exe, rx)) => (Some(exe), Some(rx)),
+        None => (None, None),
+    };
+    let update_done = async move {
+        match update_rx {
+            Some(rx) => match rx.await {
+                Ok(v) => v,
+                Err(_) => std::future::pending().await,
+            },
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(update_done);
+    let mut updated_to: Option<String> = None;
 
     let final_status = status_dir.clone().map(|dir| (dir, cfg.clone()));
     let connected_tx = if let Some(dir) = status_dir {
@@ -552,7 +633,14 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
 
     // Main event loop: handle messages from signaling server
     loop {
-        match from_sig_rx.recv().await {
+        let msg = tokio::select! {
+            msg = from_sig_rx.recv() => msg,
+            version = &mut update_done => {
+                updated_to = Some(version);
+                break;
+            }
+        };
+        match msg {
             Some(signaling::SignalingMessage::ViewerPending {
                 viewer_id,
                 remote_ip,
@@ -633,6 +721,8 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 // land on a stale PeerConnection (whose DTLS can't renegotiate).
                 if let Some(old) = peer.take() {
                     let _ = old.close().await;
+                    // A failed close() may never report Closed.
+                    session_active.store(false, std::sync::atomic::Ordering::SeqCst);
                 }
                 if let Some(h) = fwd_abort.take() {
                     h.abort();
@@ -751,6 +841,17 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     // publish the final state here too.
     if let Some((dir, status_cfg)) = &final_status {
         publish_status(dir, status_cfg, false, false);
+    }
+    // The peer (if any) is dropped without close(): clear its session now.
+    session_active.store(false, std::sync::atomic::Ordering::SeqCst);
+
+    if let (Some(version), Some(exe)) = (updated_to, update_exe) {
+        info!("updated to v{version}, restarting");
+        drop(peer);
+        // exit/exec skip destructors: give the non-blocking file logger a
+        // moment to write the line above.
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        return Err(crate::update::restart_into_new_binary(&exe));
     }
 
     Ok(())
@@ -885,5 +986,30 @@ mod agent_cfg_tests {
         let cfg = AgentConfig { permissions: rx, ..AgentConfig::default() };
         tx.send(denied).unwrap();
         assert_eq!(*cfg.permissions.borrow(), denied);
+    }
+}
+
+#[cfg(test)]
+mod session_flag_tests {
+    use super::SessionFlagReset;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    #[test]
+    fn dropping_the_guard_clears_a_stale_session_flag() {
+        // A peer dropped without close() never reports Closed: the flag would
+        // stay true and block the updater forever.
+        let flag = Arc::new(AtomicBool::new(false));
+        {
+            let _g = SessionFlagReset(Arc::clone(&flag));
+            flag.store(true, Ordering::SeqCst);
+        }
+        assert!(!flag.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn default_agent_config_does_not_self_update() {
+        // Only the CLI/systemd entry point opts in; every embedder stays off.
+        assert!(!super::AgentConfig::default().self_update);
     }
 }

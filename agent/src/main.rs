@@ -143,6 +143,8 @@ fn session_helper() -> anyhow::Result<()> {
             show_remote_cursor: true,
             permissions,
             host_mode: HostMode::ServiceHelper,
+            // The Windows service owns updates (it can restart the helper).
+            self_update: false,
         }));
     if let Err(e) = &result {
         tracing::error!("session helper stopped: {e:#}");
@@ -398,6 +400,8 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         show_remote_cursor: true,
         permissions,
         host_mode: HostMode::User,
+        // CLI runs and the Linux service update themselves.
+        self_update: true,
     })
     .await
 }

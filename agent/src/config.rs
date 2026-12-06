@@ -78,7 +78,7 @@ pub struct Config {
 impl Config {
     /// Canonical server root: trailing slash and a trailing "/api" removed,
     /// so the user may enter either "https://host" or "https://host/api".
-    fn server_base(&self) -> Option<String> {
+    pub fn server_base(&self) -> Option<String> {
         self.server_url.as_deref().map(|u| {
             let b = u.trim_end_matches('/');
             b.strip_suffix("/api")

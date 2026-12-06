@@ -81,6 +81,68 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     }
 }
 
+/// Exit code that asks a supervisor (systemd, the Windows SCM) to start the
+/// freshly swapped-in binary.
+pub const UPDATE_RESTART_EXIT_CODE: i32 = 75;
+
+/// How a self-updating agent starts its new binary after a swap.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RestartPlan {
+    /// Exit with [`UPDATE_RESTART_EXIT_CODE`]; the supervisor restarts us.
+    ExitForSupervisor,
+    /// Replace this process with the new binary (same args).
+    ExecSelf,
+    /// Start the new binary (same args), then exit 0.
+    SpawnAndExit,
+}
+
+/// `under_systemd`: the `INVOCATION_ID` env var is set.
+pub fn restart_plan(is_windows: bool, under_systemd: bool) -> RestartPlan {
+    if is_windows {
+        RestartPlan::SpawnAndExit
+    } else if under_systemd {
+        RestartPlan::ExitForSupervisor
+    } else {
+        RestartPlan::ExecSelf
+    }
+}
+
+/// The running executable's path, if it can be replaced in place. On Linux a
+/// binary already replaced on disk shows up as `... (deleted)`.
+pub fn usable_exe(exe: std::io::Result<std::path::PathBuf>) -> Result<std::path::PathBuf, String> {
+    let exe = exe.map_err(|e| format!("cannot locate the running executable: {e}"))?;
+    if exe.to_string_lossy().ends_with(" (deleted)") {
+        return Err(format!("{} was replaced on disk", exe.display()));
+    }
+    Ok(exe)
+}
+
+/// Start the swapped-in binary per [`restart_plan`]. Only returns on failure.
+pub fn restart_into_new_binary(exe: &std::path::Path) -> anyhow::Error {
+    let plan = restart_plan(cfg!(windows), std::env::var_os("INVOCATION_ID").is_some());
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    match plan {
+        RestartPlan::ExitForSupervisor => std::process::exit(UPDATE_RESTART_EXIT_CODE),
+        RestartPlan::ExecSelf => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                // exec only returns on failure.
+                let e = std::process::Command::new(exe).args(&args).exec();
+                anyhow::anyhow!("exec {} failed: {e}", exe.display())
+            }
+            #[cfg(not(unix))]
+            {
+                anyhow::anyhow!("exec is not available on this platform")
+            }
+        }
+        RestartPlan::SpawnAndExit => match std::process::Command::new(exe).args(&args).spawn() {
+            Ok(_) => std::process::exit(0),
+            Err(e) => anyhow::anyhow!("starting {} failed: {e}", exe.display()),
+        },
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Variant {
     Windows,
@@ -218,6 +280,26 @@ mod tests {
         assert_eq!(decide(&nosig, Variant::Linux, "0.6.7"), Decision::NoSignature);
         let other = release("v0.6.8", &[("something-else", 1)]);
         assert_eq!(decide(&other, Variant::Linux, "0.6.7"), Decision::NoAsset);
+    }
+
+    #[test]
+    fn restart_plan_per_mode() {
+        assert_eq!(UPDATE_RESTART_EXIT_CODE, 75);
+        // Under systemd the unit restarts us (Restart=on-failure on exit 75).
+        assert_eq!(restart_plan(false, true), RestartPlan::ExitForSupervisor);
+        assert_eq!(restart_plan(false, false), RestartPlan::ExecSelf);
+        // Windows has no exec: start the new binary, then leave.
+        assert_eq!(restart_plan(true, false), RestartPlan::SpawnAndExit);
+        assert_eq!(restart_plan(true, true), RestartPlan::SpawnAndExit);
+    }
+
+    #[test]
+    fn exe_path_rejects_a_replaced_running_binary() {
+        use std::path::PathBuf;
+        let ok = PathBuf::from("/usr/local/bin/peerdesk-agent");
+        assert_eq!(usable_exe(Ok(ok.clone())).unwrap(), ok);
+        assert!(usable_exe(Ok(PathBuf::from("/usr/local/bin/peerdesk-agent (deleted)"))).is_err());
+        assert!(usable_exe(Err(std::io::Error::other("no /proc"))).is_err());
     }
 
     #[test]
