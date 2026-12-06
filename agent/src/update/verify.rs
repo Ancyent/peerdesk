@@ -5,10 +5,23 @@ use ed25519_dalek::{Signature, VerifyingKey};
 
 use super::pubkeys::PEERDESK_AGENT_PUBKEYS;
 
-/// Trusted public keys: build-time `PEERDESK_AGENT_PUBKEYS` (comma-separated base64) when set,
-/// else the compiled-in constant. Entries that are not valid 32-byte base64 keys are skipped.
+/// Trusted public keys: build-time `PEERDESK_AGENT_PUBKEYS` (comma-separated base64) when set
+/// and non-blank, else the compiled-in constant. Entries that are not valid 32-byte base64 keys
+/// are skipped.
 pub fn trusted_keys() -> Vec<[u8; 32]> {
-    let raw = option_env!("PEERDESK_AGENT_PUBKEYS").unwrap_or(PEERDESK_AGENT_PUBKEYS);
+    parse_keys(select_key_source(option_env!("PEERDESK_AGENT_PUBKEYS")))
+}
+
+/// The key list to use: the build-time override unless it is unset or only whitespace (an
+/// empty `PEERDESK_AGENT_PUBKEYS=` in a build script must not leave the agent trusting nothing).
+fn select_key_source(env: Option<&'static str>) -> &'static str {
+    match env {
+        Some(v) if !v.trim().is_empty() => v,
+        _ => PEERDESK_AGENT_PUBKEYS,
+    }
+}
+
+fn parse_keys(raw: &str) -> Vec<[u8; 32]> {
     raw.split(',')
         .filter_map(|k| STANDARD.decode(k.trim()).ok())
         .filter_map(|b| <[u8; 32]>::try_from(b).ok())
@@ -106,5 +119,24 @@ mod tests {
     #[test]
     fn default_trusted_keys_parse() {
         assert!(!trusted_keys().is_empty());
+        assert!(!parse_keys(PEERDESK_AGENT_PUBKEYS).is_empty());
+    }
+
+    #[test]
+    fn blank_env_falls_back_to_constant() {
+        assert_eq!(select_key_source(None), PEERDESK_AGENT_PUBKEYS);
+        assert_eq!(select_key_source(Some("")), PEERDESK_AGENT_PUBKEYS);
+        assert_eq!(select_key_source(Some("  \n\t ")), PEERDESK_AGENT_PUBKEYS);
+        let other = "0ruCfQhOKkQ/cIGGYS/EpesHs9GDDexIeHnmUYCzdz4=";
+        assert_eq!(select_key_source(Some(other)), other);
+    }
+
+    #[test]
+    fn parse_keys_skips_invalid_entries() {
+        let a = STANDARD.encode(pk(&key(1)));
+        let b = STANDARD.encode(pk(&key(2)));
+        let raw = format!(" {a} ,not-base64,AAAA,{b},");
+        assert_eq!(parse_keys(&raw), vec![pk(&key(1)), pk(&key(2))]);
+        assert!(parse_keys("").is_empty());
     }
 }

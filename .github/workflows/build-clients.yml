@@ -23,6 +23,15 @@ jobs:
             libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev \
             libpipewire-0.3-dev libgbm-dev libegl1-mesa-dev \
             libwayland-dev libxkbcommon-dev
+      # Stamps the agent's reported version (agent/src/update/mod.rs reads it
+      # at compile time). A tag is v1.2.3; a workflow_dispatch on a branch
+      # named 1.2.3 has no v - strip it only when present.
+      - name: Set agent version
+        shell: bash
+        run: |
+          VER="${{ github.ref_name }}"; VER="${VER#v}"
+          echo "PEERDESK_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "agent version set to $VER"
       - name: Build agent
         run: cargo build -p peerdesk-agent --release
       - name: Rename binary
@@ -48,6 +57,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # Stamps the agent's reported version (agent/src/update/mod.rs reads it
+      # at compile time). A tag is v1.2.3; a workflow_dispatch on a branch
+      # named 1.2.3 has no v - strip it only when present.
+      - name: Set agent version
+        shell: bash
+        run: |
+          VER="${{ github.ref_name }}"; VER="${VER#v}"
+          echo "PEERDESK_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "agent version set to $VER"
       - name: Build agent
         run: cargo build -p peerdesk-agent --release
       - name: Rename binary
@@ -56,6 +74,71 @@ jobs:
         with:
           name: agent-windows
           path: peerdesk-agent-windows-x86_64-${{ github.ref_name }}.exe
+
+  # ── Agent: sign ──────────────────────────────────────────
+  #
+  # Agents install an update only when <asset>.sig verifies against a public
+  # key compiled into them (agent/src/update/pubkeys.rs), so an unsigned or
+  # wrongly signed agent is worse than no release: it publishes green and every
+  # installed agent refuses it. Signing happens here, on Linux, for both
+  # platforms - the key never reaches the Windows runner - and runs for
+  # workflow_dispatch too, so test builds carry the same .sig files a tag
+  # publishes (artifact `agents-signed`).
+  sign-agents:
+    name: Agent — sign + verify
+    needs:
+      - build-agent-linux
+      - build-agent-windows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download agent builds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: agent-*
+          path: unsigned
+          merge-multiple: true
+      - name: Sign and verify
+        env:
+          AGENT_SIGNING_KEY: ${{ secrets.AGENT_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AGENT_SIGNING_KEY" ]; then
+            echo "::error::AGENT_SIGNING_KEY secret is not set - refusing to publish unsigned agents."
+            exit 1
+          fi
+          # Verify against what the agents actually trust, not the private key.
+          PUBKEYS="$(sed -n 's/^pub const PEERDESK_AGENT_PUBKEYS: &str = "\(.*\)";$/\1/p' agent/src/update/pubkeys.rs)"
+          if [ -z "${PUBKEYS//[[:space:],]/}" ]; then
+            echo "::error::PEERDESK_AGENT_PUBKEYS in agent/src/update/pubkeys.rs is empty or unreadable."
+            exit 1
+          fi
+          VER="${{ github.ref_name }}"
+          mkdir -p agents-signed
+          for name in \
+            "peerdesk-agent-linux-x86_64-${VER}" \
+            "peerdesk-agent-linux-x86_64-headless-${VER}" \
+            "peerdesk-agent-windows-x86_64-${VER}.exe"; do
+            [ -s "unsigned/$name" ] || { echo "::error::missing agent build: $name"; exit 1; }
+            cp "unsigned/$name" "agents-signed/$name"
+          done
+          KEYFILE="$(umask 077; mktemp)"
+          trap 'rm -f "$KEYFILE"' EXIT
+          printf '%s\n' "$AGENT_SIGNING_KEY" > "$KEYFILE"
+          scripts/sign-agent-assets.sh "$KEYFILE" "$PUBKEYS" agents-signed/peerdesk-agent-*
+          rm -f "$KEYFILE"
+          # The headless build links no desktop libraries, so it runs here:
+          # prove the version stamp reached the binary.
+          chmod +x agents-signed/peerdesk-agent-linux-x86_64-headless-"${VER}"
+          got="$(agents-signed/peerdesk-agent-linux-x86_64-headless-"${VER}" --version)"
+          want="peerdesk-agent ${VER#v}"
+          [ "$got" = "$want" ] || { echo "::error::agent reports '$got', expected '$want'"; exit 1; }
+          ls -l agents-signed/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agents-signed
+          path: agents-signed/
+          if-no-files-found: error
 
   # ── Viewer Tauri: Linux ───────────────────────────────────
   build-viewer-linux:
@@ -305,16 +388,20 @@ jobs:
 
   release-agents:
     name: Publish agents
+    # Publishes only what sign-agents signed and verified; no signature, no
+    # agent release.
     needs:
-      - build-agent-linux
-      - build-agent-windows
+      - sign-agents
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/') && !cancelled()
+    if: startsWith(github.ref, 'refs/tags/') && !cancelled() && needs.sign-agents.result == 'success'
     permissions:
       contents: write
     steps:
-      - name: Download all artifacts
+      - name: Download signed agents
         uses: actions/download-artifact@v4
+        with:
+          name: agents-signed
+          path: agents-signed
 
       - name: List artifacts
         run: find . -type f | sort
@@ -325,10 +412,11 @@ jobs:
         with:
           draft: false
           generate_release_notes: true
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
           files: |
-            agent-linux/peerdesk-agent-linux-x86_64-*
-            agent-windows/peerdesk-agent-windows-x86_64-*.exe
+            agents-signed/peerdesk-agent-linux-x86_64-*
+            agents-signed/peerdesk-agent-windows-x86_64-*.exe
+            agents-signed/peerdesk-agent-windows-x86_64-*.exe.sig
 
   release-android:
     name: Publish Android

@@ -112,6 +112,38 @@ esac
 
 [ -r "$KEY" ] || { echo "UPDATER_KEY_PATH '${KEY}' is not readable" >&2; exit 1; }
 
+# Agents install an update only when <asset>.sig verifies against a public key
+# compiled into them. A self-hosted build must not trust the PeerDesk release
+# key (the operator cannot sign with it) and must not ship unsigned agents (they
+# could never update), so it uses the operator's own Ed25519 key, kept beside
+# the updater key (agent-signing.pem in the same directory) and created on the
+# first build. Every agent built here trusts only that key -
+# PEERDESK_AGENT_PUBKEYS replaces the compiled-in default - so keep this file:
+# losing it means agents built from it can only be updated by reinstalling them.
+#
+# AGENT_SIGNING_KEY_PATH overrides the location. docker-compose.yml sets it,
+# because there the updater key is a single-file mount and the directory around
+# it lives in the container, which `run --rm` throws away with the key in it.
+command -v openssl >/dev/null || { echo "openssl is required to sign the agents" >&2; exit 1; }
+AGENT_KEY="${AGENT_SIGNING_KEY_PATH:-$(dirname "$KEY")/agent-signing.pem}"
+if [ ! -e "$AGENT_KEY" ]; then
+  echo "    creating agent signing key ${AGENT_KEY} - back it up with the updater key"
+  ( umask 077; mkdir -p "$(dirname "$AGENT_KEY")" \
+      && openssl genpkey -algorithm ed25519 -out "$AGENT_KEY" ) || {
+    echo "could not create the agent signing key at ${AGENT_KEY}" >&2
+    exit 1
+  }
+fi
+chmod 600 "$AGENT_KEY"
+AGENT_PUBKEY="$(openssl pkey -in "$AGENT_KEY" -pubout -outform DER | tail -c 32 | base64 -w0)" || {
+  echo "agent signing key ${AGENT_KEY} is not a readable Ed25519 key" >&2
+  exit 1
+}
+[ "${#AGENT_PUBKEY}" = 44 ] || {
+  echo "agent signing key ${AGENT_KEY} did not yield a 32-byte Ed25519 public key" >&2
+  exit 1
+}
+
 # The brand profile decides the product name, the identifier, the update
 # endpoint, the icon and every viewer artifact's name. Reading it here, before
 # the first compile, is the whole reason Task 1's validation is strict: a
@@ -320,6 +352,12 @@ fi
 
 echo "[2/7] agent, Linux and Windows"
 cd "$ROOT"
+# Read at compile time by agent/src/update: the trusted update key and the
+# version the agent reports. Exported for all three builds below; cargo tracks
+# both, so a cached target/ is rebuilt when either changes.
+export PEERDESK_AGENT_PUBKEYS="$AGENT_PUBKEY"
+export PEERDESK_VERSION="$NUMERIC"
+echo "    agents trust ${AGENT_PUBKEY} and report ${NUMERIC}"
 # Full GUI host first, and copied out before the headless build overwrites it -
 # both land on the same target/release/peerdesk-agent path.
 cargo build -p peerdesk-agent --release
@@ -333,6 +371,15 @@ cp target/release/peerdesk-agent          "$STAGE/peerdesk-agent-linux-x86_64-he
 cargo build -p peerdesk-agent --release --target x86_64-pc-windows-gnu
 cp target/x86_64-pc-windows-gnu/release/peerdesk-agent.exe \
                                           "$STAGE/peerdesk-agent-windows-x86_64-${VERSION}.exe"
+unset PEERDESK_AGENT_PUBKEYS PEERDESK_VERSION
+
+# Signed here and verified against the public key the agents were just built
+# with; any failure stops the build (set -e), so no agent reaches the cache
+# without a .sig that agent will accept.
+"$ROOT/scripts/sign-agent-assets.sh" "$AGENT_KEY" "$AGENT_PUBKEY" \
+  "$STAGE/peerdesk-agent-linux-x86_64-${VERSION}" \
+  "$STAGE/peerdesk-agent-linux-x86_64-headless-${VERSION}" \
+  "$STAGE/peerdesk-agent-windows-x86_64-${VERSION}.exe"
 
 echo "[3/7] viewer, Linux bundles"
 # The supported path: host and target agree, so the Tauri CLI bundles normally.
@@ -405,8 +452,11 @@ echo "[6/7] verify the staged artifacts"
 # an agent that can never be installed.
 expected=(
   "peerdesk-agent-linux-x86_64-${VERSION}"
+  "peerdesk-agent-linux-x86_64-${VERSION}.sig"
   "peerdesk-agent-linux-x86_64-headless-${VERSION}"
+  "peerdesk-agent-linux-x86_64-headless-${VERSION}.sig"
   "peerdesk-agent-windows-x86_64-${VERSION}.exe"
+  "peerdesk-agent-windows-x86_64-${VERSION}.exe.sig"
   "${PREFIX}-viewer-linux-${VERSION}-amd64.deb"
   "${PREFIX}-viewer-linux-${VERSION}-x86_64.rpm"
   "${PREFIX}-viewer-linux-${VERSION}.AppImage"
