@@ -127,6 +127,22 @@ pub fn read_status(dir: &Path) -> Option<Status> {
     serde_json::from_str(&raw).ok()
 }
 
+/// Whether status.json reports a viewer session, failing closed: a missing
+/// file means none, but an unreadable or garbled one counts as a session
+/// (the updater re-checks a minute later).
+pub fn viewer_active_at(dir: &Path) -> bool {
+    viewer_active_from(std::fs::read_to_string(dir.join("status.json")))
+}
+
+fn viewer_active_from(read: std::io::Result<String>) -> bool {
+    match read {
+        Ok(raw) => serde_json::from_str::<Status>(&raw)
+            .map(|s| s.viewer_active)
+            .unwrap_or(true),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 pub fn status_for(cfg: &Config, connected: bool, viewer_active: bool) -> Status {
     Status {
         peer_id: cfg.peer_id.clone(),
@@ -183,6 +199,21 @@ fn rfc3339_utc(secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn viewer_active_fails_closed() {
+        use std::io::{Error, ErrorKind};
+        // No status file: no helper has reported a session.
+        assert!(!super::viewer_active_from(Err(Error::from(ErrorKind::NotFound))));
+        // Unreadable or garbled: assume a session (the updater re-checks in 60 s).
+        assert!(super::viewer_active_from(Err(Error::from(ErrorKind::PermissionDenied))));
+        assert!(super::viewer_active_from(Ok("{not json".into())));
+        let st = |v: bool| {
+            format!(r#"{{"peer_id":"p","server_url":null,"connected":true,"viewer_active":{v},"updated_at":"t"}}"#)
+        };
+        assert!(super::viewer_active_from(Ok(st(true))));
+        assert!(!super::viewer_active_from(Ok(st(false))));
+    }
+
     use super::*;
     use crate::config::Config;
     use std::path::Path;

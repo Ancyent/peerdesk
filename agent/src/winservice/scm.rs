@@ -236,9 +236,7 @@ fn spawn_update_thread(wake: std::sync::Arc<WakeEvent>, tx: mpsc::Sender<Ctl>) {
             });
             let stager = crate::update::runner::ReleaseStager { server_base, exe };
             crate::update::runner::run_update_loop(policy_rx, stager, move || {
-                crate::machine::read_status(&dir)
-                    .map(|s| s.viewer_active)
-                    .unwrap_or(false)
+                crate::machine::viewer_active_at(&dir)
             })
             .await
         });

@@ -96,7 +96,15 @@ pub enum RestartPlan {
     SpawnAndExit,
 }
 
-/// `under_systemd`: the `INVOCATION_ID` env var is set.
+/// True when systemd supervises this very process: `INVOCATION_ID` is set
+/// AND we are the unit's main process (our units are system services, so
+/// the parent is PID 1). The env var alone is inherited by anything started
+/// from a shell inside a user unit (terminal, tmux, nohup).
+pub fn under_systemd(invocation_id_present: bool, ppid: u32) -> bool {
+    invocation_id_present && ppid == 1
+}
+
+/// `under_systemd`: see [`under_systemd`].
 pub fn restart_plan(is_windows: bool, under_systemd: bool) -> RestartPlan {
     if is_windows {
         RestartPlan::SpawnAndExit
@@ -119,7 +127,12 @@ pub fn usable_exe(exe: std::io::Result<std::path::PathBuf>) -> Result<std::path:
 
 /// Start the swapped-in binary per [`restart_plan`]. Only returns on failure.
 pub fn restart_into_new_binary(exe: &std::path::Path) -> anyhow::Error {
-    let plan = restart_plan(cfg!(windows), std::env::var_os("INVOCATION_ID").is_some());
+    #[cfg(unix)]
+    let ppid = std::os::unix::process::parent_id();
+    #[cfg(not(unix))]
+    let ppid = 0;
+    let systemd = under_systemd(std::env::var_os("INVOCATION_ID").is_some(), ppid);
+    let plan = restart_plan(cfg!(windows), systemd);
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     match plan {
         RestartPlan::ExitForSupervisor => std::process::exit(UPDATE_RESTART_EXIT_CODE),
@@ -291,6 +304,19 @@ mod tests {
         // Windows has no exec: start the new binary, then leave.
         assert_eq!(restart_plan(true, false), RestartPlan::SpawnAndExit);
         assert_eq!(restart_plan(true, true), RestartPlan::SpawnAndExit);
+    }
+
+    #[test]
+    fn systemd_only_when_we_are_the_units_main_process() {
+        assert!(under_systemd(true, 1));
+        // INVOCATION_ID inherited from a terminal/tmux/nohup under a user unit:
+        // exiting 75 there would leave nobody to restart us.
+        assert!(!under_systemd(true, 4242));
+        assert!(!under_systemd(false, 1));
+        assert_eq!(
+            restart_plan(false, under_systemd(true, 4242)),
+            RestartPlan::ExecSelf
+        );
     }
 
     #[test]

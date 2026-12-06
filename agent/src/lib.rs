@@ -848,6 +848,12 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     if let (Some(version), Some(exe)) = (updated_to, update_exe) {
         info!("updated to v{version}, restarting");
         drop(peer);
+        // exec keeps no destructors: end this session's shell and forwarder now
+        // so no orphaned shell survives into the new process.
+        if let Some(h) = fwd_abort.take() {
+            h.abort();
+        }
+        drop(terminal_bridge.take());
         // exit/exec skip destructors: give the non-blocking file logger a
         // moment to write the line above.
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
