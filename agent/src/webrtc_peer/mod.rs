@@ -111,8 +111,10 @@ impl PeerConnection {
         pc.on_peer_connection_state_change(Box::new(move |state| {
             if state == webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState::Connected {
                 session_active.store(true, std::sync::atomic::Ordering::SeqCst);
-            } else if releases_input(state) {
+            } else if ends_session(state) {
                 session_active.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
+            if releases_input(state) {
                 request_release_all(&release_tx);
             }
             Box::pin(async {})
@@ -444,6 +446,15 @@ fn releases_input(
     matches!(state, S::Disconnected | S::Failed | S::Closed)
 }
 
+/// Connection states after which the viewer session is over (for the updater).
+/// Disconnected is not one: ICE can still recover from it.
+fn ends_session(
+    state: webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState,
+) -> bool {
+    use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState as S;
+    matches!(state, S::Failed | S::Closed)
+}
+
 /// Ask the input loop to release everything held. Called from webrtc-rs
 /// callbacks, which must not block on a full channel: `try_send`, and only
 /// when the queue is full hand the send to a task so the release still lands.
@@ -539,6 +550,17 @@ mod tests {
         assert!(!releases_input(S::Connected));
         assert!(!releases_input(S::Connecting));
         assert!(!releases_input(S::New));
+    }
+
+    #[test]
+    fn only_failed_or_closed_ends_the_session() {
+        use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState as S;
+        assert!(!ends_session(S::Disconnected), "ICE can recover from Disconnected");
+        assert!(ends_session(S::Failed));
+        assert!(ends_session(S::Closed));
+        assert!(!ends_session(S::Connected));
+        assert!(!ends_session(S::Connecting));
+        assert!(!ends_session(S::New));
     }
     use crate::permissions::Permissions;
 

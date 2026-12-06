@@ -71,16 +71,11 @@ pub async fn run_update_loop_with(
     session_active: impl Fn() -> bool,
     pick: impl Fn(Duration, Duration) -> Duration,
 ) -> Staged {
-    let interval = |p: &UpdatePolicy| {
-        let base = super::parse_interval(&p.interval).unwrap_or_else(|e| {
-            tracing::warn!("auto-update: {e}; using {}", super::DEFAULT_INTERVAL);
-            super::parse_interval(super::DEFAULT_INTERVAL).expect("default interval is valid")
-        });
-        pick(base - base / 10, base + base / 10)
-    };
+    let jittered = |base: Duration| pick(base - base / 10, base + base / 10);
     let first_check = || Instant::now() + pick(FIRST_CHECK_MIN, FIRST_CHECK_MAX);
 
     let mut current = policy.borrow_and_update().clone();
+    let mut base = base_interval(&current);
     let mut policy_open = true;
     let mut next = first_check();
 
@@ -105,12 +100,14 @@ pub async fn run_update_loop_with(
         if !due {
             let new = policy.borrow_and_update().clone();
             if new != current {
+                let new_base = base_interval(&new);
                 if new.auto_update && !current.auto_update {
                     next = first_check();
                 } else if new.auto_update {
-                    next = next.min(Instant::now() + interval(&new));
+                    next = next.min(Instant::now() + jittered(new_base));
                 }
                 current = new;
+                base = new_base;
             }
             continue;
         }
@@ -118,12 +115,12 @@ pub async fn run_update_loop_with(
         let staged = match stager.stage().await {
             Ok(Some(s)) => s,
             Ok(None) => {
-                next = Instant::now() + interval(&current);
+                next = Instant::now() + jittered(base);
                 continue;
             }
             Err(e) => {
                 tracing::warn!("auto-update: check failed: {e:#}");
-                next = Instant::now() + interval(&current);
+                next = Instant::now() + jittered(base);
                 continue;
             }
         };
@@ -132,8 +129,16 @@ pub async fn run_update_loop_with(
             staged.version
         );
 
-        // Staged: swap once no viewer session is active.
+        // Staged: swap once no viewer session is active. The policy may have
+        // changed while downloading, so take the latest before every decision.
         loop {
+            // (Compared by value: `has_changed` errs once the sender is gone,
+            // even with an unseen value.)
+            let latest = policy.borrow_and_update().clone();
+            if latest != current {
+                base = base_interval(&latest);
+                current = latest;
+            }
             if !current.auto_update {
                 tracing::info!(
                     "auto-update: turned off; discarding staged {}",
@@ -155,13 +160,21 @@ pub async fn run_update_loop_with(
             tokio::select! {
                 _ = tokio::time::sleep(SESSION_POLL) => {}
                 changed = policy.changed(), if policy_open => {
+                    // Picked up at the top of the next pass.
                     policy_open = changed.is_ok();
-                    current = policy.borrow_and_update().clone();
                 }
             }
         }
-        next = Instant::now() + interval(&current);
+        next = Instant::now() + jittered(base);
     }
+}
+
+/// The policy's interval; an invalid one (logged once per policy) falls back to the default.
+fn base_interval(p: &UpdatePolicy) -> Duration {
+    super::parse_interval(&p.interval).unwrap_or_else(|e| {
+        tracing::warn!("auto-update: {e}; using {}", super::DEFAULT_INTERVAL);
+        super::parse_interval(super::DEFAULT_INTERVAL).expect("default interval is valid")
+    })
 }
 
 #[cfg(test)]
@@ -324,6 +337,45 @@ mod tests {
         assert_eq!(fake.swaps.load(Ordering::SeqCst), 0);
         assert_eq!(fake.calls().len(), 1, "no checks while disabled");
         assert!(!h.is_finished());
+        h.abort();
+    }
+
+    /// Auto-update is turned off while the download is still in flight.
+    struct OffDuringStage {
+        fake: Fake,
+        tx: watch::Sender<UpdatePolicy>,
+    }
+    impl Stager for OffDuringStage {
+        fn stage(&self) -> impl Future<Output = anyhow::Result<Option<Staged>>> + Send {
+            let fut = self.fake.stage();
+            self.tx.send(policy(false, "24h")).unwrap();
+            fut
+        }
+        fn swap(&self, s: &Staged) -> anyhow::Result<()> {
+            self.fake.swap(s)
+        }
+        fn discard(&self, s: &Staged) {
+            self.fake.discard(s)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn policy_off_during_staging_discards() {
+        let (tx, rx) = watch::channel(policy(true, "24h"));
+        let fake = Fake::default();
+        fake.queue(Some(staged()));
+        let stager = OffDuringStage {
+            fake: fake.clone(),
+            tx,
+        };
+        let h = tokio::spawn(run_update_loop_with(rx, stager, || false, hi));
+        tokio::time::sleep(DAY).await;
+        assert_eq!(
+            fake.swaps.load(Ordering::SeqCst),
+            0,
+            "swapped on a stale policy"
+        );
+        assert_eq!(fake.discards.load(Ordering::SeqCst), 1);
         h.abort();
     }
 
