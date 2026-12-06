@@ -1,5 +1,8 @@
 //! Agent self-update: version handling, interval parsing and release asset selection.
 
+pub mod pubkeys;
+pub mod verify;
+
 use std::time::Duration;
 
 /// Version of this build (CI sets PEERDESK_VERSION; falls back to the crate version).
