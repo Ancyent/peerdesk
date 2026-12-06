@@ -1,6 +1,8 @@
 //! Agent self-update: version handling, interval parsing and release asset selection.
 
 pub mod pubkeys;
+pub mod stage;
+pub mod swap;
 pub mod verify;
 
 use std::time::Duration;
