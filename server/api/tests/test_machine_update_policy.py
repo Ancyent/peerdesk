@@ -204,3 +204,17 @@ async def test_keyless_heartbeat_does_not_set_version(client, auth_client):
     r = await client.patch(f"/machines/{PEER}/heartbeat", params={"version": "9.9.9"})
     assert r.status_code == 204
     assert (await auth_client.get("/machines")).json()[0]["agent_version"] == "1.0.0"
+
+
+@pytest.mark.asyncio
+async def test_overlong_version_is_truncated_not_rejected(client, auth_client):
+    """A version string longer than the column must not cost the machine its
+    register or heartbeat (a 422 would leave it offline)."""
+    key = await _key(auth_client)
+    long_version = "1.2.3-" + "x" * 60
+    await _register(client, key, agent_version=long_version)
+    assert (await auth_client.get("/machines")).json()[0]["agent_version"] == long_version[:32]
+
+    r = await _beat(client, key, version="9.9.9+" + "y" * 60)
+    assert r.status_code == 200, r.text
+    assert (await auth_client.get("/machines")).json()[0]["agent_version"] == ("9.9.9+" + "y" * 60)[:32]

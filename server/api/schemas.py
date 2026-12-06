@@ -4,6 +4,9 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 
 from update_interval import normalize_interval
 
+# Width of machines.agent_version; longer reports are truncated, not refused.
+AGENT_VERSION_MAX = 32
+
 SUPPORTED_LANGUAGES = {"en", "ro"}
 
 
@@ -247,10 +250,17 @@ class MachineRegisterViaKey(BaseModel):
     peer_id: str
     name: str = "My Machine"
     os: Optional[str] = None
-    agent_version: Optional[str] = Field(None, max_length=32)
+    agent_version: Optional[str] = None
     auto_update: Optional[bool] = None
     update_check_interval: Optional[str] = None
     update_policy_explicit: bool = False
+
+    @field_validator("agent_version")
+    @classmethod
+    def _clip_version(cls, v):
+        # The column holds 32 chars; an odd build string must not cost the
+        # machine its registration.
+        return None if v is None else v[:AGENT_VERSION_MAX]
 
     @field_validator("update_check_interval")
     @classmethod

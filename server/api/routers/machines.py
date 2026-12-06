@@ -10,6 +10,7 @@ from models import User, Machine, ApiKey, Company, Location, Group, Membership, 
 from schemas import (
     MachineRegister, MachineOut, MachinePlacement, MachineRegisterViaKey,
     MachineApprovalStatus, SavedPasswordIn, SavedPasswordOut, MachineUpdatePolicy,
+    AGENT_VERSION_MAX,
 )
 from crypto_box import encrypt_secret, decrypt_secret
 from access import assert_admin
@@ -380,7 +381,7 @@ async def get_saved_password(
 async def machine_heartbeat(
     peer_id: str,
     online: bool = True,
-    version: str | None = Query(None, max_length=32),
+    version: str | None = Query(None),
     db: AsyncSession = Depends(get_db),
     x_api_key: str | None = Header(None, alias="X-API-Key"),
 ):
@@ -407,7 +408,8 @@ async def machine_heartbeat(
         machine.is_online = online
         machine.last_seen_at = datetime.now(timezone.utc)
         if version and x_api_key is not None:
-            machine.agent_version = version
+            # Truncated, never refused: a 422 would leave the machine offline.
+            machine.agent_version = version[:AGENT_VERSION_MAX]
         await db.commit()
         if x_api_key is not None:
             return JSONResponse({
