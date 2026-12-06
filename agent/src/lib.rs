@@ -22,6 +22,7 @@ pub mod quality;
 pub mod service;
 pub mod signaling;
 pub mod terminal;
+pub mod update;
 pub mod webrtc_peer;
 pub mod winservice;
 

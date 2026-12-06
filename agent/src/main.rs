@@ -6,7 +6,7 @@ use peerdesk_agent::{logging, machine, run_agent, service, AgentConfig, HostMode
 #[command(
     name = "peerdesk-agent",
     about = "PeerDesk remote access agent",
-    version
+    version = peerdesk_agent::update::AGENT_VERSION
 )]
 struct Cli {
     /// Base URL of the PeerDesk server (e.g. https://api.example.com).
