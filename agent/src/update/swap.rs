@@ -6,8 +6,11 @@ use anyhow::Context;
 
 use super::stage::{old_path, Staged};
 
-/// Replace `exe` with the staged binary, keeping the previous one as `.old`. If the
-/// second rename fails the previous binary is put back.
+/// Replace `exe` with the staged binary, keeping the previous one as `.old`.
+///
+/// Unix: `.old` is a hard link (or copy) of `exe`, then `.new` is renamed over `exe`
+/// atomically, so `exe` always exists. Windows: a running exe cannot be overwritten but
+/// can be renamed, so `exe` moves aside first and is restored if installing fails.
 pub fn swap_in(staged: &Staged, exe: &Path) -> anyhow::Result<()> {
     let old = old_path(exe);
     match std::fs::remove_file(&old) {
@@ -15,9 +18,25 @@ pub fn swap_in(staged: &Staged, exe: &Path) -> anyhow::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e).context("removing previous .old"),
     }
-    std::fs::rename(exe, &old).context("moving current binary aside")?;
+    install(staged, exe, &old)?;
+    sync_parent(exe);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn install(staged: &Staged, exe: &Path, old: &Path) -> anyhow::Result<()> {
+    if std::fs::hard_link(exe, old).is_err() {
+        std::fs::copy(exe, old).context("keeping the current binary as .old")?;
+    }
+    std::fs::rename(&staged.path, exe).context("installing new binary")?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn install(staged: &Staged, exe: &Path, old: &Path) -> anyhow::Result<()> {
+    std::fs::rename(exe, old).context("moving current binary aside")?;
     if let Err(e) = std::fs::rename(&staged.path, exe) {
-        if let Err(r) = std::fs::rename(&old, exe) {
+        if let Err(r) = std::fs::rename(old, exe) {
             return Err(anyhow::anyhow!(
                 "installing new binary failed ({e}); restoring the old one also failed ({r})"
             ));
@@ -25,6 +44,18 @@ pub fn swap_in(staged: &Staged, exe: &Path) -> anyhow::Result<()> {
         return Err(e).context("installing new binary (old binary restored)");
     }
     Ok(())
+}
+
+/// Make the renames durable (unix: fsync the directory).
+fn sync_parent(exe: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = exe.parent() {
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = exe;
 }
 
 /// Remove a staged binary (no error if already gone).
@@ -99,6 +130,17 @@ mod tests {
         fs::set_permissions(d.path(), fs::Permissions::from_mode(0o755)).unwrap();
         assert!(r.is_err());
         assert_eq!(fs::read_to_string(&exe).unwrap(), "v1");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_swap_never_leaves_exe_missing_on_failure() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("peerdesk-agent");
+        fs::write(&exe, "v1").unwrap();
+        let st = Staged { path: super::super::stage::new_path(&exe), version: "9".into() };
+        assert!(swap_in(&st, &exe).is_err());
+        assert!(exe.exists());
     }
 
     #[test]

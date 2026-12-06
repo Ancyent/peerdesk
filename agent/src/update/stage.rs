@@ -57,7 +57,12 @@ pub fn stage_from_bytes(
 }
 
 fn write_and_preflight(asset: &[u8], path: &Path, expected_version: &str) -> anyhow::Result<()> {
-    std::fs::write(path, asset).context("writing staged binary")?;
+    {
+        use std::io::Write;
+        let mut f = std::fs::File::create(path).context("creating staged binary")?;
+        f.write_all(asset).context("writing staged binary")?;
+        f.sync_all().context("syncing staged binary")?;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -101,7 +106,7 @@ pub(crate) fn preflight(path: &Path, expected_version: &str, timeout: Duration) 
     if !status.success() {
         bail!("preflight exited with {status}");
     }
-    if !out.contains(expected_version) {
+    if out.split_whitespace().last() != Some(expected_version) {
         bail!("preflight reported '{}', expected {expected_version}", out.trim());
     }
     Ok(())
@@ -130,18 +135,31 @@ pub(crate) fn plan(d: &Decision) -> Option<(String, ReleaseAsset)> {
     }
 }
 
+const SIG_MAX_BYTES: u64 = 4096;
+
 /// GET `url`, reading at most `size` bytes; any other final length is an error.
 async fn download(client: &reqwest::Client, url: &str, size: u64) -> anyhow::Result<Vec<u8>> {
+    download_capped(client, url, size, true).await
+}
+
+/// Streamed GET that stops once more than `cap` bytes arrived. With `exact`, the final
+/// length must equal `cap`.
+async fn download_capped(
+    client: &reqwest::Client,
+    url: &str,
+    cap: u64,
+    exact: bool,
+) -> anyhow::Result<Vec<u8>> {
     let mut resp = client.get(url).send().await?.error_for_status()?;
-    let mut buf: Vec<u8> = Vec::with_capacity(size.min(64 * 1024 * 1024) as usize);
+    let mut buf: Vec<u8> = Vec::with_capacity(cap.min(64 * 1024 * 1024) as usize);
     while let Some(chunk) = resp.chunk().await? {
-        if buf.len() as u64 + chunk.len() as u64 > size {
-            bail!("download is larger than the declared {size} bytes");
+        if buf.len() as u64 + chunk.len() as u64 > cap {
+            bail!("download is larger than the allowed {cap} bytes");
         }
         buf.extend_from_slice(&chunk);
     }
-    if buf.len() as u64 != size {
-        bail!("download is {} bytes, expected {size}", buf.len());
+    if exact && buf.len() as u64 != cap {
+        bail!("download is {} bytes, expected {cap}", buf.len());
     }
     Ok(buf)
 }
@@ -152,6 +170,7 @@ pub async fn stage_update(server_base: &str, exe: &Path) -> anyhow::Result<Optio
     let base = server_base.trim_end_matches('/');
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(600))
+        .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let latest: serde_json::Value = client
         .get(format!("{base}/api/releases/latest"))
@@ -165,17 +184,8 @@ pub async fn stage_update(server_base: &str, exe: &Path) -> anyhow::Result<Optio
     };
     let url = format!("{base}/api/releases/download/{}", asset.name);
     let bytes = download(&client, &url, asset.size).await?;
-    let sig_bytes = client
-        .get(format!("{url}.sig"))
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
-    if sig_bytes.len() > 4096 {
-        bail!("signature file is unreasonably large");
-    }
-    let sig = String::from_utf8(sig_bytes.to_vec()).map_err(|_| anyhow!("signature is not text"))?;
+    let sig_bytes = download_capped(&client, &format!("{url}.sig"), SIG_MAX_BYTES, false).await?;
+    let sig = String::from_utf8(sig_bytes).map_err(|_| anyhow!("signature is not text"))?;
     let version = tag.trim_start_matches('v').to_string();
     let exe = exe.to_path_buf();
     let staged = tokio::task::spawn_blocking(move || {
@@ -239,6 +249,24 @@ mod tests {
         let (sig, keys) = signed(&bytes);
         assert!(stage_from_bytes(&bytes, &sig, "1.2.3", &exe, &keys).is_err());
         assert!(!new_path(&exe).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn version_must_match_exactly() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("peerdesk-agent");
+        let bytes = stub("1.2.30");
+        let (sig, keys) = signed(&bytes);
+        assert!(stage_from_bytes(&bytes, &sig, "1.2.3", &exe, &keys).is_err());
+        assert!(!new_path(&exe).exists());
+    }
+
+    #[tokio::test]
+    async fn sig_download_is_capped() {
+        let c = reqwest::Client::new();
+        assert!(download_capped(&c, &serve_once(vec![b'a'; 5000]).await, SIG_MAX_BYTES, false).await.is_err());
+        assert!(download_capped(&c, &serve_once(vec![b'a'; 100]).await, SIG_MAX_BYTES, false).await.is_ok());
     }
 
     #[cfg(unix)]
