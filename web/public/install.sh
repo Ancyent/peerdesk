@@ -9,6 +9,10 @@
 #   --update-interval <N><u>  how often the agent checks for updates
 #                             (units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h)
 #                             Valid range: 5m to 90d.
+#
+# Uninstall:
+#   sudo bash install.sh --uninstall           # remove the service and the agent binary
+#   sudo bash install.sh --uninstall --purge   # also delete the peer ID, config and log
 
 set -euo pipefail
 
@@ -16,6 +20,11 @@ set -euo pipefail
 # it is not a supported install option - real installs use /usr/local/bin.
 INSTALL_DIR="${PEERDESK_INSTALL_DIR:-/usr/local/bin}"
 BINARY_NAME="peerdesk-agent"
+# Likewise test-only: where the service keeps its identity/config (HOME=/root in
+# the unit, see LINUX_SERVICE_HOME in the agent) and its log file.
+SERVICE_HOME="${PEERDESK_SERVICE_HOME:-/root}"
+LOG_FILE="${PEERDESK_LOG_FILE:-/var/log/peerdesk-agent.log}"
+UNIT_FILE="/etc/systemd/system/peerdesk-agent.service"
 
 API_KEY=""
 SERVER=""
@@ -24,6 +33,8 @@ HEADLESS=0
 GUI=0
 NO_AUTO_UPDATE=0
 UPDATE_INTERVAL=""
+UNINSTALL=0
+PURGE=0
 
 INTERVAL_HELP="units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h"
 
@@ -61,6 +72,8 @@ while [[ $# -gt 0 ]]; do
     --headless)   HEADLESS=1 ;;
     --gui)        GUI=1 ;;
     --no-auto-update) NO_AUTO_UPDATE=1 ;;
+    --uninstall)  UNINSTALL=1 ;;
+    --purge)      PURGE=1 ;;
     --update-interval=*) validate_update_interval "${arg#*=}" ;;
     --update-interval)
       if [[ $# -lt 2 ]]; then
@@ -74,6 +87,47 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+
+if [[ "$PURGE" -eq 1 && "$UNINSTALL" -eq 0 ]]; then
+  echo "ERROR: --purge only applies together with --uninstall." >&2
+  exit 1
+fi
+
+# -- Uninstall -----------------------------------------------------------------
+if [[ "$UNINSTALL" -eq 1 ]]; then
+  if [[ $EUID -ne 0 ]]; then
+    echo "Run as root: sudo bash $0 $*"
+    exit 1
+  fi
+  AGENT="${INSTALL_DIR}/${BINARY_NAME}"
+  if [[ -x "$AGENT" ]]; then
+    echo "==> Removing the systemd service..."
+    if ! "$AGENT" --uninstall-service; then
+      echo "ERROR: '${AGENT} --uninstall-service' failed; nothing else was removed." >&2
+      exit 1
+    fi
+  elif [[ -f "$UNIT_FILE" ]]; then
+    # Binary already gone: remove the registration directly.
+    echo "==> ${AGENT} is missing; removing the service unit directly..."
+    systemctl stop peerdesk-agent 2>/dev/null || true
+    systemctl disable peerdesk-agent 2>/dev/null || true
+    rm -f "$UNIT_FILE"
+    systemctl daemon-reload 2>/dev/null || true
+  fi
+  # The binary plus everything the self-updater keeps beside it.
+  echo "==> Removing ${AGENT}..."
+  rm -f "$AGENT" "${AGENT}.old" "${AGENT}.new" "${AGENT}.bad" "${INSTALL_DIR}/${BINARY_NAME}.update-state.json"
+  if [[ "$PURGE" -eq 1 ]]; then
+    echo "==> Removing ${SERVICE_HOME}/.config/peerdesk (peer ID, config) and ${LOG_FILE}..."
+    rm -rf "${SERVICE_HOME}/.config/peerdesk"
+    rm -f "$LOG_FILE"
+  else
+    echo "    Kept ${SERVICE_HOME}/.config/peerdesk (peer ID, config): a reinstall keeps the same machine."
+    echo "    Add --purge to delete it too."
+  fi
+  echo "PeerDesk Agent uninstalled."
+  exit 0
+fi
 
 # Auto-detect GUI vs headless when neither flag is given.
 # The full agent links libxdo/pipewire/X11 and won't even load on a headless box.

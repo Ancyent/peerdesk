@@ -480,6 +480,21 @@ curl -sSL https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy/install.ps1))) -Server "https://your-server.com" -ApiKey "YOUR_TOKEN"
 ```
 
+### Uninstall
+```bash
+# Linux: remove the service, the binary and its update leftovers
+curl -sSL https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy/install.sh | sudo bash -s -- --uninstall
+# ... add --purge to also delete the peer ID, config and log (/root/.config/peerdesk, /var/log/peerdesk-agent.log)
+```
+
+```powershell
+# Windows: remove the service, firewall rule and program files (-Purge also deletes %ProgramData%\PeerDesk)
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy/install.ps1))) -Uninstall
+```
+
+Without `--purge` / `-Purge` the peer ID is kept, so a reinstall comes back as the same machine.
+`peerdesk-agent --uninstall-service` on its own removes only the service registration (and update leftovers), not the binary.
+
 ### Automatic updates
 The agent updates itself by default: it checks your server for a new signed
 release, installs it only when no viewer session is active, and restarts.

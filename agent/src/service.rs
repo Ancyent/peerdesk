@@ -224,10 +224,16 @@ fn unit_exe(unit: &str) -> Option<std::path::PathBuf> {
 }
 
 /// Remove what a self-update leaves beside `exe`: the previous binary
-/// (`.old`) and an unfinished download (`.new`). Missing files are fine.
-#[cfg(target_os = "linux")]
+/// (`.old`), an unfinished download (`.new`), a rolled-back image (`.bad`) and
+/// the rollback state. Missing files are fine.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn remove_update_leftovers(exe: &std::path::Path) {
-    for p in [crate::update::stage::old_path(exe), crate::update::stage::new_path(exe)] {
+    for p in [
+        crate::update::stage::old_path(exe),
+        crate::update::stage::new_path(exe),
+        crate::update::boot::bad_path(exe),
+        crate::update::boot::state_path(exe),
+    ] {
         match std::fs::remove_file(&p) {
             Ok(()) => println!("Removed: {}", p.display()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -341,6 +347,9 @@ fn uninstall_windows_service() -> Result<()> {
         );
     }
     run_cmd("sc", &["delete", SERVICE_NAME])?;
+    if let Ok(exe) = std::env::current_exe() {
+        remove_update_leftovers(&exe);
+    }
     println!("Service '{SERVICE_NAME}' removed.");
     Ok(())
 }
@@ -549,10 +558,14 @@ mod tests {
         std::fs::write(&exe, "bin").unwrap();
         std::fs::write(crate::update::stage::old_path(&exe), "old").unwrap();
         std::fs::write(crate::update::stage::new_path(&exe), "new").unwrap();
+        std::fs::write(crate::update::boot::bad_path(&exe), "bad").unwrap();
+        std::fs::write(crate::update::boot::state_path(&exe), "{}").unwrap();
         remove_update_leftovers(&exe);
         assert!(exe.exists(), "the binary itself is not ours to remove");
         assert!(!crate::update::stage::old_path(&exe).exists());
         assert!(!crate::update::stage::new_path(&exe).exists());
+        assert!(!crate::update::boot::bad_path(&exe).exists());
+        assert!(!crate::update::boot::state_path(&exe).exists());
         remove_update_leftovers(&exe); // nothing left: no panic
     }
 

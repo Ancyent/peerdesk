@@ -279,3 +279,81 @@ def test_ps1_has_auto_update_params_and_validates_first(script):
 def test_installer_copies_are_identical():
     assert (REPO / "web/public/install.sh").read_bytes() == (REPO / "scripts/deploy/install.sh").read_bytes()
     assert (REPO / "web/public/install.ps1").read_bytes() == (REPO / "scripts/deploy/install.ps1").read_bytes()
+
+
+def _uninstall_env(tmp_path, agent_exit=0):
+    """An installed-looking tree: agent stub (records its args), update
+    leftovers, service config and log. curl must never be called."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    curl = bindir / "curl"
+    curl.write_text(f"#!/bin/sh\ntouch {tmp_path / 'curl-called'}\nexit 1\n")
+    curl.chmod(0o755)
+    inst = tmp_path / "inst"
+    inst.mkdir()
+    record = tmp_path / "record.txt"
+    agent = inst / "peerdesk-agent"
+    agent.write_text(f'#!/bin/sh\necho "$@" >> {record}\nexit {agent_exit}\n')
+    agent.chmod(0o755)
+    for name in ["peerdesk-agent.old", "peerdesk-agent.new", "peerdesk-agent.bad",
+                 "peerdesk-agent.update-state.json"]:
+        (inst / name).write_text("x")
+    home = tmp_path / "svc-home"
+    (home / ".config/peerdesk").mkdir(parents=True)
+    (home / ".config/peerdesk/config.json").write_text("{}")
+    log = tmp_path / "agent.log"
+    log.write_text("log")
+    env = {
+        "PATH": f"{bindir}:/usr/bin:/bin",
+        "PEERDESK_INSTALL_DIR": str(inst),
+        "PEERDESK_SERVICE_HOME": str(home),
+        "PEERDESK_LOG_FILE": str(log),
+        "HOME": str(tmp_path),
+    }
+    return env, inst, home, log, record
+
+
+def _sh(script, env, *args):
+    return subprocess.run(["bash", str(script), *args], capture_output=True, text=True, env=env)
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.parent.name)
+def test_sh_uninstall_removes_service_binary_and_leftovers_but_keeps_identity(script, tmp_path):
+    env, inst, home, log, record = _uninstall_env(tmp_path)
+    res = _sh(script, env, "--uninstall")
+    assert res.returncode == 0, res.stderr
+    assert "--uninstall-service" in record.read_text()
+    assert list(inst.iterdir()) == [], "binary and every update leftover are gone"
+    assert (home / ".config/peerdesk/config.json").exists(), "a reinstall keeps the same machine"
+    assert log.exists()
+    assert not (tmp_path / "curl-called").exists(), "uninstall downloads nothing"
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.parent.name)
+def test_sh_uninstall_purge_also_deletes_identity_and_log(script, tmp_path):
+    env, inst, home, log, _ = _uninstall_env(tmp_path)
+    res = _sh(script, env, "--uninstall", "--purge")
+    assert res.returncode == 0, res.stderr
+    assert list(inst.iterdir()) == []
+    assert not (home / ".config/peerdesk").exists()
+    assert not log.exists()
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.parent.name)
+def test_sh_purge_without_uninstall_is_refused(script, tmp_path):
+    env, inst, home, _, record = _uninstall_env(tmp_path)
+    res = _sh(script, env, "--purge", "--server=http://server.test")
+    assert res.returncode != 0
+    assert "--purge only applies together with --uninstall" in res.stderr
+    assert (inst / "peerdesk-agent").exists() and (home / ".config/peerdesk").exists()
+    assert not record.exists()
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.parent.name)
+def test_sh_uninstall_stops_when_the_service_cannot_be_removed(script, tmp_path):
+    env, inst, home, _, _ = _uninstall_env(tmp_path, agent_exit=1)
+    res = _sh(script, env, "--uninstall", "--purge")
+    assert res.returncode != 0
+    assert "nothing else was removed" in res.stderr
+    assert (inst / "peerdesk-agent").exists()
+    assert (home / ".config/peerdesk").exists()
