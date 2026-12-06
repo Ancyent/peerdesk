@@ -12,6 +12,8 @@
 
 set -euo pipefail
 
+# PEERDESK_INSTALL_DIR is for tests only (they install into a temp dir);
+# it is not a supported install option - real installs use /usr/local/bin.
 INSTALL_DIR="${PEERDESK_INSTALL_DIR:-/usr/local/bin}"
 BINARY_NAME="peerdesk-agent"
 

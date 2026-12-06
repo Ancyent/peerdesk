@@ -307,8 +307,11 @@ Know before you run it:
   agents from this builder accept updates only from this builder. Under
   compose the key lives in the `agent_signing_key` volume; set
   `AGENT_SIGNING_KEY_DIR=/srv/keys` (a host directory) to keep it next to the
-  updater key instead. **Back it up**: with a new key, already installed
-  agents reject every later update until they are reinstalled. Outside
+  updater key instead. The builder runs as root, so the key is created
+  root-owned with mode 600 in that host directory: copy it out as root.
+  **Back it up**: losing it (or replacing it) means the agents this builder
+  already built can never auto-update again - every later update fails their
+  signature check until each one is reinstalled. Outside
   compose, `build.sh` keeps it beside `UPDATER_KEY_PATH`, or at
   `AGENT_SIGNING_KEY_PATH` when set.
 - The Windows installers it produces (`.msi` and `-setup.exe`) install the

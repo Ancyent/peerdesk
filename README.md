@@ -502,6 +502,28 @@ curl -sSL https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy
 Interval format: units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h.
 Allowed range is 5m to 90d. Invalid values are rejected before anything is downloaded.
 Automatic updates need the standard installers; the `scripts/install-agent.sh` install cannot update itself.
+A host installed with `--no-auto-update` / `-NoAutoUpdate` is turned back on from the dashboard (machine card); a plain reinstall keeps it off.
+
+**Rolling back a bad update by hand.** The agent keeps the binary it replaced
+next to the new one. To go back to it:
+
+```bash
+# Linux (default install dir /usr/local/bin)
+sudo systemctl stop peerdesk-agent
+sudo mv /usr/local/bin/peerdesk-agent.old /usr/local/bin/peerdesk-agent
+sudo systemctl start peerdesk-agent
+```
+
+```powershell
+# Windows (as Administrator)
+Stop-Service peerdesk-agent
+Move-Item -Force "$env:ProgramFiles\PeerDesk\peerdesk-agent.old.exe" "$env:ProgramFiles\PeerDesk\peerdesk-agent.exe"
+Start-Service peerdesk-agent
+```
+
+With automatic updates on, the agent installs the newer release again on its
+next check; turn automatic updates off for that machine in the dashboard first
+if the release itself is the problem.
 
 ### Manual / portable
 ```bash
