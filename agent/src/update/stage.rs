@@ -131,7 +131,10 @@ pub(crate) fn plan(d: &Decision) -> Option<(String, ReleaseAsset)> {
             tracing::info!("update available but no asset for this platform");
             None
         }
-        Decision::UpToDate => None,
+        Decision::UpToDate => {
+            tracing::info!("auto-update: up to date (v{AGENT_VERSION})");
+            None
+        }
     }
 }
 

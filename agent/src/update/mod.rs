@@ -87,16 +87,15 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     }
 }
 
-/// Exit code that asks a supervisor (systemd, the Windows SCM) to start the
-/// freshly swapped-in binary.
+/// Exit code that asks a supervisor to start the freshly swapped-in binary:
+/// the Windows SCM (recovery actions) always, and systemd only when exec
+/// fails on Linux (see [`exit_after_failed_exec`]).
 pub const UPDATE_RESTART_EXIT_CODE: i32 = 75;
 
 /// How a self-updating agent starts its new binary after a swap.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RestartPlan {
-    /// Exit with [`UPDATE_RESTART_EXIT_CODE`]; the supervisor restarts us.
-    ExitForSupervisor,
-    /// Replace this process with the new binary (same args).
+    /// Replace this process with the new binary (same PID, same args).
     ExecSelf,
     /// Start the new binary (same args), then exit 0.
     SpawnAndExit,
@@ -110,15 +109,23 @@ pub fn under_systemd(invocation_id_present: bool, ppid: u32) -> bool {
     invocation_id_present && ppid == 1
 }
 
-/// `under_systemd`: see [`under_systemd`].
-pub fn restart_plan(is_windows: bool, under_systemd: bool) -> RestartPlan {
+/// Linux always execs in place, under systemd too: exec keeps the PID, so the
+/// unit (Type=simple) sees no exit and its restart back-off never grows, as it
+/// would if every update exited non-zero. Windows has no exec.
+pub fn restart_plan(is_windows: bool) -> RestartPlan {
     if is_windows {
         RestartPlan::SpawnAndExit
-    } else if under_systemd {
-        RestartPlan::ExitForSupervisor
     } else {
         RestartPlan::ExecSelf
     }
+}
+
+/// When exec of the new binary failed: under systemd, exit with
+/// [`UPDATE_RESTART_EXIT_CODE`] so `Restart=on-failure` starts the new binary
+/// (better than running on as a swapped-out one). Otherwise nobody would
+/// restart us, so the error is returned instead.
+pub fn exit_after_failed_exec(under_systemd: bool) -> Option<i32> {
+    under_systemd.then_some(UPDATE_RESTART_EXIT_CODE)
 }
 
 /// The running executable's path, if it can be replaced in place. On Linux a
@@ -133,22 +140,26 @@ pub fn usable_exe(exe: std::io::Result<std::path::PathBuf>) -> Result<std::path:
 
 /// Start the swapped-in binary per [`restart_plan`]. Only returns on failure.
 pub fn restart_into_new_binary(exe: &std::path::Path) -> anyhow::Error {
-    #[cfg(unix)]
-    let ppid = std::os::unix::process::parent_id();
-    #[cfg(not(unix))]
-    let ppid = 0;
-    let systemd = under_systemd(std::env::var_os("INVOCATION_ID").is_some(), ppid);
-    let plan = restart_plan(cfg!(windows), systemd);
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    match plan {
-        RestartPlan::ExitForSupervisor => std::process::exit(UPDATE_RESTART_EXIT_CODE),
+    match restart_plan(cfg!(windows)) {
         RestartPlan::ExecSelf => {
             #[cfg(unix)]
             {
                 use std::os::unix::process::CommandExt;
                 // exec only returns on failure.
                 let e = std::process::Command::new(exe).args(&args).exec();
-                anyhow::anyhow!("exec {} failed: {e}", exe.display())
+                let err = anyhow::anyhow!("exec {} failed: {e}", exe.display());
+                let systemd = under_systemd(
+                    std::env::var_os("INVOCATION_ID").is_some(),
+                    std::os::unix::process::parent_id(),
+                );
+                if let Some(code) = exit_after_failed_exec(systemd) {
+                    tracing::error!("{err}; exiting {code} so systemd restarts the agent");
+                    // Let the non-blocking file logger write the line above.
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    std::process::exit(code);
+                }
+                err
             }
             #[cfg(not(unix))]
             {
@@ -313,13 +324,19 @@ mod tests {
 
     #[test]
     fn restart_plan_per_mode() {
-        assert_eq!(UPDATE_RESTART_EXIT_CODE, 75);
-        // Under systemd the unit restarts us (Restart=on-failure on exit 75).
-        assert_eq!(restart_plan(false, true), RestartPlan::ExitForSupervisor);
-        assert_eq!(restart_plan(false, false), RestartPlan::ExecSelf);
+        // Linux always execs in place, systemd included: exec keeps the PID,
+        // so the unit sees no exit and its restart back-off never grows.
+        assert_eq!(restart_plan(false), RestartPlan::ExecSelf);
         // Windows has no exec: start the new binary, then leave.
-        assert_eq!(restart_plan(true, false), RestartPlan::SpawnAndExit);
-        assert_eq!(restart_plan(true, true), RestartPlan::SpawnAndExit);
+        assert_eq!(restart_plan(true), RestartPlan::SpawnAndExit);
+    }
+
+    #[test]
+    fn failed_exec_falls_back_to_the_unit_restart_only_under_systemd() {
+        assert_eq!(UPDATE_RESTART_EXIT_CODE, 75);
+        assert_eq!(exit_after_failed_exec(true), Some(UPDATE_RESTART_EXIT_CODE));
+        // Nobody would restart a foreground agent: report the error instead.
+        assert_eq!(exit_after_failed_exec(false), None);
     }
 
     #[test]
@@ -329,10 +346,6 @@ mod tests {
         // exiting 75 there would leave nobody to restart us.
         assert!(!under_systemd(true, 4242));
         assert!(!under_systemd(false, 1));
-        assert_eq!(
-            restart_plan(false, under_systemd(true, 4242)),
-            RestartPlan::ExecSelf
-        );
     }
 
     #[test]
