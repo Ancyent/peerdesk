@@ -32,7 +32,15 @@
     "connect": "⚡ Conectează",
     "connectSaved": "⚡ Conectează 🔑",
     "forgetPassword": "Uită parola salvată",
-    "deleteMachine": "Șterge mașina"
+    "deleteMachine": "Șterge mașina",
+    "update": {
+      "version": "Agent: {{version}}",
+      "auto": "Actualizări automate",
+      "save": "Salvează",
+      "units": "unități: m (minute), h (ore), d (zile), w (săptămâni); ex. 30m, 24h, 7d, 2w; implicit 24h",
+      "invalid": "Interval invalid (min 5m, max 90d). {{units}}",
+      "saveInterval": "Salvează intervalul de verificare"
+    }
   },
   "keyFilter": {
     "showing": "Arăt mașinile unei singure chei API",

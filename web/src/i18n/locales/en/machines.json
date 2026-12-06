@@ -32,7 +32,15 @@
     "connect": "⚡ Connect",
     "connectSaved": "⚡ Connect 🔑",
     "forgetPassword": "Forget saved password",
-    "deleteMachine": "Delete machine"
+    "deleteMachine": "Delete machine",
+    "update": {
+      "version": "Agent: {{version}}",
+      "auto": "Automatic updates",
+      "save": "Save",
+      "units": "units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h",
+      "invalid": "Invalid interval (min 5m, max 90d). {{units}}",
+      "saveInterval": "Save check interval"
+    }
   },
   "keyFilter": {
     "showing": "Showing machines for one API key",
