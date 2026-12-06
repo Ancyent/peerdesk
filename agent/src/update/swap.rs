@@ -34,12 +34,37 @@ fn install(staged: &Staged, exe: &Path, old: &Path) -> anyhow::Result<()> {
 
 #[cfg(not(unix))]
 fn install(staged: &Staged, exe: &Path, old: &Path) -> anyhow::Result<()> {
-    std::fs::rename(exe, old).context("moving current binary aside")?;
-    if let Err(e) = std::fs::rename(&staged.path, exe) {
-        if let Err(r) = std::fs::rename(old, exe) {
-            return Err(anyhow::anyhow!(
-                "installing new binary failed ({e}); restoring the old one also failed ({r})"
-            ));
+    install_moving_aside(
+        &staged.path,
+        exe,
+        old,
+        |a, b| std::fs::rename(a, b),
+        |a, b| std::fs::copy(a, b).map(|_| ()),
+    )
+}
+
+/// The Windows install, with the file operations injected (tested on every
+/// platform). `exe` moves aside to `old`, `new` takes its place; if that fails
+/// the old binary is put back, by rename or, failing that, by copy.
+#[cfg_attr(unix, allow(dead_code))]
+fn install_moving_aside(
+    new: &Path,
+    exe: &Path,
+    old: &Path,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+    copy: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> anyhow::Result<()> {
+    rename(exe, old).context("moving current binary aside")?;
+    if let Err(e) = rename(new, exe) {
+        if let Err(r) = rename(old, exe) {
+            // Last resort: a copy of the old binary, so the service can start.
+            if let Err(c) = copy(old, exe) {
+                return Err(anyhow::anyhow!(
+                    "installing new binary failed ({e}); restoring the old one also failed \
+                     (rename: {r}; copy: {c})"
+                ));
+            }
+            return Err(e).context("installing new binary (old binary copied back)");
         }
         return Err(e).context("installing new binary (old binary restored)");
     }
@@ -141,6 +166,42 @@ mod tests {
         let st = Staged { path: super::super::stage::new_path(&exe), version: "9".into() };
         assert!(swap_in(&st, &exe).is_err());
         assert!(exe.exists());
+    }
+
+    /// Windows path: installing fails and so does renaming the old binary
+    /// back; it is then copied back so the service still has an exe to start.
+    #[test]
+    fn moving_aside_falls_back_to_copy_when_restore_rename_fails() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("peerdesk-agent.exe");
+        let old = d.path().join("peerdesk-agent.old.exe");
+        let new = d.path().join("peerdesk-agent.new.exe");
+        fs::write(&exe, "v1").unwrap();
+        fs::write(&new, "v2").unwrap();
+        let rename = |a: &Path, b: &Path| {
+            if a == exe.as_path() {
+                fs::rename(a, b)
+            } else {
+                Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "locked"))
+            }
+        };
+        let copy = |a: &Path, b: &Path| fs::copy(a, b).map(|_| ());
+        let r = install_moving_aside(&new, &exe, &old, rename, copy);
+        assert!(r.is_err());
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "v1");
+    }
+
+    #[test]
+    fn moving_aside_installs_new() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("peerdesk-agent.exe");
+        let old = d.path().join("peerdesk-agent.old.exe");
+        let new = d.path().join("peerdesk-agent.new.exe");
+        fs::write(&exe, "v1").unwrap();
+        fs::write(&new, "v2").unwrap();
+        install_moving_aside(&new, &exe, &old, |a, b| fs::rename(a, b), |_, _| unreachable!()).unwrap();
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "v2");
+        assert_eq!(fs::read_to_string(&old).unwrap(), "v1");
     }
 
     #[test]

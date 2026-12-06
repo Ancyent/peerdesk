@@ -214,11 +214,41 @@ fn install_systemd(exe_path: &str) -> Result<()> {
     Ok(())
 }
 
+/// The agent binary a unit written by [`build_systemd_unit`] starts.
+#[cfg(target_os = "linux")]
+fn unit_exe(unit: &str) -> Option<std::path::PathBuf> {
+    unit.lines()
+        .find_map(|l| l.trim().strip_prefix("ExecStart="))
+        .and_then(|cmd| cmd.split_whitespace().next())
+        .map(std::path::PathBuf::from)
+}
+
+/// Remove what a self-update leaves beside `exe`: the previous binary
+/// (`.old`) and an unfinished download (`.new`). Missing files are fine.
+#[cfg(target_os = "linux")]
+fn remove_update_leftovers(exe: &std::path::Path) {
+    for p in [crate::update::stage::old_path(exe), crate::update::stage::new_path(exe)] {
+        match std::fs::remove_file(&p) {
+            Ok(()) => println!("Removed: {}", p.display()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => eprintln!("Cannot remove {}: {e}", p.display()),
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn uninstall_systemd() -> Result<()> {
     run_cmd("systemctl", &["stop", SERVICE_NAME]).ok();
     run_cmd("systemctl", &["disable", SERVICE_NAME]).ok();
     let unit_path = SYSTEMD_UNIT_PATH;
+    // The binary the unit starts (else this one): its update leftovers go too.
+    let exe = std::fs::read_to_string(unit_path)
+        .ok()
+        .and_then(|u| unit_exe(&u))
+        .or_else(|| std::env::current_exe().ok());
+    if let Some(exe) = exe {
+        remove_update_leftovers(&exe);
+    }
     if std::path::Path::new(unit_path).exists() {
         std::fs::remove_file(unit_path)
             .with_context(|| format!("Cannot remove {unit_path} — run as root"))?;
@@ -498,6 +528,32 @@ mod tests {
             crate::machine::default_dir(),
             std::path::Path::new(LINUX_SERVICE_HOME).join(".config").join("peerdesk")
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn unit_exe_reads_execstart() {
+        let unit = build_systemd_unit("/usr/local/bin/peerdesk-agent");
+        assert_eq!(
+            unit_exe(&unit),
+            Some(std::path::PathBuf::from("/usr/local/bin/peerdesk-agent"))
+        );
+        assert_eq!(unit_exe("[Service]\nType=simple\n"), None);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn uninstall_removes_update_leftovers() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("peerdesk-agent");
+        std::fs::write(&exe, "bin").unwrap();
+        std::fs::write(crate::update::stage::old_path(&exe), "old").unwrap();
+        std::fs::write(crate::update::stage::new_path(&exe), "new").unwrap();
+        remove_update_leftovers(&exe);
+        assert!(exe.exists(), "the binary itself is not ours to remove");
+        assert!(!crate::update::stage::old_path(&exe).exists());
+        assert!(!crate::update::stage::new_path(&exe).exists());
+        remove_update_leftovers(&exe); // nothing left: no panic
     }
 
     #[test]

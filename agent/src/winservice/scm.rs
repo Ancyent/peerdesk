@@ -157,6 +157,10 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
         )
         .context("set RUNNING")?;
         tracing::info!("service started (pid {})", std::process::id());
+        // No helper runs yet: a viewer_active (or connected) left by one that
+        // died with the previous service run is stale, and would hold back
+        // updates until a new helper rewrites status.json.
+        mark_offline();
         spawn_update_thread(wake.clone(), update_tx);
         let r = supervise(wake.0, &rx);
         let _ = set(ServiceState::StopPending, ServiceControlAccept::empty(), ServiceExitCode::Win32(0));
@@ -181,7 +185,7 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
 
 /// How often the service re-reads the update policy the helper persists from
 /// the server's heartbeat answer.
-const POLICY_REFRESH: Duration = Duration::from_secs(5 * 60);
+const POLICY_REFRESH: Duration = Duration::from_secs(60);
 
 /// Run the update loop on its own thread and runtime. When a new binary has
 /// been swapped in, wake [`supervise`] with [`Ctl::Updated`]. The helper is

@@ -71,6 +71,13 @@ pub async fn run_update_loop_with(
     session_active: impl Fn() -> bool,
     pick: impl Fn(Duration, Duration) -> Duration,
 ) -> Staged {
+    if !super::version_parses(super::AGENT_VERSION) {
+        // Built from a non-semver tag: no release can ever compare as newer.
+        tracing::warn!(
+            "auto-update: this build's version '{}' is not major.minor.patch; it will never update",
+            super::AGENT_VERSION
+        );
+    }
     let jittered = |base: Duration| pick(base - base / 10, base + base / 10);
     let first_check = || Instant::now() + pick(FIRST_CHECK_MIN, FIRST_CHECK_MAX);
 
@@ -156,6 +163,12 @@ pub async fn run_update_loop_with(
                         break;
                     }
                 }
+            } else {
+                tracing::debug!(
+                    "auto-update: {} staged; a viewer session is active, re-checking in {}s",
+                    staged.version,
+                    SESSION_POLL.as_secs()
+                );
             }
             tokio::select! {
                 _ = tokio::time::sleep(SESSION_POLL) => {}

@@ -260,7 +260,11 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         service::install_service()?;
         return Ok(());
     }
+    let update_flags_given = cli.no_auto_update || cli.update_interval.is_some();
     if cli.uninstall_service {
+        if let Some(w) = update_flags_warning(update_flags_given, true, false) {
+            eprintln!("Warning: {w}");
+        }
         service::uninstall_service()?;
         return Ok(());
     }
@@ -283,6 +287,13 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         ConfigLocation::User { portable: cli.portable }
     };
     let config_path = Config::path_for(&location);
+    if let Some(w) = update_flags_warning(
+        update_flags_given,
+        false,
+        matches!(location, ConfigLocation::Machine(_)),
+    ) {
+        eprintln!("Warning: {w}");
+    }
     // An existing config keeps its password unless one is given: never show
     // (or derive the HMAC key from) a freshly generated one that was not stored.
     let run_pw = if cli.get_id || cli.reset_password {
@@ -406,6 +417,26 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
     .await
 }
 
+/// What to tell the user when `--no-auto-update` / `--update-interval` were
+/// given but will not be stored. `uninstall`: `--uninstall-service`;
+/// `machine_config`: the run acts on the service's config (`--get-id` /
+/// `--reset-password`), which only `--install-service` writes them to.
+fn update_flags_warning(flags_given: bool, uninstall: bool, machine_config: bool) -> Option<String> {
+    if !flags_given {
+        None
+    } else if uninstall {
+        Some("--no-auto-update / --update-interval have no effect with --uninstall-service".into())
+    } else if machine_config {
+        Some(
+            "--no-auto-update / --update-interval are not applied to the service's config \
+             here; reinstall with --install-service to change them, or use the dashboard"
+                .into(),
+        )
+    } else {
+        None
+    }
+}
+
 /// The machine config for `--get-id` / `--reset-password`. Missing means the
 /// service was never installed properly: say how to fix it instead of
 /// creating an identity in an unsecured directory.
@@ -439,6 +470,26 @@ mod tests {
     fn update_interval_flag_is_validated_with_units_in_the_error() {
         let err = Cli::try_parse_from(["peerdesk-agent", "--update-interval", "4m"]).unwrap_err();
         assert!(err.to_string().contains("units: m (minutes)"), "{err}");
+    }
+
+    #[test]
+    fn help_states_the_interval_units() {
+        use clap::CommandFactory;
+        let help = Cli::command().render_help().to_string();
+        assert!(help.contains(peerdesk_agent::update::INTERVAL_HELP), "{help}");
+    }
+
+    #[test]
+    fn update_flags_warning_only_when_they_have_no_effect() {
+        // No flags: nothing to say.
+        assert_eq!(update_flags_warning(false, false, false), None);
+        // Install and plain runs store them.
+        assert_eq!(update_flags_warning(true, false, false), None);
+        // Uninstall ignores them.
+        assert!(update_flags_warning(true, true, false).unwrap().contains("--uninstall-service"));
+        // --get-id / --reset-password on the service's config do not change it.
+        let w = update_flags_warning(true, false, true).unwrap();
+        assert!(w.contains("--install-service"), "{w}");
     }
 
     #[test]

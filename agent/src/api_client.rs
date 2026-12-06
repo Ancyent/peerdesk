@@ -172,10 +172,20 @@ fn heartbeat_request(
     peer_id: &str,
     online: bool,
 ) -> reqwest::RequestBuilder {
+    heartbeat_request_for(client, api_url, api_key, peer_id, online, AGENT_VERSION)
+}
+
+fn heartbeat_request_for(
+    client: &reqwest::Client,
+    api_url: &str,
+    api_key: &str,
+    peer_id: &str,
+    online: bool,
+    version: &str,
+) -> reqwest::RequestBuilder {
     client
-        .patch(format!("{}/machines/{}/heartbeat?online={}&version={}",
-            api_url, peer_id, online, AGENT_VERSION
-        ))
+        .patch(format!("{}/machines/{}/heartbeat", api_url, peer_id))
+        .query(&[("online", if online { "true" } else { "false" }), ("version", version)])
         .header("X-API-Key", api_key)
 }
 
@@ -278,6 +288,22 @@ mod tests {
             )
         );
         assert_eq!(req.headers().get("X-API-Key").unwrap(), "pd_key");
+    }
+
+    #[test]
+    fn the_heartbeat_encodes_the_version() {
+        let client = reqwest::Client::new();
+        let req = heartbeat_request_for(&client, "http://srv/api", "pd_key", "123456789", false, "1.0.0+a b&c=d")
+            .build()
+            .unwrap();
+        let pairs: Vec<(String, String)> = req.url().query_pairs().into_owned().collect();
+        assert_eq!(
+            pairs,
+            vec![
+                ("online".to_string(), "false".to_string()),
+                ("version".to_string(), "1.0.0+a b&c=d".to_string()),
+            ]
+        );
     }
 
     #[test]

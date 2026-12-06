@@ -72,6 +72,12 @@ fn parse_version(s: &str) -> Option<(u64, u64, u64)> {
     Some(v)
 }
 
+/// True when `v` is a `major.minor.patch` version this updater can compare.
+/// A build whose own version fails this can never see a newer release.
+pub fn version_parses(v: &str) -> bool {
+    parse_version(v).is_some()
+}
+
 /// True when `candidate` is a strictly newer `major.minor.patch` than `current`.
 /// Unparsable input on either side yields false.
 pub fn is_newer(candidate: &str, current: &str) -> bool {
@@ -234,6 +240,16 @@ pub fn decide(latest_json: &serde_json::Value, v: Variant, current: &str) -> Dec
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn version_parses_only_plain_semver() {
+        assert!(super::version_parses("0.6.8"));
+        assert!(super::version_parses("v1.2.3"));
+        assert!(!super::version_parses("nightly"));
+        assert!(!super::version_parses("0.6.8-rc1"));
+        assert!(!super::version_parses("0.6"));
+        assert!(!super::version_parses(""));
+    }
+
     use super::*;
     use serde_json::json;
     use std::time::Duration;

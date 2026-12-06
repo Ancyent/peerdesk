@@ -146,21 +146,7 @@ impl Config {
             std::fs::create_dir_all(parent)?;
         }
         let content = serde_json::to_string_pretty(self)?;
-        #[cfg(unix)]
-        {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(path)?
-                .write_all(content.as_bytes())?;
-        }
-        #[cfg(not(unix))]
-        std::fs::write(path, content)?;
-        Ok(())
+        write_atomic(path, content.as_bytes())
     }
 
     /// Returns the config file path.
@@ -272,9 +258,48 @@ impl Config {
     }
 }
 
-/// Generate a short, simple access password: 8 characters, lowercase letters
-/// and digits only — no special characters and no ambiguous look-alikes
-/// (0/o, 1/l/i removed) so it is easy to read out and type.
+/// Write `bytes` to `path` so a reader (or a crash) never sees a partial
+/// file: a temp file in the same directory is written, fsynced and renamed
+/// over `path`. Unix: the temp file is created 0600. Windows: it inherits the
+/// directory's ACL (the machine dir is SYSTEM/Administrators only), as the
+/// previous in-place write did for a new file.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = dir.join(format!(
+        ".{name}.{}.{}.tmp",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let result = (|| -> Result<()> {
+        let mut f = opts.open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return result;
+    }
+    #[cfg(unix)]
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+    Ok(())
+}
+
 /// Apply the `--no-auto-update` / `--update-interval` flags. Any flag given
 /// marks the policy explicit. The interval is stored in canonical form; an
 /// invalid one is ignored (the CLI value_parser already rejects it).
@@ -291,6 +316,9 @@ pub fn apply_update_flags(cfg: &mut Config, no_auto_update: bool, interval: Opti
     }
 }
 
+/// Generate a short, simple access password: 8 characters, lowercase letters
+/// and digits only — no special characters and no ambiguous look-alikes
+/// (0/o, 1/l/i removed) so it is easy to read out and type.
 pub fn generate_simple_password() -> String {
     const CHARS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
     let mut rng = rand::thread_rng();
@@ -541,6 +569,52 @@ mod tests {
     }
 
     use super::*;
+
+    fn sample_config() -> Config {
+        Config {
+            peer_id: "123456789".into(),
+            password_hash: "$2b$12$abc".into(),
+            server_url: None,
+            api_key: Some("pd_key".into()),
+            pending_token: None,
+            hmac_key: None,
+            auto_update: Some(false),
+            update_check_interval: Some("7d".into()),
+            update_policy_explicit: true,
+        }
+    }
+
+    /// A reader never sees a half-written config: the new content lands as a
+    /// new file renamed over the old one (new inode), with no temp file left.
+    #[cfg(unix)]
+    #[test]
+    fn save_replaces_the_file_atomically() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut cfg = sample_config();
+        cfg.save(&path).unwrap();
+        let before = std::fs::metadata(&path).unwrap().ino();
+        cfg.peer_id = "987654321".into();
+        cfg.save(&path).unwrap();
+        let meta = std::fs::metadata(&path).unwrap();
+        assert_ne!(meta.ino(), before, "saved in place, not via rename");
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert_eq!(Config::load(&path).unwrap().peer_id, "987654321");
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, vec!["config.json".to_string()]);
+    }
+
+    #[test]
+    fn save_creates_missing_parent_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a").join("b").join("config.json");
+        sample_config().save(&path).unwrap();
+        assert_eq!(Config::load(&path).unwrap().peer_id, "123456789");
+    }
 
     #[test]
     fn generates_9_digit_peer_id() {
