@@ -1,14 +1,15 @@
 import logging
 import os
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from deps import get_db, get_current_user, get_api_key, get_current_membership
 from models import User, Machine, ApiKey, Company, Location, Group, Membership, SavedConnectPassword, utcnow
 from schemas import (
     MachineRegister, MachineOut, MachinePlacement, MachineRegisterViaKey,
-    MachineApprovalStatus, SavedPasswordIn, SavedPasswordOut,
+    MachineApprovalStatus, SavedPasswordIn, SavedPasswordOut, MachineUpdatePolicy,
 )
 from crypto_box import encrypt_secret, decrypt_secret
 from access import assert_admin
@@ -30,7 +31,10 @@ ONLINE_STALE_AFTER = timedelta(seconds=90)
 def _apply_online(machines):
     now = datetime.now(timezone.utc)
     for m in machines:
-        m.is_online = m.last_seen_at is not None and (now - m.last_seen_at) < ONLINE_STALE_AFTER
+        seen = m.last_seen_at
+        if seen is not None and seen.tzinfo is None:   # SQLite hands back naive UTC
+            seen = seen.replace(tzinfo=timezone.utc)
+        m.is_online = seen is not None and (now - seen) < ONLINE_STALE_AFTER
     return machines
 
 
@@ -109,6 +113,20 @@ async def _account_id_for_creator(db: AsyncSession, user_id: str) -> str:
     return membership.account_id
 
 
+def _apply_register_policy(machine: Machine, body: MachineRegisterViaKey) -> None:
+    """Store what the agent reports. The policy fields are written only while
+    unset, so a re-register does not undo the dashboard, unless the agent says
+    the values were set explicitly (installer flags)."""
+    if body.agent_version:
+        machine.agent_version = body.agent_version
+    if body.update_policy_explicit or machine.auto_update is None:
+        if body.auto_update is not None:
+            machine.auto_update = body.auto_update
+    if body.update_policy_explicit or machine.update_check_interval is None:
+        if body.update_check_interval is not None:
+            machine.update_check_interval = body.update_check_interval
+
+
 @router.post("/register", response_model=MachineOut, status_code=201)
 async def register_machine_via_key(
     body: MachineRegisterViaKey,
@@ -139,6 +157,7 @@ async def register_machine_via_key(
 
         existing.api_key_id = api_key.id
         existing.name = body.name
+        _apply_register_policy(existing, body)
         if body.os:
             existing.os = body.os
         # Reinstalling must not demote a machine that was already approved; an
@@ -161,6 +180,7 @@ async def register_machine_via_key(
         api_key_id=api_key.id,
         approval_status=status,
     )
+    _apply_register_policy(machine, body)
     db.add(machine)
     await db.commit()
     await db.refresh(machine)
@@ -356,10 +376,11 @@ async def get_saved_password(
     return SavedPasswordOut(password=password)
 
 
-@router.patch("/{peer_id}/heartbeat", status_code=204)
+@router.patch("/{peer_id}/heartbeat", status_code=204, response_model=None)
 async def machine_heartbeat(
     peer_id: str,
     online: bool = True,
+    version: str | None = Query(None, max_length=32),
     db: AsyncSession = Depends(get_db),
     x_api_key: str | None = Header(None, alias="X-API-Key"),
 ):
@@ -385,7 +406,37 @@ async def machine_heartbeat(
     if machine:
         machine.is_online = online
         machine.last_seen_at = datetime.now(timezone.utc)
+        if version:
+            machine.agent_version = version
         await db.commit()
+        if x_api_key is not None:
+            return JSONResponse({
+                "auto_update": True if machine.auto_update is None else machine.auto_update,
+                "update_check_interval": machine.update_check_interval or "24h",
+            })
+    return Response(status_code=204)
+
+
+@router.patch("/{machine_id}/update-policy", response_model=MachineOut)
+async def set_update_policy(
+    machine_id: str,
+    body: MachineUpdatePolicy,
+    db: AsyncSession = Depends(get_db),
+    membership: Membership = Depends(get_current_membership),
+):
+    assert_admin(membership)
+    machine = (await db.execute(
+        access.visible_machines(membership).where(Machine.id == machine_id)
+    )).scalar_one_or_none()
+    if not machine:
+        raise HTTPException(404, "Machine not found")
+    if body.auto_update is not None:
+        machine.auto_update = body.auto_update
+    if body.update_check_interval is not None:
+        machine.update_check_interval = body.update_check_interval
+    await db.commit()
+    await db.refresh(machine)
+    return await _to_machine_out(db, membership, machine)
 
 
 @router.patch("/{machine_id}/placement", response_model=MachineOut)
