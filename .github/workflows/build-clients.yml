@@ -43,6 +43,15 @@ jobs:
         run: cargo build -p peerdesk-agent --release --no-default-features
       - name: Rename headless binary
         run: cp target/release/peerdesk-agent peerdesk-agent-linux-x86_64-headless-${{ github.ref_name }}
+      # The headless build links no desktop libraries, so it runs here: prove
+      # the version stamp reached the binary. Done in this job, which holds no
+      # secrets, and never in sign-agents, which holds the release key.
+      - name: Check agent version
+        run: |
+          got="$(./peerdesk-agent-linux-x86_64-headless-${{ github.ref_name }} --version)"
+          want="peerdesk-agent ${PEERDESK_VERSION}"
+          [ "$got" = "$want" ] || { echo "::error::agent reports '$got', expected '$want'"; exit 1; }
+          echo "agent reports $got"
       - uses: actions/upload-artifact@v4
         with:
           name: agent-linux
@@ -98,6 +107,24 @@ jobs:
           pattern: agent-*
           path: unsigned
           merge-multiple: true
+      - name: Collect agents
+        run: |
+          set -euo pipefail
+          VER="${{ github.ref_name }}"
+          mkdir -p agents-signed
+          for name in \
+            "peerdesk-agent-linux-x86_64-${VER}" \
+            "peerdesk-agent-linux-x86_64-headless-${VER}" \
+            "peerdesk-agent-windows-x86_64-${VER}.exe"; do
+            [ -s "unsigned/$name" ] || { echo "::error::missing agent build: $name"; exit 1; }
+            cp "unsigned/$name" "agents-signed/$name"
+          done
+      # The only step holding the key, in a job that never executes a built
+      # binary (the version check runs in build-agent-linux, which holds no
+      # secrets), so nothing compiled into the agent gets a chance to read it.
+      # It writes the key to a private temp file, signs + verifies with openssl
+      # (scripts/sign-agent-assets.sh only reads the assets, never runs them),
+      # and deletes the file.
       - name: Sign and verify
         env:
           AGENT_SIGNING_KEY: ${{ secrets.AGENT_SIGNING_KEY }}
@@ -113,26 +140,11 @@ jobs:
             echo "::error::PEERDESK_AGENT_PUBKEYS in agent/src/update/pubkeys.rs is empty or unreadable."
             exit 1
           fi
-          VER="${{ github.ref_name }}"
-          mkdir -p agents-signed
-          for name in \
-            "peerdesk-agent-linux-x86_64-${VER}" \
-            "peerdesk-agent-linux-x86_64-headless-${VER}" \
-            "peerdesk-agent-windows-x86_64-${VER}.exe"; do
-            [ -s "unsigned/$name" ] || { echo "::error::missing agent build: $name"; exit 1; }
-            cp "unsigned/$name" "agents-signed/$name"
-          done
           KEYFILE="$(umask 077; mktemp)"
           trap 'rm -f "$KEYFILE"' EXIT
           printf '%s\n' "$AGENT_SIGNING_KEY" > "$KEYFILE"
           scripts/sign-agent-assets.sh "$KEYFILE" "$PUBKEYS" agents-signed/peerdesk-agent-*
           rm -f "$KEYFILE"
-          # The headless build links no desktop libraries, so it runs here:
-          # prove the version stamp reached the binary.
-          chmod +x agents-signed/peerdesk-agent-linux-x86_64-headless-"${VER}"
-          got="$(agents-signed/peerdesk-agent-linux-x86_64-headless-"${VER}" --version)"
-          want="peerdesk-agent ${VER#v}"
-          [ "$got" = "$want" ] || { echo "::error::agent reports '$got', expected '$want'"; exit 1; }
           ls -l agents-signed/
       - uses: actions/upload-artifact@v4
         with:

@@ -373,6 +373,22 @@ cp target/x86_64-pc-windows-gnu/release/peerdesk-agent.exe \
                                           "$STAGE/peerdesk-agent-windows-x86_64-${VERSION}.exe"
 unset PEERDESK_AGENT_PUBKEYS PEERDESK_VERSION
 
+# The version stamp travels through an environment variable and nothing fails
+# loudly if it does not arrive: the agent would report the crate version, and
+# the server would offer it the same update forever. The headless build links
+# no desktop libraries, so it can run here. It runs from a scratch copy, before
+# the signing step below reads the agent key.
+PROBE="$PKG/agent-version-probe"
+cp "$STAGE/peerdesk-agent-linux-x86_64-headless-${VERSION}" "$PROBE"
+chmod +x "$PROBE"
+AGENT_REPORTS="$("$PROBE" --version)"
+rm -f "$PROBE"
+[ "$AGENT_REPORTS" = "peerdesk-agent ${NUMERIC}" ] || {
+  echo "the built agent reports '${AGENT_REPORTS}', not 'peerdesk-agent ${NUMERIC}'" >&2
+  exit 1
+}
+echo "    agent reports ${NUMERIC}"
+
 # Signed here and verified against the public key the agents were just built
 # with; any failure stops the build (set -e), so no agent reaches the cache
 # without a .sig that agent will accept.
