@@ -406,7 +406,7 @@ async def machine_heartbeat(
     if machine:
         machine.is_online = online
         machine.last_seen_at = datetime.now(timezone.utc)
-        if version:
+        if version and x_api_key is not None:
             machine.agent_version = version
         await db.commit()
         if x_api_key is not None:

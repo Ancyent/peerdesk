@@ -16,7 +16,8 @@ def normalize_interval(s: str) -> str:
     """Validate and return the trimmed, lowercase form; ValueError otherwise."""
     text = s.strip().lower()
     parse_interval(text)
-    return text
+    # Canonical form (no leading zeros) so it always fits String(8).
+    return f"{int(text[:-1])}{text[-1]}"
 
 
 def parse_interval(s: str) -> int:

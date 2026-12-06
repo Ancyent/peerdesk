@@ -179,3 +179,28 @@ async def test_patch_policy_invalid_interval_422(client, auth_client):
     r = await auth_client.patch(f"/machines/{m['id']}/update-policy", json={"update_check_interval": "4m"})
     assert r.status_code == 422
     assert "units: m (minutes)" in r.text
+
+
+def test_normalize_strips_leading_zeros():
+    from update_interval import normalize_interval
+    assert normalize_interval("0000005m") == "5m"
+    assert normalize_interval(" 007D ") == "7d"
+
+
+@pytest.mark.asyncio
+async def test_leading_zero_interval_saved_canonical(client, auth_client):
+    key = await _key(auth_client)
+    out = await _register(client, key, update_check_interval="00000005m")
+    assert out["update_check_interval"] == "5m"
+    r = await auth_client.patch(
+        f"/machines/{out['id']}/update-policy", json={"update_check_interval": "0000007d"})
+    assert r.status_code == 200 and r.json()["update_check_interval"] == "7d"
+
+
+@pytest.mark.asyncio
+async def test_keyless_heartbeat_does_not_set_version(client, auth_client):
+    key = await _key(auth_client)
+    await _register(client, key, agent_version="1.0.0")
+    r = await client.patch(f"/machines/{PEER}/heartbeat", params={"version": "9.9.9"})
+    assert r.status_code == 204
+    assert (await auth_client.get("/machines")).json()[0]["agent_version"] == "1.0.0"
