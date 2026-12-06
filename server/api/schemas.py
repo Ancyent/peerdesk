@@ -1,6 +1,11 @@
 from datetime import datetime
 from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
+from update_interval import normalize_interval
+
+# Width of machines.agent_version; longer reports are truncated, not refused.
+AGENT_VERSION_MAX = 32
 
 SUPPORTED_LANGUAGES = {"en", "ro"}
 
@@ -55,7 +60,30 @@ class MachineOut(BaseModel):
     approval_status: str = "approved"
     api_key_id: Optional[str] = None
     has_saved_password: bool = False
+    auto_update: bool = True
+    update_check_interval: str = "24h"
+    agent_version: Optional[str] = None
     model_config = {"from_attributes": True}
+
+    @field_validator("auto_update", mode="before")
+    @classmethod
+    def _default_auto_update(cls, v):
+        return True if v is None else v
+
+    @field_validator("update_check_interval", mode="before")
+    @classmethod
+    def _default_interval(cls, v):
+        return "24h" if v is None else v
+
+
+class MachineUpdatePolicy(BaseModel):
+    auto_update: Optional[bool] = None
+    update_check_interval: Optional[str] = None
+
+    @field_validator("update_check_interval")
+    @classmethod
+    def _check_interval(cls, v):
+        return None if v is None else normalize_interval(v)
 
 
 class SavedPasswordIn(BaseModel):
@@ -222,6 +250,22 @@ class MachineRegisterViaKey(BaseModel):
     peer_id: str
     name: str = "My Machine"
     os: Optional[str] = None
+    agent_version: Optional[str] = None
+    auto_update: Optional[bool] = None
+    update_check_interval: Optional[str] = None
+    update_policy_explicit: bool = False
+
+    @field_validator("agent_version")
+    @classmethod
+    def _clip_version(cls, v):
+        # The column holds 32 chars; an odd build string must not cost the
+        # machine its registration.
+        return None if v is None else v[:AGENT_VERSION_MAX]
+
+    @field_validator("update_check_interval")
+    @classmethod
+    def _check_interval(cls, v):
+        return None if v is None else normalize_interval(v)
 
 
 class MachineApprovalStatus(BaseModel):

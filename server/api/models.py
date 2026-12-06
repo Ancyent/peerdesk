@@ -99,6 +99,11 @@ class Machine(Base):
         String, ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True
     )
 
+    # NULL policy = default (on / 24h), resolved when read.
+    auto_update: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    update_check_interval: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    agent_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
     api_key_rel: Mapped["ApiKey | None"] = relationship("ApiKey", back_populates="machines")
 
     def __init__(self, **kwargs):

@@ -384,6 +384,32 @@ async fn get_agent_status(
 
 // ── start_agent ───────────────────────────────────────────────────────────────
 
+/// The embedded agent's config. It never updates itself: the Tauri updater
+/// owns the desktop app's binary.
+#[cfg(not(target_os = "android"))]
+fn embedded_agent_config(
+    server_url: Option<String>,
+    api_key: Option<String>,
+    cast_only: bool,
+    approval_tx: tokio::sync::mpsc::Sender<ApprovalRequest>,
+    show_remote_cursor: bool,
+    permissions: tokio::sync::watch::Receiver<peerdesk_agent::permissions::Permissions>,
+) -> AgentConfig {
+    AgentConfig {
+        password: String::new(),
+        server_url,
+        api_key,
+        display_index: 0,
+        location: peerdesk_agent::config::ConfigLocation::User { portable: false },
+        cast_only,
+        approval_tx: Some(approval_tx),
+        show_remote_cursor,
+        permissions,
+        host_mode: peerdesk_agent::HostMode::User,
+        self_update: false,
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 async fn start_agent(
@@ -468,18 +494,14 @@ async fn start_agent(
         let mut s = state.lock().await;
         s.permissions_tx = Some(permissions_tx);
     }
-    let agent_cfg = AgentConfig {
-        password: String::new(),
-        server_url: cfg.server_url,
-        api_key: cfg.api_key,
-        display_index: 0,
-        location: peerdesk_agent::config::ConfigLocation::User { portable: false },
+    let agent_cfg = embedded_agent_config(
+        cfg.server_url,
+        cfg.api_key,
         cast_only,
-        approval_tx: Some(approval_tx),
-        show_remote_cursor: settings.show_remote_cursor,
-        permissions: permissions_rx,
-        host_mode: peerdesk_agent::HostMode::User,
-    };
+        approval_tx,
+        settings.show_remote_cursor,
+        permissions_rx,
+    );
 
     let state_arc = Arc::clone(state.inner());
     let handle = tokio::spawn(async move {
@@ -710,6 +732,9 @@ async fn reset_password(state: State<'_, SharedAgentState>) -> Result<String, St
             // would silently cancel this machine's pending enrollment.
             pending_token: cfg.pending_token,
             hmac_key: Some(peerdesk_agent::config::derive_hmac_key(&new_pw)),
+            auto_update: cfg.auto_update,
+            update_check_interval: cfg.update_check_interval,
+            update_policy_explicit: cfg.update_policy_explicit,
         }
         .save(&config_path)
         .map_err(|e| e.to_string())?;
@@ -984,6 +1009,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("settings.json")
+    }
+
+    #[test]
+    fn the_embedded_agent_never_self_updates() {
+        // The Tauri updater owns the desktop app's binary.
+        let (approval_tx, _rx) = tokio::sync::mpsc::channel(1);
+        let cfg = embedded_agent_config(
+            None,
+            None,
+            false,
+            approval_tx,
+            true,
+            peerdesk_agent::permissions::fixed(peerdesk_agent::permissions::Permissions::default()),
+        );
+        assert!(!cfg.self_update);
     }
 
     #[test]

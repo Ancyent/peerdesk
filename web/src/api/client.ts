@@ -94,6 +94,9 @@ export interface MachineOut {
   approval_status: string;   // "pending" | "approved" | "denied"
   api_key_id: string | null;
   has_saved_password: boolean;
+  auto_update: boolean;
+  update_check_interval: string;
+  agent_version: string | null;
 }
 
 export interface ApiKeyOut {
@@ -274,6 +277,12 @@ export const api = {
       request<void>(`/machines/${machineId}`, {
         method: 'DELETE',
         headers: authHeaders(token),
+      }),
+    setUpdatePolicy: (token: string, machineId: string, body: { auto_update?: boolean; update_check_interval?: string }) =>
+      request<MachineOut>(`/machines/${machineId}/update-policy`, {
+        method: 'PATCH',
+        headers: authHeaders(token),
+        body: JSON.stringify(body),
       }),
     getSavedPassword: (token: string, machineId: string) =>
       request<{ password: string }>(`/machines/${machineId}/saved-password`, {

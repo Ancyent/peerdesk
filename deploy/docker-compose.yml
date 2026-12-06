@@ -169,9 +169,16 @@ services:
       - release_cache:/var/lib/peerdesk/releases
       - ${UPDATER_KEY_PATH:-/dev/null}:/keys/updater.key:ro
       - ${BRAND_DIR:-/dev/null}:/brand:ro
+      # The agent signing key (created on the first build). It must outlive
+      # `run --rm`: agents built here trust only this key, so a new one per
+      # build would leave every installed agent unable to verify the next
+      # update. A named volume by default; set AGENT_SIGNING_KEY_DIR to a host
+      # directory (e.g. the one holding the updater key) to keep it there.
+      - ${AGENT_SIGNING_KEY_DIR:-agent_signing_key}:/agent-keys
     environment:
       VERSION: ${VERSION:-}
       UPDATER_KEY_PATH: /keys/updater.key
+      AGENT_SIGNING_KEY_PATH: /agent-keys/agent-signing.pem
       UPDATER_KEY_PASSWORD: ${UPDATER_KEY_PASSWORD:-}
       # Set only when the host sets BRAND_DIR (the `:+` form, not `:-`): an
       # operator who sets nothing gets an unbranded build rather than one
@@ -182,6 +189,7 @@ services:
 volumes:
   postgres_data:
   release_cache:
+  agent_signing_key:
 
 networks:
   internal:

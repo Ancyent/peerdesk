@@ -1,4 +1,5 @@
 use anyhow::Result;
+use crate::update::{normalize_interval, UpdatePolicy, AGENT_VERSION};
 use serde::{Deserialize, Serialize};
 
 pub const REGISTER_PATH: &str = "/machines/register";
@@ -70,6 +71,23 @@ struct MachineRegisterRequest {
     peer_id: String,
     name: String,
     os: Option<String>,
+    agent_version: String,
+    auto_update: bool,
+    update_check_interval: String,
+    update_policy_explicit: bool,
+}
+
+fn register_body(peer_id: &str, policy: &UpdatePolicy, explicit: bool) -> MachineRegisterRequest {
+    let os = std::env::consts::OS.to_string();
+    MachineRegisterRequest {
+        peer_id: peer_id.to_string(),
+        name: format!("{} ({})", get_hostname(), os),
+        os: Some(os),
+        agent_version: AGENT_VERSION.to_string(),
+        auto_update: policy.auto_update,
+        update_check_interval: policy.interval.clone(),
+        update_policy_explicit: explicit,
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -86,14 +104,15 @@ struct ApprovalStatusResponse {
 }
 
 /// Register machine via API key. Returns machine record with initial approval_status.
-pub async fn register_machine(api_url: &str, api_key: &str, peer_id: &str) -> Result<MachineOut> {
+pub async fn register_machine(
+    api_url: &str,
+    api_key: &str,
+    peer_id: &str,
+    policy: &UpdatePolicy,
+    explicit: bool,
+) -> Result<MachineOut> {
     let client = reqwest::Client::new();
-    let os = std::env::consts::OS.to_string();
-    let body = MachineRegisterRequest {
-        peer_id: peer_id.to_string(),
-        name: format!("{} ({})", get_hostname(), os),
-        os: Some(os),
-    };
+    let body = register_body(peer_id, policy, explicit);
 
     let res = client
         .post(format!("{}{}", api_url, REGISTER_PATH))
@@ -153,20 +172,58 @@ fn heartbeat_request(
     peer_id: &str,
     online: bool,
 ) -> reqwest::RequestBuilder {
+    heartbeat_request_for(client, api_url, api_key, peer_id, online, AGENT_VERSION)
+}
+
+fn heartbeat_request_for(
+    client: &reqwest::Client,
+    api_url: &str,
+    api_key: &str,
+    peer_id: &str,
+    online: bool,
+    version: &str,
+) -> reqwest::RequestBuilder {
     client
-        .patch(format!("{}/machines/{}/heartbeat?online={}", api_url, peer_id, online))
+        .patch(format!("{}/machines/{}/heartbeat", api_url, peer_id))
+        .query(&[("online", if online { "true" } else { "false" }), ("version", version)])
         .header("X-API-Key", api_key)
 }
 
-pub async fn send_heartbeat(api_url: &str, api_key: &str, peer_id: &str, online: bool) -> Result<()> {
+#[derive(Deserialize)]
+struct PolicyResponse {
+    auto_update: bool,
+    update_check_interval: String,
+}
+
+/// Read the heartbeat answer: a 200 with a valid policy, else `None`
+/// (204 = machine unknown to the server; anything malformed is ignored).
+pub fn parse_policy_response(status: u16, body: &str) -> Option<UpdatePolicy> {
+    if status != 200 {
+        return None;
+    }
+    let r: PolicyResponse = serde_json::from_str(body).ok()?;
+    let interval = normalize_interval(&r.update_check_interval).ok()?;
+    Some(UpdatePolicy { auto_update: r.auto_update, interval })
+}
+
+/// Returns the server's update policy for this machine, when it sent one.
+pub async fn send_heartbeat(
+    api_url: &str,
+    api_key: &str,
+    peer_id: &str,
+    online: bool,
+) -> Result<Option<UpdatePolicy>> {
     let client = reqwest::Client::new();
     let res = heartbeat_request(&client, api_url, api_key, peer_id, online)
         .send()
         .await?;
-    if !res.status().is_success() {
-        tracing::warn!("Heartbeat failed for peer_id={}: {}", peer_id, res.status());
+    let status = res.status();
+    if !status.is_success() {
+        tracing::warn!("Heartbeat failed for peer_id={}: {}", peer_id, status);
+        return Ok(None);
     }
-    Ok(())
+    let body = res.text().await.unwrap_or_default();
+    Ok(parse_policy_response(status.as_u16(), &body))
 }
 
 #[derive(Debug, Deserialize)]
@@ -223,8 +280,51 @@ mod tests {
             .build()
             .unwrap();
         assert_eq!(req.method(), reqwest::Method::PATCH);
-        assert_eq!(req.url().as_str(), "http://srv/api/machines/123456789/heartbeat?online=true");
+        assert_eq!(
+            req.url().as_str(),
+            format!(
+                "http://srv/api/machines/123456789/heartbeat?online=true&version={}",
+                crate::update::AGENT_VERSION
+            )
+        );
         assert_eq!(req.headers().get("X-API-Key").unwrap(), "pd_key");
+    }
+
+    #[test]
+    fn the_heartbeat_encodes_the_version() {
+        let client = reqwest::Client::new();
+        let req = heartbeat_request_for(&client, "http://srv/api", "pd_key", "123456789", false, "1.0.0+a b&c=d")
+            .build()
+            .unwrap();
+        let pairs: Vec<(String, String)> = req.url().query_pairs().into_owned().collect();
+        assert_eq!(
+            pairs,
+            vec![
+                ("online".to_string(), "false".to_string()),
+                ("version".to_string(), "1.0.0+a b&c=d".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn policy_response_parsing() {
+        let p = parse_policy_response(200, r#"{"auto_update": false, "update_check_interval": "7d"}"#).unwrap();
+        assert_eq!(p, UpdatePolicy { auto_update: false, interval: "7d".into() });
+        assert_eq!(parse_policy_response(204, ""), None);
+        assert_eq!(parse_policy_response(500, r#"{"auto_update": true, "update_check_interval": "7d"}"#), None);
+        assert_eq!(parse_policy_response(200, r#"{"auto_update": true, "update_check_interval": "4m"}"#), None);
+        assert_eq!(parse_policy_response(200, "garbage"), None);
+    }
+
+    #[test]
+    fn register_body_carries_the_policy() {
+        let policy = UpdatePolicy { auto_update: true, interval: "24h".into() };
+        let body = register_body("123456789", &policy, true);
+        let v = serde_json::to_value(&body).unwrap();
+        assert_eq!(v["agent_version"], crate::update::AGENT_VERSION);
+        assert_eq!(v["auto_update"], true);
+        assert_eq!(v["update_check_interval"], "24h");
+        assert_eq!(v["update_policy_explicit"], true);
     }
 
     #[test]

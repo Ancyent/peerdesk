@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Button, styleOnce, surfaceStyle } from '@pd/ui';
-import type { MachineOut } from '../api/client';
+import { Button, InlineError, Input, styleOnce, surfaceStyle } from '@pd/ui';
+import { api, type MachineOut } from '../api/client';
+import { useAuth } from '../auth/useAuth';
+import { localizeError } from '../api/errors';
 import { pathFor, isPlainLeftClick } from '../routing/paths';
 
 /* Hover moved out of onMouseEnter/onMouseLeave handlers and into a real :hover
@@ -49,8 +52,84 @@ function formatLastSeen(ts: string | null, t: TFunction): string {
   return t('machines:card.daysShort', { n: Math.floor(h / 24) });
 }
 
+const UNIT_MINUTES: Record<string, number> = { m: 1, h: 60, d: 1440, w: 10080 };
+
+/** Mirrors the server: <integer><m|h|d|w>, 5m..90d inclusive. Returns the
+ *  normalized value, or null when invalid. */
+function normalizeInterval(raw: string): string | null {
+  const v = raw.trim().toLowerCase();
+  const m = /^(\d+)([mhdw])$/.exec(v);
+  if (!m) return null;
+  const minutes = parseInt(m[1], 10) * UNIT_MINUTES[m[2]];
+  if (minutes < 5 || minutes > 90 * 1440) return null;
+  return v;
+}
+
+function UpdatePolicy({ machine }: { machine: MachineOut }) {
+  const { t } = useTranslation('machines');
+  const { accessToken } = useAuth();
+  const [autoUpdate, setAutoUpdate] = useState(machine.auto_update);
+  const [saved, setSaved] = useState(machine.update_check_interval);
+  const [draft, setDraft] = useState(machine.update_check_interval);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const units = t('machines:card.update.units');
+
+  const save = async (body: { auto_update?: boolean; update_check_interval?: string }) => {
+    if (!accessToken) return false;
+    setBusy(true);
+    try {
+      const out = await api.machines.setUpdatePolicy(accessToken, machine.id, body);
+      setAutoUpdate(out.auto_update);
+      setSaved(out.update_check_interval);
+      // Only an interval save settles the field; a toggle save must not wipe
+      // an interval the admin is still typing.
+      if (body.update_check_interval !== undefined) setDraft(out.update_check_interval);
+      setError('');
+      return true;
+    } catch (e) {
+      setError(localizeError(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveInterval = () => {
+    const v = normalizeInterval(draft);
+    if (!v) { setError(t('machines:card.update.invalid', { units })); return; }
+    void save({ update_check_interval: v });
+  };
+
+  return (
+    <div style={{ marginBottom: 11, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-2)' }}>
+        <input
+          type="checkbox" role="switch" checked={autoUpdate} disabled={busy}
+          onChange={e => void save({ auto_update: e.target.checked })}
+        />
+        {t('machines:card.update.auto')}
+      </label>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <Input
+          type="text" value={draft} onChange={v => { setDraft(v); setError(''); }} disabled={busy} error={Boolean(error)}
+          onKeyDown={e => { if (e.key === 'Enter') saveInterval(); }}
+          style={{ fontSize: 12, padding: '5px 8px' }}
+        />
+        <Button variant="secondary" aria-label={t('machines:card.update.saveInterval')} onClick={saveInterval}
+                disabled={busy || draft === saved} style={{ fontSize: 11, padding: '5px 10px' }}>
+          {t('machines:card.update.save')}
+        </Button>
+      </div>
+      <div style={{ fontSize: 10, color: 'var(--text-3)' }}>{units}</div>
+      <InlineError size={11}>{error}</InlineError>
+    </div>
+  );
+}
+
 export function MachineCard({ machine: m, onConnect, onDelete, onForget }: Props) {
   const { t } = useTranslation('machines');
+  const { role } = useAuth();
   styleOnce('pd-machine-card', CSS);
 
   const icon = getOsIcon(m.os);
@@ -103,6 +182,10 @@ export function MachineCard({ machine: m, onConnect, onDelete, onForget }: Props
         <div style={{ fontSize: 10, color: 'var(--text-2)', marginBottom: 11 }}>
           {m.os ?? t('machines:card.defaultOs')}{!online && m.last_seen_at ? ` · ${t('machines:card.offlineSince', { time: formatLastSeen(m.last_seen_at, t) })}` : online ? ` · ${t('machines:card.lastActivityNow')}` : ''}
         </div>
+        <div style={{ fontSize: 10, color: 'var(--text-3)', marginBottom: 11 }}>
+          {t('machines:card.update.version', { version: m.agent_version ? `v${m.agent_version}` : '—' })}
+        </div>
+        {role === 'admin' && <UpdatePolicy key={`${m.id}:${m.auto_update}:${m.update_check_interval}`} machine={m} />}
         <div style={{ display: 'flex', gap: 8 }}>
           <Button
             variant="primary"

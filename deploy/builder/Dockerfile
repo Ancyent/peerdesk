@@ -65,13 +65,16 @@ RUN rustup target add x86_64-pc-windows-gnu
 # it belongs here for the same reason.
 #
 # Appended last on purpose: everything above it, including the several-minute
-# tauri-cli compile, stays cached when this list changes.
+# tauri-cli compile, stays cached when this list changes. openssl signs and
+# verifies the agent binaries (Ed25519); the base image already carries it via
+# ca-certificates, so naming it here only makes the dependency explicit.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libxdo-dev libasound2-dev libx11-dev libxtst-dev \
       libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev \
       libpipewire-0.3-dev libgbm-dev libegl1-mesa-dev \
       libwayland-dev libxkbcommon-dev \
       libclang-dev \
+      openssl \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work

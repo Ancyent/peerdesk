@@ -4,6 +4,9 @@
 #   .\install.ps1 -Server "https://api.example.com" -ApiKey "YOUR_TOKEN"
 #   .\install.ps1 -Server "https://api.example.com" -Password "YOUR_PW"   # set/replace the access password
 #   .\install.ps1 -BinaryPath C:\path\peerdesk-agent.exe                   # install a local build instead of downloading
+#   .\install.ps1 -Server "https://api.example.com" -NoAutoUpdate           # agent never updates itself
+#   .\install.ps1 -Server "https://api.example.com" -UpdateInterval 7d      # check for updates every 7 days
+#                  (units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h; range 5m to 90d)
 #   .\install.ps1 -Uninstall                                               # remove service, firewall rule and program files
 #   .\install.ps1 -Uninstall -Purge                                        # also delete %ProgramData%\PeerDesk (identity, config, logs)
 #
@@ -18,6 +21,8 @@ param(
     [string]$Server = "",
     [string]$Password = "",
     [string]$BinaryPath = "",
+    [switch]$NoAutoUpdate,
+    [string]$UpdateInterval = "",
     [switch]$Uninstall,
     [switch]$Purge
 )
@@ -165,6 +170,31 @@ if ($Uninstall) {
 }
 
 # -- Install / upgrade ---------------------------------------------------------
+# Validate the update interval before anything is downloaded or stopped.
+$IntervalHelp = "units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h"
+if ($PSBoundParameters.ContainsKey("UpdateInterval")) {
+    if ($UpdateInterval -notmatch '^\s*[0-9]+\s*[mhdwMHDW]\s*$') {
+        Fail "invalid -UpdateInterval '$UpdateInterval' ($IntervalHelp; range 5m to 90d)"
+    }
+    $intervalText = ($UpdateInterval -replace '\s', '').ToLowerInvariant()
+    $digits = $intervalText.Substring(0, $intervalText.Length - 1).TrimStart('0')
+    if ($digits.Length -eq 0) { $digits = "0" }
+    if ($digits.Length -gt 7) {
+        Fail "-UpdateInterval '$UpdateInterval' is out of range, use 5m to 90d ($IntervalHelp)"
+    }
+    $intervalNum = [int64]$digits
+    switch ($intervalText.Substring($intervalText.Length - 1)) {
+        "m" { $intervalMinutes = $intervalNum }
+        "h" { $intervalMinutes = $intervalNum * 60 }
+        "d" { $intervalMinutes = $intervalNum * 1440 }
+        "w" { $intervalMinutes = $intervalNum * 10080 }
+    }
+    if ($intervalMinutes -lt 5 -or $intervalMinutes -gt 129600) {
+        Fail "-UpdateInterval '$UpdateInterval' is out of range, use 5m to 90d ($IntervalHelp)"
+    }
+    $UpdateInterval = $intervalText
+}
+
 if ($BinaryPath) {
     if (-not (Test-Path $BinaryPath -PathType Leaf)) {
         Fail "-BinaryPath '$BinaryPath' does not exist."
@@ -180,8 +210,9 @@ if ($BinaryPath) {
     $manifest = Invoke-RestMethod -Uri "$Server/api/releases/latest"
     # Match the agent's name shape, not the substring "windows": that also matches
     # the Windows viewer installers (peerdesk-viewer-windows-*), and asset order
-    # in the manifest is controlled by GitHub, not us.
-    $asset = $manifest.assets | Where-Object { $_.name -like "peerdesk-agent-windows*" } | Select-Object -First 1
+    # in the manifest is controlled by GitHub, not us. The detached signature
+    # (<asset>.exe.sig) shares the prefix, so require the .exe suffix.
+    $asset = $manifest.assets | Where-Object { $_.name -like "peerdesk-agent-windows*.exe" } | Select-Object -First 1
     if (-not $asset) {
         Fail "No Windows agent binary in $Server/api/releases/latest - the server may not have fetched a release yet."
     }
@@ -208,6 +239,8 @@ if ($ApiKey)   { $ExtraArgs += "--api-key=$ApiKey" }
 # keeps it, or - on the first install, also when it takes over the desktop
 # app's peer ID - generates a new one and prints "Password: ...".
 if ($Password) { $ExtraArgs += "--password=$Password" }
+if ($NoAutoUpdate) { $ExtraArgs += "--no-auto-update" }
+if ($UpdateInterval) { $ExtraArgs += "--update-interval=$UpdateInterval" }
 
 # Register the event log source so the service's failure events read cleanly.
 try {

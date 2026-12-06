@@ -2,8 +2,22 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import '../i18n';
 import { MachineCard } from './MachineCard';
-import type { MachineOut } from '../api/client';
+import { ApiError, type MachineOut } from '../api/client';
+
+const setUpdatePolicy = vi.fn();
+let authRole: string | null = 'admin';
+vi.mock('../api/client', () => ({
+  api: { machines: { setUpdatePolicy: (...a: unknown[]) => setUpdatePolicy(...a) } },
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) { super(message); this.status = status; }
+  },
+}));
+vi.mock('../auth/useAuth', () => ({
+  useAuth: () => ({ accessToken: 'tok', role: authRole }),
+}));
 
 const MACHINE = {
   id: 'm-1',
@@ -15,6 +29,9 @@ const MACHINE = {
   created_at: '2026-07-27T10:00:00Z',
   approval_status: 'approved',
   has_saved_password: false,
+  auto_update: true,
+  update_check_interval: '24h',
+  agent_version: '0.6.8',
 } as unknown as MachineOut;
 
 let root: Root | null = null;
@@ -28,6 +45,8 @@ function render(ui: React.ReactNode) {
 }
 
 afterEach(() => {
+  setUpdatePolicy.mockReset();
+  authRole = 'admin';
   act(() => { root?.unmount(); });
   container?.remove();
   root = null;
@@ -89,5 +108,86 @@ describe('MachineCard name link', () => {
     act(() => { nameLink()!.dispatchEvent(ev); });
 
     expect(onConnect).not.toHaveBeenCalled();
+  });
+});
+
+const UNITS = 'units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h';
+const sw = () => document.querySelector<HTMLInputElement>('input[type="checkbox"]');
+const intervalInput = () => document.querySelector<HTMLInputElement>('input[type="text"]');
+const saveBtn = () => document.querySelector<HTMLButtonElement>('button[aria-label="Save check interval"]');
+
+function type(el: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  act(() => { setter.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
+}
+
+describe('MachineCard update policy', () => {
+  it('shows the agent version', () => {
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    expect(document.body.textContent).toContain('v0.6.8');
+  });
+
+  it('shows a dash when the version is unknown', () => {
+    render(<MachineCard machine={{ ...MACHINE, agent_version: null } as MachineOut} onConnect={vi.fn()} />);
+    expect(document.body.textContent).toContain('—');
+  });
+
+  it('hides the controls from a member', () => {
+    authRole = 'member';
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    expect(sw()).toBeNull();
+    expect(intervalInput()).toBeNull();
+  });
+
+  it('admin toggle saves auto_update false', async () => {
+    setUpdatePolicy.mockResolvedValue({ ...MACHINE, auto_update: false });
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    expect(sw()!.checked).toBe(true);
+    await act(async () => { sw()!.click(); });
+    expect(setUpdatePolicy).toHaveBeenCalledWith('tok', 'm-1', { auto_update: false });
+  });
+
+  it('shows the units text as helper and rejects 4m without an API call', async () => {
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    expect(document.body.textContent).toContain(UNITS);
+    type(intervalInput()!, '4m');
+    await act(async () => { saveBtn()!.click(); });
+    expect(setUpdatePolicy).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')!.textContent).toContain(UNITS);
+  });
+
+  it('saves 7d', async () => {
+    setUpdatePolicy.mockResolvedValue({ ...MACHINE, update_check_interval: '7d' });
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    type(intervalInput()!, ' 7D ');
+    await act(async () => { saveBtn()!.click(); });
+    expect(setUpdatePolicy).toHaveBeenCalledWith('tok', 'm-1', { update_check_interval: '7d' });
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('keeps an unsaved interval when only the toggle is saved', async () => {
+    setUpdatePolicy.mockResolvedValue({ ...MACHINE, auto_update: false });
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    type(intervalInput()!, '30m');
+    await act(async () => { sw()!.click(); });
+    expect(setUpdatePolicy).toHaveBeenCalledWith('tok', 'm-1', { auto_update: false });
+    expect(intervalInput()!.value).toBe('30m');
+  });
+
+  it('clears the inline error when the interval is edited', async () => {
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    type(intervalInput()!, '4m');
+    await act(async () => { saveBtn()!.click(); });
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    type(intervalInput()!, '45m');
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows a server error inline', async () => {
+    setUpdatePolicy.mockRejectedValue(new ApiError(422, 'Value error, bad interval'));
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    type(intervalInput()!, '30m');
+    await act(async () => { saveBtn()!.click(); });
+    expect(document.querySelector('[role="alert"]')!.textContent).toContain('bad interval');
   });
 });

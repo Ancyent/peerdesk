@@ -234,7 +234,7 @@ still `github`, the api keeps running `refresh_loop()` on its timer (every
 artifacts into the cache and writes a manifest carrying your new tag; the next
 tick compares that tag against the latest tag on GitHub, sees they differ,
 downloads GitHub's assets — and then prunes every file the new manifest does
-not list, which is all ten artifacts the build just spent half an hour
+not list, which is all thirteen artifacts the build just spent half an hour
 producing.
 
 Losing the build is the smaller half of it. Nothing reports an error, so an
@@ -294,12 +294,26 @@ Know before you run it:
   a generated schema and harmless to delete or to leave.
 - A **branded** build is the one exception: see section 8 for what it leaves
   behind in `desktop/src-tauri/icons/` and how to clean it up.
-- It produces **ten** artifacts: two Linux agents (full and headless), one
-  Windows agent, a `.deb`, `.rpm`, `.AppImage` + its `.sig`, and an `.msi` and
-  Windows `-setup.exe` + its `.sig`. The project's GitHub releases carry
-  twelve — the **Android APK and the portable Windows `.exe` are not built**
+- It produces **thirteen** artifacts: two Linux agents (full and headless) and
+  one Windows agent, each with its `.sig`, a `.deb`, `.rpm`, `.AppImage` + its
+  `.sig`, and an `.msi` and Windows `-setup.exe` + its `.sig`. The project's
+  GitHub releases carry fifteen — the **Android APK and the portable Windows `.exe` are not built**
   by this path. Switching to a self-hosted release cache removes those two
   from the Downloads page.
+- **Agents are signed with your own key, not PeerDesk's.** Installed agents
+  update themselves only to a binary whose `.sig` verifies against a public
+  key compiled into them. The first build creates an Ed25519 key
+  (`agent-signing.pem`) and every agent it builds trusts only that key, so
+  agents from this builder accept updates only from this builder. Under
+  compose the key lives in the `agent_signing_key` volume; set
+  `AGENT_SIGNING_KEY_DIR=/srv/keys` (a host directory) to keep it next to the
+  updater key instead. The builder runs as root, so the key is created
+  root-owned with mode 600 in that host directory: copy it out as root.
+  **Back it up**: losing it (or replacing it) means the agents this builder
+  already built can never auto-update again - every later update fails their
+  signature check until each one is reinstalled. Outside
+  compose, `build.sh` keeps it beside `UPDATER_KEY_PATH`, or at
+  `AGENT_SIGNING_KEY_PATH` when set.
 - The Windows installers it produces (`.msi` and `-setup.exe`) install the
   Edge WebView2 runtime automatically when it's missing, the same way the
   official CI-built installers always have: on install, each checks three
@@ -337,7 +351,7 @@ Know before you run it:
   never runs the check above — it will not launch on a machine without the
   runtime already present. That is a pre-existing, deliberate limitation of
   the portable build, not something this changed. (It is also not one of the
-  ten artifacts this path produces — see above.)
+  thirteen artifacts this path produces — see above.)
 - Every build now runs `deploy/builder/webview2_check.py` against the staged
   `.msi` before publishing, comparing its registry searches, its download
   action, and where that action is scheduled against what the official

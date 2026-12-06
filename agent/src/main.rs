@@ -1,12 +1,12 @@
 use clap::Parser;
-use peerdesk_agent::config::{run_password, AppSettings, Config, ConfigLocation, RunPassword};
+use peerdesk_agent::config::{apply_update_flags, run_password, AppSettings, Config, ConfigLocation, RunPassword};
 use peerdesk_agent::{logging, machine, run_agent, service, AgentConfig, HostMode};
 
 #[derive(Parser, Debug)]
 #[command(
     name = "peerdesk-agent",
     about = "PeerDesk remote access agent",
-    version
+    version = peerdesk_agent::update::AGENT_VERSION
 )]
 struct Cli {
     /// Base URL of the PeerDesk server (e.g. https://api.example.com).
@@ -57,6 +57,14 @@ struct Cli {
     /// when the service is not installed.
     #[arg(long)]
     machine: bool,
+
+    /// Disable automatic agent updates on this machine.
+    #[arg(long)]
+    no_auto_update: bool,
+
+    /// Update check interval. units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h
+    #[arg(long, value_name = "INTERVAL", value_parser = peerdesk_agent::update::normalize_interval)]
+    update_interval: Option<String>,
 
     /// Run as the Windows service (started by the SCM only).
     #[arg(long, hide = true)]
@@ -135,6 +143,8 @@ fn session_helper() -> anyhow::Result<()> {
             show_remote_cursor: true,
             permissions,
             host_mode: HostMode::ServiceHelper,
+            // The Windows service owns updates (it can restart the helper).
+            self_update: false,
         }));
     if let Err(e) = &result {
         tracing::error!("session helper stopped: {e:#}");
@@ -209,7 +219,9 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         // Persist server/key (and create the config) so the service picks them up
         // on start. The Windows service has no other way to get an identity, so
         // there the config is always created.
+        let update_flags = cli.no_auto_update || cli.update_interval.is_some();
         let must_create = cfg!(windows)
+            || update_flags
             || effective_server.is_some()
             || effective_api_key.is_some()
             || has_explicit_pw;
@@ -237,13 +249,22 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
             }
             _ => {}
         }
+        if update_flags {
+            let mut cfg = Config::load(&config_path)?;
+            apply_update_flags(&mut cfg, cli.no_auto_update, cli.update_interval.clone());
+            cfg.save(&config_path)?;
+        }
         // Config written: release the dir before the service takes it over.
         #[cfg(windows)]
         drop(dir_guard);
         service::install_service()?;
         return Ok(());
     }
+    let update_flags_given = cli.no_auto_update || cli.update_interval.is_some();
     if cli.uninstall_service {
+        if let Some(w) = update_flags_warning(update_flags_given, true, false) {
+            eprintln!("Warning: {w}");
+        }
         service::uninstall_service()?;
         return Ok(());
     }
@@ -266,6 +287,13 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         ConfigLocation::User { portable: cli.portable }
     };
     let config_path = Config::path_for(&location);
+    if let Some(w) = update_flags_warning(
+        update_flags_given,
+        false,
+        matches!(location, ConfigLocation::Machine(_)),
+    ) {
+        eprintln!("Warning: {w}");
+    }
     // An existing config keeps its password unless one is given: never show
     // (or derive the HMAC key from) a freshly generated one that was not stored.
     let run_pw = if cli.get_id || cli.reset_password {
@@ -280,7 +308,7 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         RunPassword::Keep => "",
         RunPassword::New | RunPassword::Apply => effective_password,
     };
-    let cfg = if matches!(location, ConfigLocation::Machine(_)) {
+    let mut cfg = if matches!(location, ConfigLocation::Machine(_)) {
         // Never create the machine config (or its dir) by path: only
         // --install-service and the service do, after securing the dir.
         load_machine_config(&config_path)?
@@ -294,6 +322,14 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
     };
     if run_pw == RunPassword::Apply {
         Config::set_password(&config_path, effective_password)?;
+    }
+    // Update flags land in the user config of a plain run (the machine config
+    // is written by --install-service only).
+    if (cli.no_auto_update || cli.update_interval.is_some())
+        && matches!(location, ConfigLocation::User { .. })
+    {
+        apply_update_flags(&mut cfg, cli.no_auto_update, cli.update_interval.clone());
+        cfg.save(&config_path)?;
     }
 
     // One-shot commands
@@ -320,6 +356,9 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
             // would silently cancel this machine's pending enrollment.
             pending_token: cfg.pending_token.clone(),
             hmac_key: Some(peerdesk_agent::config::derive_hmac_key(&new_pw)),
+            auto_update: cfg.auto_update,
+            update_check_interval: cfg.update_check_interval.clone(),
+            update_policy_explicit: cfg.update_policy_explicit,
         };
         updated.save(&config_path)?;
         println!("New password: {new_pw}");
@@ -372,8 +411,30 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         show_remote_cursor: true,
         permissions,
         host_mode: HostMode::User,
+        // CLI runs and the Linux service update themselves.
+        self_update: true,
     })
     .await
+}
+
+/// What to tell the user when `--no-auto-update` / `--update-interval` were
+/// given but will not be stored. `uninstall`: `--uninstall-service`;
+/// `machine_config`: the run acts on the service's config (`--get-id` /
+/// `--reset-password`), which only `--install-service` writes them to.
+fn update_flags_warning(flags_given: bool, uninstall: bool, machine_config: bool) -> Option<String> {
+    if !flags_given {
+        None
+    } else if uninstall {
+        Some("--no-auto-update / --update-interval have no effect with --uninstall-service".into())
+    } else if machine_config {
+        Some(
+            "--no-auto-update / --update-interval are not applied to the service's config \
+             here; reinstall with --install-service to change them, or use the dashboard"
+                .into(),
+        )
+    } else {
+        None
+    }
 }
 
 /// The machine config for `--get-id` / `--reset-password`. Missing means the
@@ -399,4 +460,48 @@ fn load_machine_config(path: &std::path::Path) -> anyhow::Result<Config> {
             )
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_interval_flag_is_validated_with_units_in_the_error() {
+        let err = Cli::try_parse_from(["peerdesk-agent", "--update-interval", "4m"]).unwrap_err();
+        assert!(err.to_string().contains("units: m (minutes)"), "{err}");
+    }
+
+    #[test]
+    fn help_states_the_interval_units() {
+        use clap::CommandFactory;
+        let help = Cli::command().render_help().to_string();
+        assert!(help.contains(peerdesk_agent::update::INTERVAL_HELP), "{help}");
+    }
+
+    #[test]
+    fn update_flags_warning_only_when_they_have_no_effect() {
+        // No flags: nothing to say.
+        assert_eq!(update_flags_warning(false, false, false), None);
+        // Install and plain runs store them.
+        assert_eq!(update_flags_warning(true, false, false), None);
+        // Uninstall ignores them.
+        assert!(update_flags_warning(true, true, false).unwrap().contains("--uninstall-service"));
+        // --get-id / --reset-password on the service's config do not change it.
+        let w = update_flags_warning(true, false, true).unwrap();
+        assert!(w.contains("--install-service"), "{w}");
+    }
+
+    #[test]
+    fn update_flags_parse_and_canonicalize() {
+        let cli = Cli::try_parse_from([
+            "peerdesk-agent",
+            "--no-auto-update",
+            "--update-interval",
+            "007D",
+        ])
+        .unwrap();
+        assert!(cli.no_auto_update);
+        assert_eq!(cli.update_interval.as_deref(), Some("7d"));
+    }
 }

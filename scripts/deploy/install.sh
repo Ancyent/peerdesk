@@ -3,10 +3,18 @@
 # Usage:
 #   curl -sSL https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy/install.sh \
 #     | sudo bash -s -- --server=https://api.example.com --api-key=YOUR_TOKEN
+#
+# Optional flags:
+#   --no-auto-update          do not let the agent update itself
+#   --update-interval <N><u>  how often the agent checks for updates
+#                             (units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h)
+#                             Valid range: 5m to 90d.
 
 set -euo pipefail
 
-INSTALL_DIR="/usr/local/bin"
+# PEERDESK_INSTALL_DIR is for tests only (they install into a temp dir);
+# it is not a supported install option - real installs use /usr/local/bin.
+INSTALL_DIR="${PEERDESK_INSTALL_DIR:-/usr/local/bin}"
 BINARY_NAME="peerdesk-agent"
 
 API_KEY=""
@@ -14,16 +22,57 @@ SERVER=""
 PASSWORD=""
 HEADLESS=0
 GUI=0
+NO_AUTO_UPDATE=0
+UPDATE_INTERVAL=""
 
-for arg in "$@"; do
+INTERVAL_HELP="units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h"
+
+# Validates and normalizes $1 (trimmed, lowercase) into UPDATE_INTERVAL.
+# Accepts an integer plus a unit, 5m to 90d inclusive.
+validate_update_interval() {
+  local raw="$1" v num unit mins
+  v="$(printf '%s' "$raw" | tr -d '[:space:]' | tr 'MHDW' 'mhdw')"
+  if [[ ! "$v" =~ ^[0-9]+[mhdw]$ ]] || [[ ${#v} -gt 8 ]]; then
+    echo "ERROR: invalid --update-interval '${raw}' (${INTERVAL_HELP}; range 5m to 90d)" >&2
+    exit 1
+  fi
+  num="${v%?}"
+  unit="${v: -1}"
+  num=$((10#$num))
+  case $unit in
+    m) mins=$num ;;
+    h) mins=$((num * 60)) ;;
+    d) mins=$((num * 1440)) ;;
+    w) mins=$((num * 10080)) ;;
+  esac
+  if [[ $mins -lt 5 || $mins -gt 129600 ]]; then
+    echo "ERROR: --update-interval '${raw}' is out of range, use 5m to 90d (${INTERVAL_HELP})" >&2
+    exit 1
+  fi
+  UPDATE_INTERVAL="$v"
+}
+
+while [[ $# -gt 0 ]]; do
+  arg="$1"
   case $arg in
     --api-key=*)  API_KEY="${arg#*=}" ;;
     --server=*)   SERVER="${arg#*=}" ;;
     --password=*) PASSWORD="${arg#*=}" ;;
     --headless)   HEADLESS=1 ;;
     --gui)        GUI=1 ;;
+    --no-auto-update) NO_AUTO_UPDATE=1 ;;
+    --update-interval=*) validate_update_interval "${arg#*=}" ;;
+    --update-interval)
+      if [[ $# -lt 2 ]]; then
+        echo "ERROR: --update-interval needs a value (${INTERVAL_HELP})" >&2
+        exit 1
+      fi
+      shift
+      validate_update_interval "$1"
+      ;;
     *) echo "Unknown argument: $arg"; exit 1 ;;
   esac
+  shift
 done
 
 # Auto-detect GUI vs headless when neither flag is given.
@@ -63,10 +112,11 @@ resolve_download_url() {
   # Anchor to the agent's exact name shape in both branches. A bare
   # substring match on "headless" would also select a non-agent asset
   # (e.g. a viewer/CLI package) whose name merely contains that word.
+  # The detached <asset>.sig shares the binary's prefix, so drop it too.
   if [[ "$HEADLESS" -eq 1 ]]; then
-    asset=$(echo "$manifest" | grep -o '"name": *"peerdesk-agent-linux-x86_64-headless-v[^"]*"' | head -1 | cut -d '"' -f 4)
+    asset=$(echo "$manifest" | grep -o '"name": *"peerdesk-agent-linux-x86_64-headless-v[^"]*"' | grep -v '\.sig"$' | head -1 | cut -d '"' -f 4)
   else
-    asset=$(echo "$manifest" | grep -o '"name": *"peerdesk-agent-linux-x86_64-v[^"]*"' | head -1 | cut -d '"' -f 4)
+    asset=$(echo "$manifest" | grep -o '"name": *"peerdesk-agent-linux-x86_64-v[^"]*"' | grep -v '\.sig"$' | head -1 | cut -d '"' -f 4)
   fi
   if [[ -z "$asset" ]]; then
     echo "ERROR: no Linux agent binary in ${SERVER}/api/releases/latest" >&2
@@ -96,6 +146,8 @@ ARGS=""
 [[ -n "$SERVER"   ]] && ARGS="$ARGS --server=$SERVER"
 [[ -n "$API_KEY"  ]] && ARGS="$ARGS --api-key=$API_KEY"
 [[ -n "$PASSWORD" ]] && ARGS="$ARGS --password=$PASSWORD"
+[[ "$NO_AUTO_UPDATE" -eq 1 ]] && ARGS="$ARGS --no-auto-update"
+[[ -n "$UPDATE_INTERVAL" ]] && ARGS="$ARGS --update-interval $UPDATE_INTERVAL"
 
 echo "==> Installing systemd service..."
 # shellcheck disable=SC2086

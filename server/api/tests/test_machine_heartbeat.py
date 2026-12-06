@@ -55,7 +55,7 @@ async def test_the_machines_own_key_is_accepted(client, auth_client, db):
 
     r = await client.patch(f"/machines/{PEER}/heartbeat", headers={"X-API-Key": key})
 
-    assert r.status_code == 204
+    assert r.status_code == 200
     assert await _last_seen(db) is not None
 
 
@@ -67,7 +67,7 @@ async def test_another_key_of_the_same_account_is_accepted(client, auth_client, 
 
     r = await client.patch(f"/machines/{PEER}/heartbeat", headers={"X-API-Key": newer})
 
-    assert r.status_code == 204
+    assert r.status_code == 200
 
 
 @pytest.mark.asyncio

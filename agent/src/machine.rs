@@ -107,6 +107,9 @@ pub struct Status {
     pub peer_id: String,
     pub server_url: Option<String>,
     pub connected: bool,
+    /// A viewer session is connected right now (an update waits for it to end).
+    #[serde(default)]
+    pub viewer_active: bool,
     pub updated_at: String,
 }
 
@@ -124,22 +127,41 @@ pub fn read_status(dir: &Path) -> Option<Status> {
     serde_json::from_str(&raw).ok()
 }
 
-pub fn status_for(cfg: &Config, connected: bool) -> Status {
+/// Whether status.json reports a viewer session, failing closed: a missing
+/// file means none, but an unreadable or garbled one counts as a session
+/// (the updater re-checks a minute later).
+pub fn viewer_active_at(dir: &Path) -> bool {
+    viewer_active_from(std::fs::read_to_string(dir.join("status.json")))
+}
+
+fn viewer_active_from(read: std::io::Result<String>) -> bool {
+    match read {
+        Ok(raw) => serde_json::from_str::<Status>(&raw)
+            .map(|s| s.viewer_active)
+            .unwrap_or(true),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+pub fn status_for(cfg: &Config, connected: bool, viewer_active: bool) -> Status {
     Status {
         peer_id: cfg.peer_id.clone(),
         server_url: cfg.server_url.clone(),
         connected,
+        viewer_active,
         updated_at: now_rfc3339(),
     }
 }
 
-/// Rewrite a `connected:true` status as disconnected. For the service: the
-/// helper that wrote it may have been killed or crashed before it could.
-/// Returns whether the file was rewritten (false: missing or already false).
+/// Rewrite a `connected:true` (or `viewer_active:true`) status as disconnected
+/// with no viewer. For the service: the helper that wrote it may have been
+/// killed or crashed before it could. Returns whether the file was rewritten
+/// (false: missing or already both false).
 pub fn mark_disconnected(dir: &Path) -> Result<bool> {
     match read_status(dir) {
-        Some(s) if s.connected => {
-            write_status(dir, &Status { connected: false, updated_at: now_rfc3339(), ..s })?;
+        Some(s) if s.connected || s.viewer_active => {
+            let s = Status { connected: false, viewer_active: false, updated_at: now_rfc3339(), ..s };
+            write_status(dir, &s)?;
             Ok(true)
         }
         _ => Ok(false),
@@ -177,6 +199,21 @@ fn rfc3339_utc(secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn viewer_active_fails_closed() {
+        use std::io::{Error, ErrorKind};
+        // No status file: no helper has reported a session.
+        assert!(!super::viewer_active_from(Err(Error::from(ErrorKind::NotFound))));
+        // Unreadable or garbled: assume a session (the updater re-checks in 60 s).
+        assert!(super::viewer_active_from(Err(Error::from(ErrorKind::PermissionDenied))));
+        assert!(super::viewer_active_from(Ok("{not json".into())));
+        let st = |v: bool| {
+            format!(r#"{{"peer_id":"p","server_url":null,"connected":true,"viewer_active":{v},"updated_at":"t"}}"#)
+        };
+        assert!(super::viewer_active_from(Ok(st(true))));
+        assert!(!super::viewer_active_from(Ok(st(false))));
+    }
+
     use super::*;
     use crate::config::Config;
     use std::path::Path;
@@ -189,6 +226,9 @@ mod tests {
             api_key: Some("pd_x".into()),
             pending_token: Some("tok".into()),
             hmac_key: Some("hk".into()),
+            auto_update: None,
+            update_check_interval: None,
+            update_policy_explicit: false,
         }
     }
     fn dirs3() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
@@ -262,6 +302,7 @@ mod tests {
             peer_id: "123456789".into(),
             server_url: Some("https://s.example".into()),
             connected: true,
+            viewer_active: false,
             updated_at: "2026-01-02T03:04:05Z".into(),
         };
         write_status(t.path(), &s).unwrap();
@@ -280,12 +321,48 @@ mod tests {
     }
 
     #[test]
+    fn status_without_viewer_active_reads_as_false() {
+        let raw = r#"{"peer_id":"1","server_url":null,"connected":true,"updated_at":"x"}"#;
+        let s: Status = serde_json::from_str(raw).unwrap();
+        assert!(!s.viewer_active);
+    }
+
+    #[test]
+    fn mark_disconnected_clears_viewer_active() {
+        let t = tempfile::tempdir().unwrap();
+        let mut s = Status {
+            peer_id: "123456789".into(),
+            server_url: None,
+            connected: true,
+            viewer_active: true,
+            updated_at: "2026-01-02T03:04:05Z".into(),
+        };
+        write_status(t.path(), &s).unwrap();
+        assert!(mark_disconnected(t.path()).unwrap());
+        let after = read_status(t.path()).unwrap();
+        assert!(!after.connected && !after.viewer_active);
+
+        // A viewer still marked active is stale even when signaling is already down.
+        s.connected = false;
+        write_status(t.path(), &s).unwrap();
+        assert!(mark_disconnected(t.path()).unwrap());
+        assert!(!read_status(t.path()).unwrap().viewer_active);
+    }
+
+    #[test]
+    fn status_for_sets_viewer_active() {
+        assert!(status_for(&cfg("123456789"), true, true).viewer_active);
+        assert!(!status_for(&cfg("123456789"), true, false).viewer_active);
+    }
+
+    #[test]
     fn status_roundtrip() {
         let t = tempfile::tempdir().unwrap();
         let s = Status {
             peer_id: "123456789".into(),
             server_url: Some("https://s.example".into()),
             connected: true,
+            viewer_active: false,
             updated_at: "2026-01-02T03:04:05Z".into(),
         };
         write_status(t.path(), &s).unwrap();
@@ -300,7 +377,7 @@ mod tests {
 
     #[test]
     fn status_for_copies_identity() {
-        let s = status_for(&cfg("123456789"), false);
+        let s = status_for(&cfg("123456789"), false, false);
         assert_eq!(s.peer_id, "123456789");
         assert_eq!(s.server_url.as_deref(), Some("https://s.example"));
         assert!(!s.connected);
