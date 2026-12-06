@@ -131,8 +131,9 @@ fn session_announcements(
 /// Write the public status file and re-open it to Users (the tmp+rename in
 /// `write_status` leaves the new file with the dir's SY/BA-only ACL). Status
 /// is informational: failures are logged, never fatal.
-fn publish_status(dir: &std::path::Path, cfg: &Config, connected: bool) {
-    if let Err(e) = crate::machine::write_status(dir, &crate::machine::status_for(cfg, connected)) {
+fn publish_status(dir: &std::path::Path, cfg: &Config, connected: bool, viewer_active: bool) {
+    let status = crate::machine::status_for(cfg, connected, viewer_active);
+    if let Err(e) = crate::machine::write_status(dir, &status) {
         tracing::warn!("failed to write status.json: {}", e);
         return;
     }
@@ -175,7 +176,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         (HostMode::User, _) => None,
     };
     if let Some(dir) = &status_dir {
-        publish_status(dir, &cfg, false);
+        publish_status(dir, &cfg, false, false);
     }
 
     let signaling_url = cfg.signaling_url();
@@ -477,18 +478,41 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     let hmac_key = cfg.hmac_key.clone().unwrap_or_default();
     let sig_url = signaling_url;
 
+    // True while a viewer's peer connection is up (set by every session's
+    // PeerConnection). The updater never swaps the binary while it is set.
+    let session_active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+
     let final_status = status_dir.clone().map(|dir| (dir, cfg.clone()));
     let connected_tx = if let Some(dir) = status_dir {
         let (tx, mut rx) = tokio::sync::watch::channel(false);
         let status_cfg = cfg.clone();
+        let viewer_flag = std::sync::Arc::clone(&session_active);
         let h = tokio::spawn(async move {
-            while rx.changed().await.is_ok() {
-                let up = *rx.borrow_and_update();
-                info!("signaling {}", if up { "connected" } else { "disconnected" });
-                publish_status(&dir, &status_cfg, up);
+            let mut up = false;
+            let mut viewer = false;
+            // viewer_active is polled: status.json follows it within ~1 s.
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    changed = rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        up = *rx.borrow_and_update();
+                        info!("signaling {}", if up { "connected" } else { "disconnected" });
+                    }
+                    _ = tick.tick() => {
+                        if viewer_flag.load(std::sync::atomic::Ordering::SeqCst) == viewer {
+                            continue;
+                        }
+                    }
+                }
+                viewer = viewer_flag.load(std::sync::atomic::Ordering::SeqCst);
+                publish_status(&dir, &status_cfg, up, viewer);
             }
             // Signaling ended (its sender is gone): never leave `connected:true`.
-            publish_status(&dir, &status_cfg, false);
+            publish_status(&dir, &status_cfg, false, false);
         });
         task_handles.push(h.abort_handle());
         Some(tx)
@@ -669,6 +693,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     pty_input_tx,
                     session_permissions,
                     agent_cfg.host_mode,
+                    std::sync::Arc::clone(&session_active),
                 )
                 .await
                 {
@@ -725,7 +750,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     // The status watcher is aborted with the other tasks when this returns, so
     // publish the final state here too.
     if let Some((dir, status_cfg)) = &final_status {
-        publish_status(dir, status_cfg, false);
+        publish_status(dir, status_cfg, false, false);
     }
 
     Ok(())
