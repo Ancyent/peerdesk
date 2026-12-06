@@ -69,10 +69,12 @@ case "$NUMERIC" in
     echo "it. Tag the release x.y.z (e.g. v1.2.3) and re-run." >&2
     exit 1 ;;
 esac
-case "$NUMERIC" in
-  [0-9]*.[0-9]*.[0-9]*) ;;
-  *) echo "VERSION '${VERSION}' does not yield an x.y.z version" >&2; exit 1 ;;
-esac
+# Exactly major.minor.patch: the agent compares versions in that form, and a
+# build stamped with anything else can never auto-update again.
+if ! [[ "$NUMERIC" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "VERSION '${VERSION}' does not yield an x.y.z version" >&2
+  exit 1
+fi
 
 # CACHE_DIR is emptied before it is repopulated, so a wrong value here is
 # destructive. The checkout is mounted in this same container, which puts the
