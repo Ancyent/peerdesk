@@ -10,7 +10,10 @@ const setUpdatePolicy = vi.fn();
 let authRole: string | null = 'admin';
 vi.mock('../api/client', () => ({
   api: { machines: { setUpdatePolicy: (...a: unknown[]) => setUpdatePolicy(...a) } },
-  ApiError: class ApiError extends Error {},
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) { super(message); this.status = status; }
+  },
 }));
 vi.mock('../auth/useAuth', () => ({
   useAuth: () => ({ accessToken: 'tok', role: authRole }),
