@@ -42,6 +42,22 @@ pub fn parse_interval(s: &str) -> Result<Duration, String> {
     Ok(Duration::from_secs(secs))
 }
 
+/// Canonical form of a valid interval: trimmed, lowercase, leading zeros dropped
+/// (" 007D " -> "7d"). The server stores the same form.
+pub fn normalize_interval(s: &str) -> Result<String, String> {
+    parse_interval(s)?;
+    let t = s.trim().to_ascii_lowercase();
+    let (digits, unit) = t.split_at(t.len() - 1);
+    Ok(format!("{}{unit}", digits.trim_start_matches('0')))
+}
+
+/// The effective auto-update policy of this machine.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UpdatePolicy {
+    pub auto_update: bool,
+    pub interval: String,
+}
+
 fn parse_version(s: &str) -> Option<(u64, u64, u64)> {
     let s = s.trim().strip_prefix('v').unwrap_or(s.trim());
     let mut it = s.split('.');
@@ -199,5 +215,13 @@ mod tests {
         assert_eq!(decide(&nosig, Variant::Linux, "0.6.7"), Decision::NoSignature);
         let other = release("v0.6.8", &[("something-else", 1)]);
         assert_eq!(decide(&other, Variant::Linux, "0.6.7"), Decision::NoAsset);
+    }
+
+    #[test]
+    fn normalize_interval_is_canonical() {
+        assert_eq!(normalize_interval(" 007D ").unwrap(), "7d");
+        assert_eq!(normalize_interval("0024h").unwrap(), "24h");
+        assert_eq!(normalize_interval("2W").unwrap(), "2w");
+        assert!(normalize_interval("4m").is_err());
     }
 }

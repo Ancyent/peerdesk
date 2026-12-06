@@ -63,6 +63,16 @@ pub struct Config {
     /// HMAC key derived from the password; sent to signaling server at registration.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hmac_key: Option<String>,
+    /// Whether the agent updates itself. `None` means the default (on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_update: Option<bool>,
+    /// How often to check for updates, in canonical form (e.g. "24h").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_check_interval: Option<String>,
+    /// True once the update settings were chosen explicitly (CLI flags), so the
+    /// server must not overwrite them with its own policy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub update_policy_explicit: bool,
 }
 
 impl Config {
@@ -110,6 +120,20 @@ impl Config {
                 crate::api_client::CredentialKind::ApiKey
             )
         })
+    }
+
+    /// The effective update policy: defaults for unset fields, and the default
+    /// interval when the stored one is invalid.
+    pub fn update_policy(&self) -> crate::update::UpdatePolicy {
+        let interval = self
+            .update_check_interval
+            .as_deref()
+            .and_then(|s| crate::update::normalize_interval(s).ok())
+            .unwrap_or_else(|| crate::update::DEFAULT_INTERVAL.to_string());
+        crate::update::UpdatePolicy {
+            auto_update: self.auto_update.unwrap_or(true),
+            interval,
+        }
     }
 
     pub fn load(path: &Path) -> Result<Self> {
@@ -191,6 +215,9 @@ impl Config {
                     api_key: None,
                     pending_token: None,
                     hmac_key: Some(derive_hmac_key(password)),
+                    auto_update: None,
+                    update_check_interval: None,
+                    update_policy_explicit: false,
                 }
             }
         };
@@ -248,6 +275,22 @@ impl Config {
 /// Generate a short, simple access password: 8 characters, lowercase letters
 /// and digits only — no special characters and no ambiguous look-alikes
 /// (0/o, 1/l/i removed) so it is easy to read out and type.
+/// Apply the `--no-auto-update` / `--update-interval` flags. Any flag given
+/// marks the policy explicit. The interval is stored in canonical form; an
+/// invalid one is ignored (the CLI value_parser already rejects it).
+pub fn apply_update_flags(cfg: &mut Config, no_auto_update: bool, interval: Option<String>) {
+    if no_auto_update {
+        cfg.auto_update = Some(false);
+        cfg.update_policy_explicit = true;
+    }
+    if let Some(i) = interval {
+        if let Ok(norm) = crate::update::normalize_interval(&i) {
+            cfg.update_check_interval = Some(norm);
+            cfg.update_policy_explicit = true;
+        }
+    }
+}
+
 pub fn generate_simple_password() -> String {
     const CHARS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
     let mut rng = rand::thread_rng();
@@ -501,6 +544,9 @@ mod tests {
             api_key: Some("tok123".into()),
             pending_token: None,
             hmac_key: None,
+            auto_update: None,
+            update_check_interval: None,
+            update_policy_explicit: false,
         };
         cfg.save(&path).unwrap();
         let loaded = Config::load(&path).unwrap();
@@ -546,6 +592,9 @@ mod tests {
             api_key: None,
             pending_token: None,
             hmac_key: None,
+            auto_update: None,
+            update_check_interval: None,
+            update_policy_explicit: false,
         };
         assert_eq!(cfg.signaling_url(), "wss://api.example.com/ws");
     }
@@ -559,6 +608,9 @@ mod tests {
             api_key: None,
             pending_token: None,
             hmac_key: None,
+            auto_update: None,
+            update_check_interval: None,
+            update_policy_explicit: false,
         };
         assert_eq!(cfg.signaling_url(), "ws://localhost:8001/ws");
     }
@@ -572,6 +624,9 @@ mod tests {
             api_key: None,
             pending_token: None,
             hmac_key: None,
+            auto_update: None,
+            update_check_interval: None,
+            update_policy_explicit: false,
         };
         assert_eq!(cfg.signaling_url(), "ws://localhost:8001/ws");
     }
@@ -585,6 +640,9 @@ mod tests {
             api_key: None,
             pending_token: None,
             hmac_key: None,
+            auto_update: None,
+            update_check_interval: None,
+            update_policy_explicit: false,
         };
         // nginx fronts the REST API under /api (same host that serves /ws)
         assert_eq!(cfg.api_url(), Some("https://api.example.com/api".to_string()));
@@ -600,6 +658,9 @@ mod tests {
             api_key: None,
             pending_token: None,
             hmac_key: None,
+            auto_update: None,
+            update_check_interval: None,
+            update_policy_explicit: false,
         };
         // entering ".../api" must not double the prefix or break signaling
         assert_eq!(cfg.api_url(), Some("https://host.example.com/api".to_string()));
@@ -900,5 +961,71 @@ mod tests {
         assert_eq!(run_password(false, true), RunPassword::New);
         assert_eq!(run_password(true, true), RunPassword::Apply);
         assert_eq!(run_password(true, false), RunPassword::Keep);
+    }
+
+    #[test]
+    fn update_fields_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"peer_id":"123456789","password_hash":"$2b$12$x"}"#,
+        )
+        .unwrap();
+        let mut cfg = Config::load(&path).unwrap();
+        apply_update_flags(&mut cfg, true, Some(" 007D ".into()));
+        cfg.save(&path).unwrap();
+        let back = Config::load(&path).unwrap();
+        assert_eq!(back.auto_update, Some(false));
+        assert_eq!(back.update_check_interval.as_deref(), Some("7d"));
+        assert!(back.update_policy_explicit);
+    }
+
+    #[test]
+    fn old_config_without_update_fields_gets_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, r#"{"peer_id":"123456789","password_hash":"$2b$12$x"}"#).unwrap();
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(
+            cfg.update_policy(),
+            crate::update::UpdatePolicy { auto_update: true, interval: "24h".into() }
+        );
+        assert!(!cfg.update_policy_explicit);
+        let saved = serde_json::to_string(&cfg).unwrap();
+        assert!(!saved.contains("update"), "unset fields are not written: {saved}");
+    }
+
+    #[test]
+    fn invalid_stored_interval_falls_back_to_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"peer_id":"1","password_hash":"x","update_check_interval":"bogus"}"#,
+        )
+        .unwrap();
+        assert_eq!(Config::load(&path).unwrap().update_policy().interval, "24h");
+    }
+
+    #[test]
+    fn apply_update_flags_sets_values_and_explicit() {
+        let mut cfg = Config {
+            peer_id: "1".into(),
+            password_hash: "x".into(),
+            server_url: None,
+            api_key: None,
+            pending_token: None,
+            hmac_key: None,
+            auto_update: None,
+            update_check_interval: None,
+            update_policy_explicit: false,
+        };
+        apply_update_flags(&mut cfg, false, None);
+        assert!(!cfg.update_policy_explicit, "no flags, nothing explicit");
+        apply_update_flags(&mut cfg, true, Some("7d".into()));
+        assert_eq!(cfg.auto_update, Some(false));
+        assert_eq!(cfg.update_check_interval.as_deref(), Some("7d"));
+        assert!(cfg.update_policy_explicit);
     }
 }

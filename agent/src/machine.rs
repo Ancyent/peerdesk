@@ -189,6 +189,9 @@ mod tests {
             api_key: Some("pd_x".into()),
             pending_token: Some("tok".into()),
             hmac_key: Some("hk".into()),
+            auto_update: None,
+            update_check_interval: None,
+            update_policy_explicit: false,
         }
     }
     fn dirs3() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {

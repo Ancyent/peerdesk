@@ -710,6 +710,9 @@ async fn reset_password(state: State<'_, SharedAgentState>) -> Result<String, St
             // would silently cancel this machine's pending enrollment.
             pending_token: cfg.pending_token,
             hmac_key: Some(peerdesk_agent::config::derive_hmac_key(&new_pw)),
+            auto_update: cfg.auto_update,
+            update_check_interval: cfg.update_check_interval,
+            update_policy_explicit: cfg.update_policy_explicit,
         }
         .save(&config_path)
         .map_err(|e| e.to_string())?;

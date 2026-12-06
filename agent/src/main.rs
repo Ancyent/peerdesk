@@ -1,5 +1,5 @@
 use clap::Parser;
-use peerdesk_agent::config::{run_password, AppSettings, Config, ConfigLocation, RunPassword};
+use peerdesk_agent::config::{apply_update_flags, run_password, AppSettings, Config, ConfigLocation, RunPassword};
 use peerdesk_agent::{logging, machine, run_agent, service, AgentConfig, HostMode};
 
 #[derive(Parser, Debug)]
@@ -57,6 +57,14 @@ struct Cli {
     /// when the service is not installed.
     #[arg(long)]
     machine: bool,
+
+    /// Disable automatic agent updates on this machine.
+    #[arg(long)]
+    no_auto_update: bool,
+
+    /// Update check interval. units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h
+    #[arg(long, value_name = "INTERVAL", value_parser = peerdesk_agent::update::normalize_interval)]
+    update_interval: Option<String>,
 
     /// Run as the Windows service (started by the SCM only).
     #[arg(long, hide = true)]
@@ -209,7 +217,9 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         // Persist server/key (and create the config) so the service picks them up
         // on start. The Windows service has no other way to get an identity, so
         // there the config is always created.
+        let update_flags = cli.no_auto_update || cli.update_interval.is_some();
         let must_create = cfg!(windows)
+            || update_flags
             || effective_server.is_some()
             || effective_api_key.is_some()
             || has_explicit_pw;
@@ -236,6 +246,11 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
                 println!("Password: {effective_password}");
             }
             _ => {}
+        }
+        if update_flags {
+            let mut cfg = Config::load(&config_path)?;
+            apply_update_flags(&mut cfg, cli.no_auto_update, cli.update_interval.clone());
+            cfg.save(&config_path)?;
         }
         // Config written: release the dir before the service takes it over.
         #[cfg(windows)]
@@ -280,7 +295,7 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         RunPassword::Keep => "",
         RunPassword::New | RunPassword::Apply => effective_password,
     };
-    let cfg = if matches!(location, ConfigLocation::Machine(_)) {
+    let mut cfg = if matches!(location, ConfigLocation::Machine(_)) {
         // Never create the machine config (or its dir) by path: only
         // --install-service and the service do, after securing the dir.
         load_machine_config(&config_path)?
@@ -294,6 +309,14 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
     };
     if run_pw == RunPassword::Apply {
         Config::set_password(&config_path, effective_password)?;
+    }
+    // Update flags land in the user config of a plain run (the machine config
+    // is written by --install-service only).
+    if (cli.no_auto_update || cli.update_interval.is_some())
+        && matches!(location, ConfigLocation::User { .. })
+    {
+        apply_update_flags(&mut cfg, cli.no_auto_update, cli.update_interval.clone());
+        cfg.save(&config_path)?;
     }
 
     // One-shot commands
@@ -320,6 +343,9 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
             // would silently cancel this machine's pending enrollment.
             pending_token: cfg.pending_token.clone(),
             hmac_key: Some(peerdesk_agent::config::derive_hmac_key(&new_pw)),
+            auto_update: cfg.auto_update,
+            update_check_interval: cfg.update_check_interval.clone(),
+            update_policy_explicit: cfg.update_policy_explicit,
         };
         updated.save(&config_path)?;
         println!("New password: {new_pw}");
@@ -399,4 +425,28 @@ fn load_machine_config(path: &std::path::Path) -> anyhow::Result<Config> {
             )
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_interval_flag_is_validated_with_units_in_the_error() {
+        let err = Cli::try_parse_from(["peerdesk-agent", "--update-interval", "4m"]).unwrap_err();
+        assert!(err.to_string().contains("units: m (minutes)"), "{err}");
+    }
+
+    #[test]
+    fn update_flags_parse_and_canonicalize() {
+        let cli = Cli::try_parse_from([
+            "peerdesk-agent",
+            "--no-auto-update",
+            "--update-interval",
+            "007D",
+        ])
+        .unwrap();
+        assert!(cli.no_auto_update);
+        assert_eq!(cli.update_interval.as_deref(), Some("7d"));
+    }
 }
