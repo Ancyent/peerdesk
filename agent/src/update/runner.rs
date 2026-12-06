@@ -48,14 +48,16 @@ impl Stager for ReleaseStager {
 const FIRST_CHECK_MIN: Duration = Duration::from_secs(60);
 const FIRST_CHECK_MAX: Duration = Duration::from_secs(5 * 60);
 /// How often a staged update re-checks whether the viewer session has ended.
-const SESSION_POLL: Duration = Duration::from_secs(60);
+/// Cheap (an atomic, or status.json on the Windows service), and short so the
+/// update follows the end of a session within seconds.
+const SESSION_POLL: Duration = Duration::from_secs(5);
 
 /// Run the update schedule until a staged binary has been swapped in; returns it.
 ///
 /// First check 1-5 min after start, then every `policy.interval` +-10 %. A policy
 /// change can only bring the next check forward; `auto_update=false` waits for the
 /// next change. A staged binary is swapped in only once `session_active()` is false
-/// (re-checked every 60 s) and is discarded if auto-update is turned off meanwhile.
+/// (re-checked every 5 s) and is discarded if auto-update is turned off meanwhile.
 /// A failed check or swap waits for the next interval.
 pub async fn run_update_loop(
     policy: watch::Receiver<UpdatePolicy>,
@@ -338,8 +340,8 @@ mod tests {
         assert_eq!(polls.load(Ordering::SeqCst), 4);
         assert_eq!(fake.swaps.load(Ordering::SeqCst), 1);
         assert_eq!(fake.discards.load(Ordering::SeqCst), 0);
-        // First check at 5 min, then three 60 s re-checks while the session lasted.
-        assert_eq!(Instant::now() - start, 5 * MIN + 3 * MIN);
+        // First check at 5 min, then three 5 s re-checks while the session lasted.
+        assert_eq!(Instant::now() - start, 5 * MIN + 3 * Duration::from_secs(5));
     }
 
     #[tokio::test(start_paused = true)]
