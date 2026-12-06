@@ -165,6 +165,24 @@ describe('MachineCard update policy', () => {
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it('keeps an unsaved interval when only the toggle is saved', async () => {
+    setUpdatePolicy.mockResolvedValue({ ...MACHINE, auto_update: false });
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    type(intervalInput()!, '30m');
+    await act(async () => { sw()!.click(); });
+    expect(setUpdatePolicy).toHaveBeenCalledWith('tok', 'm-1', { auto_update: false });
+    expect(intervalInput()!.value).toBe('30m');
+  });
+
+  it('clears the inline error when the interval is edited', async () => {
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    type(intervalInput()!, '4m');
+    await act(async () => { saveBtn()!.click(); });
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    type(intervalInput()!, '45m');
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('shows a server error inline', async () => {
     setUpdatePolicy.mockRejectedValue(new ApiError(422, 'Value error, bad interval'));
     render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);

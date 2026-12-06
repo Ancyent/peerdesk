@@ -82,7 +82,9 @@ function UpdatePolicy({ machine }: { machine: MachineOut }) {
       const out = await api.machines.setUpdatePolicy(accessToken, machine.id, body);
       setAutoUpdate(out.auto_update);
       setSaved(out.update_check_interval);
-      setDraft(out.update_check_interval);
+      // Only an interval save settles the field; a toggle save must not wipe
+      // an interval the admin is still typing.
+      if (body.update_check_interval !== undefined) setDraft(out.update_check_interval);
       setError('');
       return true;
     } catch (e) {
@@ -110,7 +112,7 @@ function UpdatePolicy({ machine }: { machine: MachineOut }) {
       </label>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <Input
-          type="text" value={draft} onChange={setDraft} disabled={busy} error={Boolean(error)}
+          type="text" value={draft} onChange={v => { setDraft(v); setError(''); }} disabled={busy} error={Boolean(error)}
           onKeyDown={e => { if (e.key === 'Enter') saveInterval(); }}
           style={{ fontSize: 12, padding: '5px 8px' }}
         />
