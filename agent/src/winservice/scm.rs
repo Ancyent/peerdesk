@@ -161,8 +161,13 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
         // died with the previous service run is stale, and would hold back
         // updates until a new helper rewrites status.json.
         mark_offline();
+        let exe = std::env::current_exe().context("current_exe")?;
+        crate::update::boot::remove_bad_image(&exe);
+        if count_start_or_roll_back(&exe) {
+            return Ok(Exit::Updated);
+        }
         spawn_update_thread(wake.clone(), update_tx);
-        let r = supervise(wake.0, &rx);
+        let r = supervise(wake.0, &rx, &exe);
         let _ = set(ServiceState::StopPending, ServiceControlAccept::empty(), ServiceExitCode::Win32(0));
         r
     })();
@@ -371,10 +376,33 @@ fn mark_offline() {
     }
 }
 
+/// Count one unconfirmed start (service start or early helper crash) of a
+/// freshly updated binary. On the last allowed one the previous binary is put
+/// back; `true` then means: exit so the SCM recovery action starts it.
+fn count_start_or_roll_back(exe: &std::path::Path) -> bool {
+    use crate::update::boot;
+    match boot::on_start(exe, crate::update::AGENT_VERSION) {
+        boot::Verdict::RollBack(p) => match boot::roll_back(exe, &p) {
+            Ok(()) => {
+                tracing::info!("auto-update: rolled back to v{}, restarting", p.from);
+                true
+            }
+            Err(e) => {
+                tracing::error!("auto-update: rollback failed: {e:#}");
+                false
+            }
+        },
+        _ => false,
+    }
+}
+
 /// The supervision loop. Returns when a Stop/Shutdown control arrives, or
-/// when the update loop has swapped in a new binary.
-fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<Exit> {
-    let exe = std::env::current_exe().context("current_exe")?;
+/// when the update loop has swapped in a new binary (or a failed one was rolled back).
+fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>, exe: &std::path::Path) -> Result<Exit> {
+    let exe = exe.to_path_buf();
+    let version = crate::update::AGENT_VERSION;
+    let mut unconfirmed = crate::update::boot::is_pending(&exe, version);
+    let service_started = std::time::Instant::now();
     let mut sup = Supervisor::new();
     let mut helper: Option<HelperProcess> = None;
     let mut console = None;
@@ -439,6 +467,13 @@ fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<Exit> {
                         code,
                         uptime.as_secs_f32()
                     );
+                    if unconfirmed
+                        && uptime < crate::update::boot::STABLE_AFTER
+                        && code != LOGOFF_KILL_CODE
+                        && count_start_or_roll_back(&exe)
+                    {
+                        return Ok(Exit::Updated);
+                    }
                     queue.push_back(Event::HelperExited {
                         uptime,
                         logoff_kill: code == LOGOFF_KILL_CODE,
@@ -446,6 +481,16 @@ fn supervise(wake: HANDLE, rx: &mpsc::Receiver<Ctl>) -> Result<Exit> {
                 }
             }
             Woke::Timeout => queue.push_back(Event::ConsoleSession(console_session(&mut console))),
+        }
+        if unconfirmed
+            && crate::update::boot::service_is_stable(
+                helper.as_ref().map(|h| h.started_at().elapsed()),
+                console.is_some(),
+                service_started.elapsed(),
+            )
+        {
+            crate::update::boot::confirm(&exe, version);
+            unconfirmed = false;
         }
     }
 }

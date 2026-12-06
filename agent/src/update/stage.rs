@@ -185,6 +185,10 @@ pub async fn stage_update(server_base: &str, exe: &Path) -> anyhow::Result<Optio
     let Some((tag, asset)) = plan(&decide(&latest, this_variant(), AGENT_VERSION)) else {
         return Ok(None);
     };
+    if super::boot::is_bad(exe, tag.trim_start_matches('v')) {
+        tracing::info!("auto-update: {tag} was rolled back on this machine; waiting for a newer release");
+        return Ok(None);
+    }
     let url = format!("{base}/api/releases/download/{}", asset.name);
     let bytes = download(&client, &url, asset.size).await?;
     let sig_bytes = download_capped(&client, &format!("{url}.sig"), SIG_MAX_BYTES, false).await?;

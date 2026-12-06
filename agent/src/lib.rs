@@ -172,6 +172,40 @@ impl Drop for SessionFlagReset {
     }
 }
 
+/// Boot check of a self-updating run, before anything else: count this start
+/// of a freshly updated binary, confirm it once it has run
+/// [`update::boot::STABLE_AFTER`], or (on the last allowed unconfirmed start)
+/// put the previous binary back and start it. Returns the confirm task, if any.
+fn confirm_or_roll_back() -> Result<Option<tokio::task::AbortHandle>> {
+    use crate::update::boot;
+    let Ok(exe) = crate::update::usable_exe(std::env::current_exe()) else {
+        return Ok(None);
+    };
+    boot::remove_bad_image(&exe);
+    let version = crate::update::AGENT_VERSION;
+    match boot::on_start(&exe, version) {
+        boot::Verdict::Settled => Ok(None),
+        boot::Verdict::Unconfirmed => {
+            let h = tokio::spawn(async move {
+                tokio::time::sleep(boot::STABLE_AFTER).await;
+                boot::confirm(&exe, version);
+            });
+            Ok(Some(h.abort_handle()))
+        }
+        boot::Verdict::RollBack(p) => match boot::roll_back(&exe, &p) {
+            Ok(()) => {
+                info!("auto-update: rolled back to v{}, restarting", p.from);
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                Err(crate::update::restart_into_new_binary(&exe))
+            }
+            Err(e) => {
+                tracing::error!("auto-update: rollback failed: {e:#}; staying on v{version}");
+                Ok(None)
+            }
+        },
+    }
+}
+
 /// Spawn the self-update loop for this run. Resolves to the installed version
 /// once a new binary has been swapped in; never resolves when updating is off
 /// or impossible here (no server, unusable executable path).
@@ -211,6 +245,11 @@ fn spawn_update_loop(
 pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     let approval_tx = agent_cfg.approval_tx.clone();
     let mut task_handles: Vec<tokio::task::AbortHandle> = Vec::new();
+    if agent_cfg.self_update {
+        if let Some(h) = confirm_or_roll_back()? {
+            task_handles.push(h);
+        }
+    }
     let config_path = Config::path_for(&agent_cfg.location);
     let mut cfg = Config::load_or_create(
         &config_path,

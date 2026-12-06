@@ -1,5 +1,6 @@
 //! Agent self-update: version handling, interval parsing and release asset selection.
 
+pub mod boot;
 pub mod pubkeys;
 pub mod runner;
 pub mod stage;

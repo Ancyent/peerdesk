@@ -32,7 +32,13 @@ impl Stager for ReleaseStager {
         super::stage::stage_update(&self.server_base, &self.exe)
     }
     fn swap(&self, s: &Staged) -> anyhow::Result<()> {
-        super::swap::swap_in(s, &self.exe)
+        super::swap::swap_in(s, &self.exe)?;
+        // Without this record a crashing release would not be rolled back;
+        // the update itself still stands.
+        if let Err(e) = super::boot::record_swap(&self.exe, super::AGENT_VERSION, &s.version) {
+            tracing::warn!("auto-update: recording the update for rollback: {e:#}");
+        }
+        Ok(())
     }
     fn discard(&self, s: &Staged) {
         super::swap::discard(s)

@@ -505,6 +505,15 @@ Automatic updates need the standard installers; the `scripts/install-agent.sh` i
 A host installed with `--no-auto-update` / `-NoAutoUpdate` is turned back on from the dashboard (machine card); a plain reinstall keeps it off.
 On Linux the agent restarts into the new binary in place (same process, so systemd sees no restart); on Windows the service exits and the SCM recovery action starts it again, so a third update within the hour of SCM failure counting waits 5 minutes before the service comes back.
 
+**Automatic rollback.** After an update the new version must run for 2 minutes
+(on Windows: its session helper must) to count as good. If it crashes twice
+before that, its third start puts the previous binary back, restarts on it, and
+remembers the failed version so it is not installed again; the next newer
+release is. This covers a version that crashes; one that runs but misbehaves
+is rolled back by hand. Each start is logged as
+`auto-update: vX unconfirmed start N of 3`; the state lives in
+`peerdesk-agent.update-state.json` next to the binary.
+
 **Rolling back a bad update by hand.** The agent keeps the binary it replaced
 next to the new one. To go back to it:
 
