@@ -212,6 +212,54 @@ def test_sh_usage_mentions_flags_and_units(script):
     assert UNITS_TEXT in body
 
 
+# Signed releases publish <asset>.sig beside every agent binary, and GitHub
+# controls asset order, so the signature may be listed first.
+SIG_MANIFEST = json.dumps({
+    "tag_name": "v0.6.8",
+    "assets": [
+        {"name": "peerdesk-agent-linux-x86_64-headless-v0.6.8.sig"},
+        {"name": "peerdesk-agent-linux-x86_64-v0.6.8.sig"},
+        {"name": "peerdesk-agent-linux-x86_64-headless-v0.6.8"},
+        {"name": "peerdesk-agent-linux-x86_64-v0.6.8"},
+    ],
+})
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.parent.name)
+@pytest.mark.parametrize("headless,expected", [
+    (1, "peerdesk-agent-linux-x86_64-headless-v0.6.8"),
+    (0, "peerdesk-agent-linux-x86_64-v0.6.8"),
+])
+def test_sh_never_picks_the_signature_file(script, headless, expected, tmp_path):
+    stub = tmp_path / "curl"
+    stub.write_text(f"#!/bin/sh\ncat <<'JSON'\n{SIG_MANIFEST}\nJSON\n")
+    stub.chmod(0o755)
+
+    body = script.read_text()
+    start = body.index("resolve_download_url()")
+    end = body.index("\n}\n", start) + 3
+    resolver = body[start:end]
+
+    prog = f"""
+PATH="{tmp_path}:$PATH"
+SERVER="http://server.test"
+HEADLESS={headless}
+{resolver}
+resolve_download_url
+echo "$DOWNLOAD_URL"
+"""
+    out = subprocess.run(["bash", "-c", prog], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == f"http://server.test/api/releases/download/{expected}"
+
+
+@pytest.mark.parametrize("script", PS1_SCRIPTS, ids=lambda p: p.parent.name)
+def test_ps1_agent_match_excludes_signature_file(script):
+    body = script.read_text()
+    assert '-like "peerdesk-agent-windows*.exe"' in body
+    assert '-like "peerdesk-agent-windows*" }' not in body
+
+
 @pytest.mark.parametrize("script", PS1_SCRIPTS, ids=lambda p: p.parent.name)
 def test_ps1_has_auto_update_params_and_validates_first(script):
     body = script.read_text()

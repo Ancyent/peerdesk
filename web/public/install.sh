@@ -110,10 +110,11 @@ resolve_download_url() {
   # Anchor to the agent's exact name shape in both branches. A bare
   # substring match on "headless" would also select a non-agent asset
   # (e.g. a viewer/CLI package) whose name merely contains that word.
+  # The detached <asset>.sig shares the binary's prefix, so drop it too.
   if [[ "$HEADLESS" -eq 1 ]]; then
-    asset=$(echo "$manifest" | grep -o '"name": *"peerdesk-agent-linux-x86_64-headless-v[^"]*"' | head -1 | cut -d '"' -f 4)
+    asset=$(echo "$manifest" | grep -o '"name": *"peerdesk-agent-linux-x86_64-headless-v[^"]*"' | grep -v '\.sig"$' | head -1 | cut -d '"' -f 4)
   else
-    asset=$(echo "$manifest" | grep -o '"name": *"peerdesk-agent-linux-x86_64-v[^"]*"' | head -1 | cut -d '"' -f 4)
+    asset=$(echo "$manifest" | grep -o '"name": *"peerdesk-agent-linux-x86_64-v[^"]*"' | grep -v '\.sig"$' | head -1 | cut -d '"' -f 4)
   fi
   if [[ -z "$asset" ]]; then
     echo "ERROR: no Linux agent binary in ${SERVER}/api/releases/latest" >&2

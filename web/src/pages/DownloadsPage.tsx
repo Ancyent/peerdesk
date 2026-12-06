@@ -73,7 +73,9 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
 
   const origin = window.location.origin;
   const fmt = (s: number) => `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
-  const assetsFor = (m: (n: string) => boolean) => (release?.assets ?? []).filter((a) => m(a.name));
+  // Detached signatures (<asset>.sig) are for the updaters, not for people.
+  const assetsFor = (m: (n: string) => boolean) =>
+    (release?.assets ?? []).filter((a) => !/\.sig$/i.test(a.name) && m(a.name));
 
   // assetLabel() returns either a `downloads:assetLabel.*` key or a plain
   // string (technical extension label or, as a last resort, the raw

@@ -210,8 +210,9 @@ if ($BinaryPath) {
     $manifest = Invoke-RestMethod -Uri "$Server/api/releases/latest"
     # Match the agent's name shape, not the substring "windows": that also matches
     # the Windows viewer installers (peerdesk-viewer-windows-*), and asset order
-    # in the manifest is controlled by GitHub, not us.
-    $asset = $manifest.assets | Where-Object { $_.name -like "peerdesk-agent-windows*" } | Select-Object -First 1
+    # in the manifest is controlled by GitHub, not us. The detached signature
+    # (<asset>.exe.sig) shares the prefix, so require the .exe suffix.
+    $asset = $manifest.assets | Where-Object { $_.name -like "peerdesk-agent-windows*.exe" } | Select-Object -First 1
     if (-not $asset) {
         Fail "No Windows agent binary in $Server/api/releases/latest - the server may not have fetched a release yet."
     }
