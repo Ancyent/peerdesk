@@ -121,6 +121,25 @@ pub fn restart_plan(is_windows: bool) -> RestartPlan {
     }
 }
 
+/// Windows service, after an update or a rollback: the command that starts the
+/// service again ~2 s after this process has exited, so the restart does not
+/// wait for the SCM recovery escalation (5 s, 30 s, then 5 min within an hour).
+/// Returns `(program, raw command line)` for `cmd.exe /c`; `None` when the
+/// system root would need quoting inside it (recovery then restarts us).
+pub fn service_restart_command(system_root: &str, service: &str) -> Option<(String, String)> {
+    let plain = |s: &str| {
+        !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '\\' | '_' | '-' | '.'))
+    };
+    if !plain(system_root) || !plain(service) {
+        return None;
+    }
+    let sys = format!("{}\\System32", system_root.trim_end_matches('\\'));
+    Some((
+        format!("{sys}\\cmd.exe"),
+        format!("/d /c \"{sys}\\PING.EXE -n 3 127.0.0.1 >nul & {sys}\\sc.exe start {service} >nul\""),
+    ))
+}
+
 /// When exec of the new binary failed: under systemd, exit with
 /// [`UPDATE_RESTART_EXIT_CODE`] so `Restart=on-failure` starts the new binary
 /// (better than running on as a swapped-out one). Otherwise nobody would
@@ -356,6 +375,28 @@ mod tests {
         assert_eq!(usable_exe(Ok(ok.clone())).unwrap(), ok);
         assert!(usable_exe(Ok(PathBuf::from("/usr/local/bin/peerdesk-agent (deleted)"))).is_err());
         assert!(usable_exe(Err(std::io::Error::other("no /proc"))).is_err());
+    }
+
+    #[test]
+    fn service_restart_command_waits_then_starts_the_service() {
+        let (prog, args) = service_restart_command(r"C:\Windows", "peerdesk-agent").unwrap();
+        assert_eq!(prog, r"C:\Windows\System32\cmd.exe");
+        assert_eq!(
+            args,
+            r#"/d /c "C:\Windows\System32\PING.EXE -n 3 127.0.0.1 >nul & C:\Windows\System32\sc.exe start peerdesk-agent >nul""#
+        );
+        assert_eq!(
+            service_restart_command(r"C:\Windows\", "peerdesk-agent").unwrap().0,
+            r"C:\Windows\System32\cmd.exe"
+        );
+    }
+
+    #[test]
+    fn service_restart_command_refuses_what_cmd_would_misparse() {
+        assert!(service_restart_command(r"C:\My Windows", "peerdesk-agent").is_none());
+        assert!(service_restart_command(r"C:\Windows", "a&b").is_none());
+        assert!(service_restart_command("", "peerdesk-agent").is_none());
+        assert!(service_restart_command("C:\\Win\"dows", "peerdesk-agent").is_none());
     }
 
     #[test]

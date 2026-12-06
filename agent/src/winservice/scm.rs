@@ -184,8 +184,34 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
         }
         Err(_) => ServiceExitCode::ServiceSpecific(FAILURE_EXIT),
     };
+    if matches!(result, Ok(Exit::Updated)) {
+        spawn_restarter();
+    }
     let _ = set(ServiceState::Stopped, ServiceControlAccept::empty(), exit_code);
     result.map(|_| ())
+}
+
+/// After an update (or a rollback): start a detached `cmd` that starts the
+/// service again once this process is gone, so the new binary does not wait
+/// for the SCM recovery escalation. The non-zero exit still triggers the
+/// recovery action as a fallback; whichever comes second finds the service
+/// already running.
+fn spawn_restarter() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let Some((prog, args)) = crate::update::service_restart_command(&root, SERVICE_NAME) else {
+        tracing::warn!("auto-update: cannot build the restart command; the SCM recovery restarts the service");
+        return;
+    };
+    match std::process::Command::new(&prog)
+        .raw_arg(&args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+    {
+        Ok(c) => tracing::info!("auto-update: restarter started (pid {})", c.id()),
+        Err(e) => tracing::warn!("auto-update: starting the restarter failed: {e}; the SCM recovery restarts the service"),
+    }
 }
 
 /// How often the service re-reads the update policy the helper persists from

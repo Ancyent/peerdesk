@@ -503,7 +503,7 @@ Interval format: units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 2
 Allowed range is 5m to 90d. Invalid values are rejected before anything is downloaded.
 Automatic updates need the standard installers; the `scripts/install-agent.sh` install cannot update itself.
 A host installed with `--no-auto-update` / `-NoAutoUpdate` is turned back on from the dashboard (machine card); a plain reinstall keeps it off.
-On Linux the agent restarts into the new binary in place (same process, so systemd sees no restart); on Windows the service exits and the SCM recovery action starts it again, so a third update within the hour of SCM failure counting waits 5 minutes before the service comes back.
+On Linux the agent restarts into the new binary in place (same process, so systemd sees no restart); on Windows the service exits and starts itself again about 3 seconds later (the SCM recovery action stays as a fallback).
 
 **Automatic rollback.** After an update the new version must run for 2 minutes
 (on Windows: its session helper must) to count as good. If it crashes twice
