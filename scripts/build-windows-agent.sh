@@ -20,9 +20,13 @@ if ! command -v x86_64-w64-mingw32-gcc &>/dev/null; then
 fi
 
 source ~/.cargo/env
+# shellcheck source=scripts/windows-gnu-static.sh
+source scripts/windows-gnu-static.sh
+pd_windows_gnu_static_env
 
 info "Building..."
 cargo build -p peerdesk-agent --target x86_64-pc-windows-gnu --release
+pd_check_no_mingw_runtime_dlls target/x86_64-pc-windows-gnu/release/peerdesk-agent.exe
 
 echo ""
 echo "Output: target/x86_64-pc-windows-gnu/release/peerdesk-agent.exe"

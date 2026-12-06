@@ -370,7 +370,12 @@ cp target/release/peerdesk-agent          "$STAGE/peerdesk-agent-linux-x86_64-${
 # produced a "headless" artifact that could not start on any of them.
 cargo build -p peerdesk-agent --release --no-default-features
 cp target/release/peerdesk-agent          "$STAGE/peerdesk-agent-linux-x86_64-headless-${VERSION}"
+# Static C/C++ runtimes for every Windows build below (agent and viewer).
+# shellcheck source=scripts/windows-gnu-static.sh
+source "$ROOT/scripts/windows-gnu-static.sh"
+pd_windows_gnu_static_env
 cargo build -p peerdesk-agent --release --target x86_64-pc-windows-gnu
+pd_check_no_mingw_runtime_dlls target/x86_64-pc-windows-gnu/release/peerdesk-agent.exe
 cp target/x86_64-pc-windows-gnu/release/peerdesk-agent.exe \
                                           "$STAGE/peerdesk-agent-windows-x86_64-${VERSION}.exe"
 unset PEERDESK_AGENT_PUBKEYS PEERDESK_VERSION
@@ -424,6 +429,7 @@ echo "    linux package name: ${LINUX_PACKAGE}"
 echo "[4/7] viewer, Windows binary"
 # Compiles fine cross-platform; only the bundling has to be done by hand.
 cargo build --release --target x86_64-pc-windows-gnu --manifest-path src-tauri/Cargo.toml
+pd_check_no_mingw_runtime_dlls src-tauri/target/x86_64-pc-windows-gnu/release/peerdesk-desktop.exe
 
 echo "[5/7] Windows installers"
 # mainBinaryName renames what Tauri's own bundler emits, which covers the Linux
