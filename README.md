@@ -154,6 +154,11 @@ cargo build -p peerdesk-agent --release
 sudo bash scripts/install-agent.sh ./target/release/peerdesk-agent
 ```
 
+Note: this script runs the agent as an unprivileged `peerdesk` user, which cannot
+replace its own binary, so automatic updates do not work for this install. Use the
+standard installer (`install.sh` / `install.ps1`, see Agent Deployment below) if you
+want the agent to update itself.
+
 **Headless Linux server (agent only).** The agent auto-detects its environment.
 With no graphical display it runs in **terminal mode** — a viewer connecting gets
 an interactive shell (xterm) instead of a screen. The binary links the capture
@@ -475,6 +480,29 @@ curl -sSL https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy/install.ps1))) -Server "https://your-server.com" -ApiKey "YOUR_TOKEN"
 ```
 
+### Automatic updates
+The agent updates itself by default: it checks your server for a new signed
+release, installs it only when no viewer session is active, and restarts.
+Both installers accept two optional settings:
+
+```bash
+# Linux: check every 7 days
+curl -sSL https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy/install.sh \
+  | sudo bash -s -- --server=https://your-server.com --api-key=YOUR_TOKEN --update-interval 7d
+# Linux: turn automatic updates off
+... --no-auto-update
+```
+
+```powershell
+# Windows: check every 7 days, or turn automatic updates off
+.\install.ps1 -Server "https://your-server.com" -ApiKey "YOUR_TOKEN" -UpdateInterval 7d
+.\install.ps1 -Server "https://your-server.com" -ApiKey "YOUR_TOKEN" -NoAutoUpdate
+```
+
+Interval format: units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h.
+Allowed range is 5m to 90d. Invalid values are rejected before anything is downloaded.
+Automatic updates need the standard installers; the `scripts/install-agent.sh` install cannot update itself.
+
 ### Manual / portable
 ```bash
 # Get peer ID (creates config on first run):
@@ -494,6 +522,8 @@ sudo ./peerdesk-agent --install-service --server=https://your-server.com --api-k
 | `--server=URL` | Base URL of PeerDesk server |
 | `--api-key=TOKEN` | Registration token from dashboard (used once) |
 | `--password=PW` | Override connection password |
+| `--no-auto-update` | With `--install-service`: disable automatic agent updates |
+| `--update-interval=N<unit>` | With `--install-service`: update check interval (units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h) |
 | `--silent` | Log to file, no stdout (used by service) |
 | `--portable` | Store config next to binary |
 | `--get-id` | Print peer ID and exit |
