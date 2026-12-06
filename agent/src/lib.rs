@@ -224,9 +224,28 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
 
     let effective_key = cfg.api_key.clone().or(agent_cfg.api_key);
 
+    // Current update policy: seeded from the config, replaced when the server's
+    // heartbeat answer differs. Task 8's update loop consumes the receiver.
+    let (update_policy_tx, _update_policy_rx) = tokio::sync::watch::channel(cfg.update_policy());
+
     if let (Some(url), Some(key)) = (&api_url, &effective_key) {
-        match api_client::register_machine(url, key, &cfg.peer_id).await {
+        match api_client::register_machine(
+            url,
+            key,
+            &cfg.peer_id,
+            &cfg.update_policy(),
+            cfg.update_policy_explicit,
+        )
+        .await
+        {
             Ok(machine) => {
+                if cfg.update_policy_explicit {
+                    // The server now has the explicit policy; later heartbeats may override it.
+                    cfg.update_policy_explicit = false;
+                    if let Err(e) = config::clear_update_policy_explicit(&config_path) {
+                        tracing::warn!("Failed to clear update_policy_explicit: {}", e);
+                    }
+                }
                 info!(
                     "Registered — machine_id={} status={}",
                     machine.id, machine.approval_status
@@ -269,10 +288,22 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     // (shown offline even after approval). Sends immediately, then every 30s.
     if let (Some(url), Some(hb_key)) = (api_url.clone(), effective_key.clone()) {
         let hb_peer = cfg.peer_id.clone();
+        let hb_cfg_path = config_path.clone();
         let hb = tokio::spawn(async move {
             loop {
-                if let Err(e) = api_client::send_heartbeat(&url, &hb_key, &hb_peer, true).await {
-                    tracing::debug!("heartbeat error: {}", e);
+                match api_client::send_heartbeat(&url, &hb_key, &hb_peer, true).await {
+                    Ok(Some(policy)) => {
+                        if policy != *update_policy_tx.borrow() {
+                            let _ = update_policy_tx.send(policy.clone());
+                            // Persist in every mode: the Windows service reads the
+                            // policy from the machine config the helper writes.
+                            if let Err(e) = config::persist_update_policy(&hb_cfg_path, &policy) {
+                                tracing::warn!("Failed to persist update policy: {}", e);
+                            }
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => tracing::debug!("heartbeat error: {}", e),
                 }
                 tokio::time::sleep(tokio::time::Duration::from_secs(30)).await;
             }

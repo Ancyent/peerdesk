@@ -512,6 +512,22 @@ pub fn run_password(config_exists: bool, explicit: bool) -> RunPassword {
     }
 }
 
+/// Store a policy received from the server in the config file at `path`.
+/// Load-modify-save: only the two policy fields change.
+pub fn persist_update_policy(path: &Path, policy: &crate::update::UpdatePolicy) -> Result<()> {
+    let mut cfg = Config::load(path)?;
+    cfg.auto_update = Some(policy.auto_update);
+    cfg.update_check_interval = Some(policy.interval.clone());
+    cfg.save(path)
+}
+
+/// The server has seen the explicitly chosen policy: stop sending it as explicit.
+pub fn clear_update_policy_explicit(path: &Path) -> Result<()> {
+    let mut cfg = Config::load(path)?;
+    cfg.update_policy_explicit = false;
+    cfg.save(path)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -961,6 +977,39 @@ mod tests {
         assert_eq!(run_password(false, true), RunPassword::New);
         assert_eq!(run_password(true, true), RunPassword::Apply);
         assert_eq!(run_password(true, false), RunPassword::Keep);
+    }
+
+    #[test]
+    fn persisting_a_policy_touches_only_the_update_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"peer_id":"123456789","password_hash":"$2b$12$x","update_policy_explicit":false}"#,
+        )
+        .unwrap();
+        let p = crate::update::UpdatePolicy { auto_update: false, interval: "7d".into() };
+        persist_update_policy(&path, &p).unwrap();
+        let back = Config::load(&path).unwrap();
+        assert_eq!(back.peer_id, "123456789");
+        assert_eq!(back.password_hash, "$2b$12$x");
+        assert_eq!(back.update_policy(), p);
+    }
+
+    #[test]
+    fn clearing_the_explicit_flag_keeps_the_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"peer_id":"123456789","password_hash":"$2b$12$x","auto_update":false,"update_check_interval":"7d","update_policy_explicit":true}"#,
+        )
+        .unwrap();
+        clear_update_policy_explicit(&path).unwrap();
+        let back = Config::load(&path).unwrap();
+        assert!(!back.update_policy_explicit);
+        assert_eq!(back.auto_update, Some(false));
+        assert_eq!(back.update_check_interval.as_deref(), Some("7d"));
     }
 
     #[test]
