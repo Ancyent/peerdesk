@@ -105,17 +105,57 @@ describe('useClipboardSync', () => {
     expect(sentTexts).toEqual(['polled']);
   });
 
-  it('never reads without access, so it never prompts on its own', async () => {
+  it('never reads without access on its own, so it never prompts out of the blue', async () => {
     const local = new FakeLocal();
     local.access = 'prompt';
     local.text = 'secret';
     mount(local, true, 1000);
     await flush();
     await act(async () => { window.dispatchEvent(new Event('focus')); });
-    await act(async () => { await sync.beforePaste(); });
+    await flush();
     expect(local.reads).toBe(0);
     expect(sentTexts).toEqual([]);
     expect(sync.access).toBe('prompt');
+  });
+
+  it('asks on the first paste shortcut, where the user wants their clipboard over there', async () => {
+    const local = new FakeLocal();
+    local.access = 'prompt';
+    local.text = 'to paste';
+    mount(local);
+    await flush();
+    local.access = 'granted'; // the user accepts the browser's prompt
+    await act(async () => { await sync.beforePaste(); });
+    expect(local.reads).toBeGreaterThanOrEqual(1);
+    expect(sentTexts).toEqual(['to paste']);
+    expect(sync.access).toBe('granted');
+  });
+
+  it('does not try to read on paste where the browser cannot or will not', async () => {
+    for (const access of ['denied', 'unsupported'] as const) {
+      const local = new FakeLocal();
+      local.access = access;
+      mount(local);
+      await flush();
+      await act(async () => { await sync.beforePaste(); });
+      expect(local.reads).toBe(0);
+      act(() => { root?.unmount(); });
+      root = null;
+    }
+  });
+
+  it('does not hold a paste forever when the browser prompt is left open', async () => {
+    vi.useFakeTimers();
+    const local = new FakeLocal();
+    local.access = 'prompt';
+    local.readText = vi.fn(() => new Promise<string>(() => {})); // never answered
+    mount(local);
+    await flush();
+    let done = false;
+    act(() => { void sync.beforePaste().then(() => { done = true; }); });
+    await act(async () => { vi.advanceTimersByTime(450); });
+    await flush();
+    expect(done).toBe(true);
   });
 
   it('asks for access only when the user requests it, then syncs', async () => {

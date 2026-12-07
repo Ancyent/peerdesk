@@ -50,7 +50,8 @@ export interface ClipboardSync {
   notice: ClipboardNotice;
   /** Read the local clipboard and send it if it changed. Never prompts. */
   syncLocal(): Promise<boolean>;
-  /** Before forwarding a paste keystroke: syncLocal, bounded in time. */
+  /** Before forwarding a paste keystroke (a user gesture): sync the local
+   *  clipboard, asking for access if the browser would, bounded in time. */
   beforePaste(): Promise<void>;
   /** From a user gesture: retry writing pending host text locally. */
   flushPending(): void;
@@ -147,17 +148,6 @@ export function useClipboardSync({ enabled, send, local, pollMs }: ClipboardSync
     return p;
   }, [transmit]);
 
-  const beforePaste = useCallback(async () => {
-    if (liveRef.current.access !== 'granted') return;
-    const sent = await Promise.race([syncLocal(), sleep(PASTE_WAIT_MS).then(() => false)]);
-    if (sent) await sleep(PASTE_SETTLE_MS);
-  }, [syncLocal]);
-
-  const flushPending = useCallback(() => {
-    const pending = stateRef.current.pendingRemote;
-    if (pending !== null) writeRemote(pending);
-  }, [writeRemote]);
-
   const refreshAccess = useCallback(async () => {
     let a: ReadAccess;
     try { a = await liveRef.current.local.readAccess(); } catch { a = 'unsupported'; }
@@ -165,14 +155,41 @@ export function useClipboardSync({ enabled, send, local, pollMs }: ClipboardSync
     return a;
   }, []);
 
-  const requestAccess = useCallback(async () => {
+  /** A read made in a user gesture, which may show the browser's prompt. */
+  const readInGesture = useCallback(async (): Promise<boolean> => {
+    let sent = false;
     try {
-      // In a gesture: this read is what makes the browser ask.
       const text = await liveRef.current.local.readText();
-      transmit(stateRef.current.observeLocal(text));
+      sent = transmit(stateRef.current.observeLocal(text)) === 'sent';
     } catch { /* refused: refreshAccess reports it */ }
     await refreshAccess();
+    return sent;
   }, [transmit, refreshAccess]);
+
+  const beforePaste = useCallback(async () => {
+    const { enabled: on, access: acc } = liveRef.current;
+    if (!on) return;
+    // 'prompt': a paste is the moment the user wants their clipboard over
+    // there, and the keystroke is a user gesture, so this is where the
+    // browser asks -- once; the answer is remembered. This paste goes ahead
+    // after the wait; the next one finds access granted.
+    let reading: Promise<boolean>;
+    if (acc === 'granted') reading = syncLocal();
+    else if (acc === 'prompt') reading = readInGesture();
+    else return;
+    const sent = await Promise.race([reading, sleep(PASTE_WAIT_MS).then(() => false)]);
+    if (sent) await sleep(PASTE_SETTLE_MS);
+  }, [syncLocal, readInGesture]);
+
+  const flushPending = useCallback(() => {
+    const pending = stateRef.current.pendingRemote;
+    if (pending !== null) writeRemote(pending);
+  }, [writeRemote]);
+
+  const requestAccess = useCallback(async () => {
+    // In a gesture: this read is what makes the browser ask.
+    await readInGesture();
+  }, [readInGesture]);
 
   const copyRemote = useCallback(async () => {
     const text = remoteText;
