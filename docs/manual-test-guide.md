@@ -398,6 +398,72 @@ chmod +x peerdesk-viewer-linux-vX.Y.Z.AppImage && ./peerdesk-viewer-linux-vX.Y.Z
 
 ---
 
+## Section 16 — Host audio
+
+The host can send its sound (everything it plays: video, music, system
+sounds) to the viewer. It is **off by default**, for new installs and for
+hosts upgraded from an older version. Turn it on in the desktop app under
+**Settings → Permissions → Audio transmission**, separately for each profile
+(temporary password and permanent password). On a headless agent, set
+`allow_audio` (permanent-password profile) and
+`attended_permissions.allow_audio` (temporary-password profile) to `true` in
+the agent's settings file and restart the agent.
+
+Audio is only sent in screen sessions, never in terminal-only sessions.
+
+### 16.1 Hearing the host
+
+1. On the host, turn **Audio transmission** on for the profile you connect with
+2. Connect from the browser and play something on the host (a video, a song)
+3. ✅ The session controls show a speaker button (🔊)
+4. ✅ You hear the host's sound, in stereo, with well under a second of delay
+5. Click the speaker button
+6. ✅ The sound stops and the button shows 🔇; click again and it comes back
+7. Repeat from the **desktop viewer**: ✅ the toolbar has the same button and
+   behaves the same way
+
+### 16.2 Browser autoplay
+
+Browsers do not let a page start sound before you have clicked or typed on it.
+
+1. Open the session straight from a bookmark or a fresh tab and do not click
+2. ✅ If the browser holds the sound, the speaker button shows 🔇 with a
+   yellow dot, and its tooltip says the sound is paused until you click
+3. Click anywhere in the remote screen (or the button)
+4. ✅ The sound starts and the yellow dot goes away
+
+Check this in **Chrome** and **Firefox**.
+
+### 16.3 Permission off
+
+1. On the host, turn **Audio transmission** off for the profile you connect with
+2. Reconnect
+3. ✅ No speaker button in the session controls, and no sound
+4. ✅ The rest of the session (screen, mouse, keyboard, clipboard) works
+
+### 16.4 Host without sound
+
+1. Connect to a host with no audio device, or a Linux server with no
+   PulseAudio / PipeWire running, with **Audio transmission** on
+2. ✅ The session connects and works normally; there is simply no sound
+3. ✅ The agent log has a warning ("host audio unavailable ... continues without audio"), not a crash
+
+### 16.5 Host notes
+
+- **Linux:** the agent records the default output's monitor through
+  `parec` (PulseAudio, also provided by PipeWire's `pipewire-pulse`), or
+  `pw-record` when `parec` is missing. Install `pulseaudio-utils` (or the
+  PipeWire tools) if neither is present. It records the sound of the user
+  session the agent runs in.
+- **Windows:** the agent records what plays on the default output device
+  (WASAPI loopback). Check both a user install and a service install; with
+  the service, sound plays while a user is signed in at the console.
+- **Mixed versions:** a viewer older than this feature does not ask for
+  sound, so the host does not record any; an agent older than this feature
+  never announces audio, so the viewer shows no speaker button.
+
+---
+
 ## Final report
 
 | Section | Status | Notes |
@@ -419,6 +485,7 @@ chmod +x peerdesk-viewer-linux-vX.Y.Z.AppImage && ./peerdesk-viewer-linux-vX.Y.Z
 | 13. Account settings | ☐ | |
 | 14. Branding | ☐ | |
 | 15. Error scenarios | ☐ | |
+| 16. Host audio | ☐ | |
 
 **Tested by:** _______________  
 **Date:** _______________  
