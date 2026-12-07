@@ -23,6 +23,9 @@
     "remoteUnreachable": "Could not reach remote machine",
     "hmacNotConfigured": "This machine cannot check passwords yet. Restart PeerDesk on it, or update it.",
     "challengeExpired": "The connection request expired. Try again.",
+    "accessRequired": "You do not have access to this machine. Sign in with an account that has been granted access to it, or ask its administrator.",
+    "accessNotConfirmed": "Your access to this machine could not be confirmed. Try again.",
+    "accessCheckFailed": "The server could not check your access right now. Try again in a moment.",
     "generic": "Could not connect ({{code}})."
   },
   "toolbar": {
