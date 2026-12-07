@@ -261,6 +261,38 @@ describe('desktop AuthContext', () => {
     expect(host.textContent).toBe('anonymous');
   });
 
+  describe('connectTicket (team access, sent with auth_response)', () => {
+    it('asks the configured server for a ticket for that peer, as that user', async () => {
+      const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ ticket: 'v1.p.s' }) } as Response));
+      vi.stubGlobal('fetch', fetchMock);
+      const auth = mount();
+      let got: string | undefined;
+      await act(async () => { got = await auth().connectTicket('the-token', '123456789'); });
+      expect(got).toBe('v1.p.s');
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe('http://server.example/api/connect-tickets');
+      expect(init.method).toBe('POST');
+      expect((init.headers as Record<string, string>).Authorization).toBe('Bearer the-token');
+      expect(JSON.parse(String(init.body))).toEqual({ peer_id: '123456789' });
+    });
+
+    it('resolves to undefined, without rejecting, when the server says no', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) } as Response)));
+      const auth = mount();
+      let got: string | undefined = 'unset';
+      await act(async () => { got = await auth().connectTicket('the-token', '123456789'); });
+      expect(got).toBeUndefined();
+    });
+
+    it('does not call the server without a token', async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      const auth = mount();
+      expect(await auth().connectTicket(null, '123456789')).toBeUndefined();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe('ensureFreshToken (used right before identifying to signaling)', () => {
     it('refreshes a token about to expire and returns the fresh one', async () => {
       const fetchMock = stubRoutedFetch(makeToken(30)); // inside the 2-minute skew

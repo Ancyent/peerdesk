@@ -54,15 +54,21 @@ vi.mock('../hooks/useSignaling', () => ({
 }));
 
 // Controllable auth state; the real AuthProvider is covered by its own tests.
-type FakeAuth = { user: unknown; accessToken: string | null; ensureFreshToken?: () => Promise<string | null> };
+type FakeAuth = {
+  user: unknown;
+  accessToken: string | null;
+  ensureFreshToken?: () => Promise<string | null>;
+  connectTicket?: (accessToken: string | null, peerId: string) => Promise<string | undefined>;
+};
 const authState = vi.hoisted(() => ({
   current: { user: null, accessToken: null } as FakeAuth,
 }));
 vi.mock('../auth/AuthContext', () => ({
-  // By default the "fresh" token is just the current one; tests that care
-  // about the refresh-before-identify path supply their own.
+  // By default the "fresh" token is just the current one and no ticket can be
+  // had; tests that care about either path supply their own.
   useAuth: () => ({
     ensureFreshToken: async () => authState.current.accessToken,
+    connectTicket: async () => undefined,
     ...authState.current,
   }),
 }));
@@ -395,6 +401,51 @@ describe('ViewerTab identifies the viewer on the HMAC auth_response', () => {
     authState.current = { user: { id: '1' }, accessToken: 'the-stale-token', ensureFreshToken: async () => null };
     const m = await answerChallenge();
     expect('token' in m).toBe(false);
+  });
+});
+
+describe('ViewerTab sends a connect ticket on the HMAC auth_response (team access)', () => {
+  async function answerChallenge() {
+    mount();
+    await act(async () => { await capturedOnSignal.current!({ type: 'challenge', nonce: 'abcd' }); });
+    await flush(20);
+    const m = sentSignals.current.find(x => (x as { type?: string }).type === 'auth_response');
+    expect(m, 'an auth_response must be sent').toBeDefined();
+    return m as Record<string, unknown>;
+  }
+
+  it('asks for a ticket for this peer with the fresh token and sends it', async () => {
+    const connectTicket = vi.fn(async () => 'v1.p.s');
+    authState.current = {
+      user: { id: '1' }, accessToken: 'the-stale-token',
+      ensureFreshToken: async () => 'the-fresh-token', connectTicket,
+    };
+    const m = await answerChallenge();
+    expect(connectTicket).toHaveBeenCalledWith('the-fresh-token', session.id);
+    expect(m.ticket).toBe('v1.p.s');
+    expect(m.token).toBe('the-fresh-token');
+  });
+
+  it('omits the ticket key entirely when none could be had', async () => {
+    authState.current = { user: { id: '1' }, accessToken: 'tok', connectTicket: async () => undefined };
+    const m = await answerChallenge();
+    expect('ticket' in m).toBe(false);
+    expect(m.token).toBe('tok');
+  });
+
+  it('still answers the challenge when signed out (a standalone host needs no ticket)', async () => {
+    const connectTicket = vi.fn(async (token: string | null) => (token ? 'unexpected' : undefined));
+    authState.current = { user: null, accessToken: null, connectTicket };
+    const m = await answerChallenge();
+    expect('ticket' in m).toBe(false);
+    expect(connectTicket).toHaveBeenCalledWith(null, session.id);
+  });
+
+  it('explains a refusal on the grant rather than calling it a wrong password', async () => {
+    mount();
+    await act(async () => { await capturedOnSignal.current!({ type: 'error', code: 'ticket_required' }); });
+    await flush();
+    expect(container!.textContent).toContain('You do not have access to this machine');
   });
 });
 

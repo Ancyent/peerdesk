@@ -137,6 +137,9 @@ export interface LocationOut {
 export interface GroupOut {
   id: string; name: string; location_id: string; created_at: string;
 }
+export interface ConnectTicketOut {
+  ticket: string; peer_id: string; expires_at: string; expires_in: number;
+}
 export interface RegistrationTokenOut {
   id: string; token: string; expires_at: string; used_at: string | null;
   company_id: string | null; location_id: string | null; group_id: string | null;
@@ -397,6 +400,20 @@ export const api = {
   turn: {
     credentials: (token: string) =>
       request<TurnCredentials>('/turn/credentials', { headers: authHeaders(token) }),
+  },
+  connect: {
+    /** A short-lived signed ticket proving this user may reach `peerId`;
+     *  signaling checks it on join. 404 when the caller has no access (or the
+     *  peer is a standalone host no account governs). */
+    ticket: (token: string, peerId: string) =>
+      request<ConnectTicketOut>('/connect-tickets', {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: JSON.stringify({ peer_id: peerId }),
+      }),
+    /** Whether this server enforces grants when connecting. */
+    policy: (token: string) =>
+      request<{ enforced: boolean }>('/connect-tickets/policy', { headers: authHeaders(token) }),
   },
   releases: {
     latest: () => request<Release>('/releases/latest'),

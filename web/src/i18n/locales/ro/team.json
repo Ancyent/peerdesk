@@ -44,6 +44,7 @@
     "loading": "Se încarcă accesul...",
     "explainCheckbox": "Bifează companiile, locațiile sau grupurile la care acest membru are acces. Un nod bifat și dezactivat este inclus printr-un acces acordat mai sus în arbore (etichetat „via”).",
     "explainVisibility": "Acest acces controlează ce vede și ce poate deschide membrul din dashboard — nu împiedică o conexiune directă către o mașină a cărei parolă o cunoaște deja dintr-o altă sursă.",
+    "explainEnforced": "Acest acces controlează ce vede membrul și la ce se poate conecta. Fără acces la o mașină, nu se poate conecta la ea, chiar dacă îi cunoaște parola. Retragerea accesului oprește conexiunile noi în cel mult un minut; o sesiune deja deschisă continuă până la final.",
     "errors": {
       "loadFailed": "Nu am putut încărca accesul",
       "saveFailed": "Nu am putut salva accesul"

@@ -23,6 +23,9 @@
     "remoteUnreachable": "Dispozitivul de la distanță nu poate fi contactat",
     "hmacNotConfigured": "Acest dispozitiv nu poate verifica încă parolele. Repornește PeerDesk pe el sau actualizează-l.",
     "challengeExpired": "Cererea de conectare a expirat. Încearcă din nou.",
+    "accessRequired": "Nu ai acces la acest dispozitiv. Autentifică-te cu un cont căruia i s-a acordat acces la el sau cere-l administratorului său.",
+    "accessNotConfirmed": "Accesul tău la acest dispozitiv nu a putut fi confirmat. Încearcă din nou.",
+    "accessCheckFailed": "Serverul nu a putut verifica accesul tău acum. Încearcă din nou peste câteva momente.",
     "generic": "Nu s-a putut conecta ({{code}})."
   },
   "toolbar": {

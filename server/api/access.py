@@ -442,3 +442,44 @@ async def get_invitation_in_account(db, membership: Membership, invitation_id: s
     if inv is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found")
     return inv
+
+
+# --- Reaching a machine ---------------------------------------------------
+# Team access Stage 3: grants decide who may CONNECT, not only who may see.
+# The API answers that question when it mints a connect ticket
+# (routers/connect.py); signaling only checks the ticket's signature.
+
+def connectable_machines(membership: Membership) -> Select:
+    """Machines the caller may open a session to.
+
+    Deliberately the same set as visible_machines: a machine you can see in
+    the dashboard is one you may try to reach, and one you cannot see you may
+    not. Keeping it a separate name means a future divergence (say, a
+    view-only grant) changes this function alone, and every connect path
+    already goes through it.
+    """
+    return visible_machines(membership)
+
+
+async def machine_for_connect(db, membership: Membership, peer_id: str) -> Machine | None:
+    """The machine with this peer id, if the caller may connect to it.
+
+    None both when no such machine exists and when it exists elsewhere (another
+    account, or no grant): the caller must not learn the difference.
+    """
+    result = await db.execute(
+        connectable_machines(membership).where(Machine.peer_id == peer_id)
+    )
+    return result.scalar_one_or_none()
+
+
+async def peer_is_enrolled(db, peer_id: str) -> bool:
+    """Whether a peer id belongs to a machine enrolled in ANY account.
+
+    Unscoped on purpose and answered only to the signaling server (never to a
+    user): it is how signaling tells an account's machine, whose connections
+    need a ticket, from a standalone host that no account governs and that the
+    machine password alone protects.
+    """
+    result = await db.execute(select(Machine.id).where(Machine.peer_id == peer_id).limit(1))
+    return result.first() is not None

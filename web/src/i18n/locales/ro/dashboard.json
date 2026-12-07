@@ -28,6 +28,9 @@
       "takenOverBy": "Sesiunea a fost preluată de {{name}}",
       "hmacNotConfigured": "Această mașină nu poate verifica încă parolele. Repornește PeerDesk pe ea sau actualizeaz-o.",
       "challengeExpired": "Cererea de conectare a expirat. Încearcă din nou.",
+      "accessRequired": "Nu ai acces la această mașină. Autentifică-te cu un cont căruia i s-a acordat acces la ea sau cere-l administratorului ei.",
+      "accessNotConfirmed": "Accesul tău la această mașină nu a putut fi confirmat. Încearcă din nou.",
+      "accessCheckFailed": "Serverul nu a putut verifica accesul tău acum. Încearcă din nou peste câteva momente.",
       "generic": "Nu s-a putut conecta ({{code}})."
     }
   }

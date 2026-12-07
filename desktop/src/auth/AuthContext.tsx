@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import {
   getTokens, setTokens, clear, createRefresher,
-  tokenExpiringSoon, isIdleExpired, IDLE_THRESHOLD_MS,
+  tokenExpiringSoon, isIdleExpired, IDLE_THRESHOLD_MS, obtainConnectTicket,
 } from '@pd/auth';
 import { makeAuthApi, isRefused, type DesktopUser } from './api';
 
@@ -17,6 +17,11 @@ interface AuthValue {
    *  too long. Never rejects: a caller must always be able to go on
    *  anonymously. */
   ensureFreshToken(): Promise<string | null>;
+  /** Team access: a connect ticket for `peerId`, minted for the user behind
+   *  `accessToken` in its active account. Undefined whenever one cannot be had
+   *  (no token, no access, standalone peer, server without tickets, network):
+   *  never rejects, so a connect always goes on and signaling decides. */
+  connectTicket(accessToken: string | null, peerId: string): Promise<string | undefined>;
 }
 
 const Ctx = createContext<AuthValue | null>(null);
@@ -184,9 +189,15 @@ export function AuthProvider(
     return () => clearInterval(id);
   }, [refresh, signOut, sessionActive]);
 
+  const connectTicket = useCallback(
+    (accessToken: string | null, peerId: string) =>
+      obtainConnectTicket(accessToken, peerId, (t, p) => api.connectTicket(t, p)),
+    [api],
+  );
+
   const value = useMemo<AuthValue>(
-    () => ({ user, signIn, signOut, accessToken: token, ensureFreshToken }),
-    [user, signIn, signOut, token, ensureFreshToken],
+    () => ({ user, signIn, signOut, accessToken: token, ensureFreshToken, connectTicket }),
+    [user, signIn, signOut, token, ensureFreshToken, connectTicket],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

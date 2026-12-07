@@ -14,6 +14,13 @@ export function viewerErrorKey(code: string): string {
       return 'viewer:errors.hmacNotConfigured';
     case 'nonce_expired_or_not_issued':
       return 'viewer:errors.challengeExpired';
+    // Team access: signaling refused the join on the grant, not the password.
+    case 'ticket_required':
+      return 'viewer:errors.accessRequired';
+    case 'ticket_invalid':
+      return 'viewer:errors.accessNotConfirmed';
+    case 'ticket_check_failed':
+      return 'viewer:errors.accessCheckFailed';
     default:
       return 'viewer:errors.generic';
   }

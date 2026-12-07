@@ -140,11 +140,19 @@ step "Credentials"
 
 if [[ -f .env ]]; then
   warn ".env exists — keeping the secrets. Delete .env to regenerate."
+  # Added later than the others: give an older .env one too. It only lets the
+  # API sign connect tickets; enforcement stays off (REQUIRE_CONNECT_TICKET).
+  if ! grep -q '^CONNECT_TICKET_SECRET=.\+' .env; then
+    sed -i '/^CONNECT_TICKET_SECRET=$/d' .env
+    echo "CONNECT_TICKET_SECRET=$(openssl rand -hex 32)" >> .env
+    info "Added CONNECT_TICKET_SECRET to .env"
+  fi
   set -a; source .env 2>/dev/null || true; set +a
 else
   PG_PASS=$(openssl rand -hex 24)
   JWT_SEC=$(openssl rand -hex 32)
   TURN_SEC=$(openssl rand -hex 24)
+  TICKET_SEC=$(openssl rand -hex 32)
 
   cat > .env << EOF
 POSTGRES_USER=peerdesk
@@ -152,6 +160,7 @@ POSTGRES_PASSWORD=${PG_PASS}
 POSTGRES_DB=peerdesk
 JWT_SECRET=${JWT_SEC}
 TURN_SECRET=${TURN_SEC}
+CONNECT_TICKET_SECRET=${TICKET_SEC}
 EOF
   chmod 600 .env
 
@@ -241,6 +250,11 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
+    }
+
+    # For the signaling server only, over the internal network.
+    location /api/internal/ {
+        return 404;
     }
 
     location /api/ {

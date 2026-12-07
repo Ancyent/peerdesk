@@ -62,6 +62,18 @@ export function makeAuthApi(serverUrl: string) {
     },
     refresh: (refreshToken: string) =>
       post<{ access_token: string; refresh_token: string }>('/auth/refresh', { refresh_token: refreshToken }),
+    /** Team access: a short-lived signed ticket proving this user may reach
+     *  `peerId`, sent with the join. A 404 means no access in the active
+     *  account, or a standalone peer no account governs. */
+    async connectTicket(accessToken: string, peerId: string): Promise<{ ticket: string }> {
+      const res = await fetch(`${base}/connect-tickets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ peer_id: peerId }),
+      });
+      if (!res.ok) throw new AuthHttpError(res.status, `connect-tickets failed: ${res.status}`);
+      return res.json() as Promise<{ ticket: string }>;
+    },
     async me(accessToken: string): Promise<DesktopUser> {
       const res = await fetch(`${base}/users/me`, {
         headers: { Authorization: `Bearer ${accessToken}` },

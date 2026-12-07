@@ -32,6 +32,8 @@ import { getConfig } from './config';
 import type { SignalingMessage } from './types/messages';
 import { parsePath, type RoutablePage } from './routing/paths';
 import { viewerErrorKey, isWrongPasswordKey } from './lib/viewerErrors';
+import { buildJoin } from './lib/joinMessage';
+import { obtainConnectTicket } from '@pd/auth';
 import { useRoute } from './routing/useRoute';
 import { useViewerDeepLink } from './routing/useViewerDeepLink';
 import { coerceOs, type OsId } from './pages/downloads/osData';
@@ -217,14 +219,22 @@ export default function App() {
   });
   sendRef.current = send;
 
-  const handleConnect = (peerId: string, password: string, remember = false) => {
+  // Team access: the API decides whether this user may reach the machine and
+  // signs the answer; signaling checks it on join. A fresh ticket per join --
+  // signaling accepts each one once. Best-effort: see obtainConnectTicket.
+  const joinWithTicket = async (peerId: string, password: string) => {
+    const ticket = await obtainConnectTicket(accessToken, peerId, api.connect.ticket);
+    send(buildJoin(peerId, password, accessToken, ticket));
+  };
+
+  const handleConnect = async (peerId: string, password: string, remember = false) => {
     setErrMsg(''); setViewerState('connecting'); setPage('viewer');
     // Guard on peerId === connectPeerId so editing the ID away from the picked
     // machine doesn't save the password under the wrong machine.
     pendingSaveRef.current = (remember && connectMachineId && peerId === connectPeerId)
       ? { machineId: connectMachineId, password } : null;
     autoSavedMachineRef.current = null;
-    send({ type: 'join', peer_id: peerId, password, token: accessToken ?? undefined });
+    await joinWithTicket(peerId, password);
   };
 
   const handleDashboardConnect = async (machine: MachineOut) => {
@@ -238,7 +248,7 @@ export default function App() {
         pendingSaveRef.current = null;
         autoSavedMachineRef.current = machine.id;
         setViewerState('connecting'); setPage('viewer');
-        send({ type: 'join', peer_id: machine.peer_id, password, token: accessToken ?? undefined });
+        await joinWithTicket(machine.peer_id, password);
         return;
       } catch { /* fall through to the manual form */ }
     }

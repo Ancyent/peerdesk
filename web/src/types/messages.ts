@@ -1,6 +1,6 @@
 // web/src/types/messages.ts
 export type SignalingMessage =
-  | { type: 'join'; peer_id: string; password: string; token?: string }
+  | { type: 'join'; peer_id: string; password: string; token?: string; ticket?: string }
   | { type: 'joined'; viewer_id: string }
   | { type: 'offer'; sdp: string }
   | { type: 'answer'; sdp: string }

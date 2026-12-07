@@ -22,3 +22,5 @@ export { singleFlight } from './singleFlight';
 
 export type { RefreshDeps } from './refresh';
 export { createRefresher } from './refresh';
+
+export { obtainConnectTicket, CONNECT_TICKET_TIMEOUT_MS } from './connectTicket';

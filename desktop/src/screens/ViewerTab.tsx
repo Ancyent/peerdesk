@@ -55,12 +55,14 @@ interface Props {
 export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolbarPosition }: Props) {
   const { t } = useTranslation(['viewer', 'common']);
   const { notify } = useNotify();
-  const { user, accessToken, ensureFreshToken } = useAuth();
+  const { user, accessToken, ensureFreshToken, connectTicket } = useAuth();
   // Read at send time (the challenge arrives later, via a stored callback), and
   // only when actually signed in: `accessToken` can be set while `user` is
   // still null, e.g. when a restore could not reach the server.
   const identifyRef = useRef<() => Promise<string | null>>(async () => null);
   identifyRef.current = user && accessToken ? ensureFreshToken : async () => null;
+  const connectTicketRef = useRef(connectTicket);
+  connectTicketRef.current = connectTicket;
   const [password, setPassword] = useState('');
   const [viewState, setViewState] = useState<'connecting' | 'pending_approval' | 'negotiating' | 'connected' | 'error'>('connecting');
   const [errMsg, setErrMsg] = useState('');
@@ -120,12 +122,23 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
       // be needed (the token can have expired while the machine slept) and
       // the nonce is only good for 60s. ensureFreshToken never rejects and is
       // time-bounded, so a failed refresh just means an anonymous connect.
+      // The connect ticket (team access) needs that token, so it follows it;
+      // it is time-bounded and never rejects either. A fresh one per attempt:
+      // signaling accepts each ticket once.
       Promise.all([
         computeHmacKey(password).then(hmacKey => computeResponse(nonce, hmacKey)),
-        identifyRef.current(),
-      ]).then(([response, token]) => {
-        // Key absent (not undefined) when signed out: identical to today's message.
-        sendRef.current?.({ type: 'auth_response', peer_id: session.id, response, ...(token ? { token } : {}) });
+        identifyRef.current().then(async token => ({
+          token,
+          ticket: await connectTicketRef.current(token, session.id),
+        })),
+      ]).then(([response, { token, ticket }]) => {
+        // Keys absent (not undefined) when there is nothing to send: identical
+        // to the message an older client sends.
+        sendRef.current?.({
+          type: 'auth_response', peer_id: session.id, response,
+          ...(token ? { token } : {}),
+          ...(ticket ? { ticket } : {}),
+        });
       }).catch(() => {
         setErrMsg(t('viewer:errors.crypto'));
         setViewState('error');
