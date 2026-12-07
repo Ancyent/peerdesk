@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(validate("correct horse"), Ok(()));
         assert_eq!(validate("abcd2345"), Ok(()));
         // Characters, not bytes, count towards the minimum.
-        assert_eq!(validate("ăîșțâăîș"), Ok(()));
+        assert_eq!(validate("éèüöéèüö"), Ok(()));
     }
 
     #[test]
@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(validate(&"a".repeat(MAX_PASSWORD_BYTES)), Ok(()));
         assert_eq!(validate(&"a".repeat(MAX_PASSWORD_BYTES + 1)), Err(PasswordError::TooLong));
         // 37 two-byte characters = 74 bytes.
-        assert_eq!(validate(&"ș".repeat(37)), Err(PasswordError::TooLong));
+        assert_eq!(validate(&"é".repeat(37)), Err(PasswordError::TooLong));
     }
 
     #[test]
