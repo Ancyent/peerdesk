@@ -26,6 +26,7 @@ export default defineConfig({
       '@pd/ui': path.resolve(__dirname, '../shared/ui'),
       '@pd/auth': path.resolve(__dirname, '../shared/auth'),
       '@pd/clipboard': path.resolve(__dirname, '../shared/clipboard'),
+      '@pd/audio': path.resolve(__dirname, '../shared/audio'),
     },
     // shared/ui has no node_modules of its own; its bare `react`/`react-dom`
     // imports (and any subpath — jsx-runtime, compiler-runtime, server, ...)
@@ -44,6 +45,8 @@ export default defineConfig({
       '../shared/auth/**/*.{test,spec}.ts',
       // Same for shared/clipboard: its protocol, state and hook tests run here.
       '../shared/clipboard/**/*.{test,spec}.{ts,tsx}',
+      // And shared/audio: the remote-audio hook and the SDP helper.
+      '../shared/audio/**/*.{test,spec}.{ts,tsx}',
     ],
   },
   server: {

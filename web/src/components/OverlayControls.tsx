@@ -45,6 +45,14 @@ interface Props {
   /** Text copied on the host is waiting to be copied here (the browser
    *  refused to write it without a click). */
   clipboardPending?: boolean;
+  /** The host announced audio. Only an explicit `true` shows the mute
+   *  control: older agents send no sound. */
+  canAudio?: boolean;
+  /** No sound is playing (muted by the user, or held by the browser). */
+  audioMuted?: boolean;
+  /** The browser holds the sound until the user clicks. */
+  audioBlocked?: boolean;
+  onToggleAudio?: () => void;
 }
 
 // Glyphs for the open / collapse buttons: they point the way the panel grows.
@@ -71,8 +79,14 @@ export function OverlayControls(props: Props) {
     displays, currentDisplay, onDisplayChange, canFileTransfer, canInput,
     position = DEFAULT_TOOLBAR_POSITION,
     canClipboard, onClipboard, clipboardOpen = false, clipboardPending = false,
+    canAudio, audioMuted = false, audioBlocked = false, onToggleAudio,
   } = props;
   const showClipboard = canClipboard === true && !!onClipboard;
+  const showAudio = canAudio === true && !!onToggleAudio;
+  const audioIcon = audioMuted ? '🔇' : '🔊';
+  const audioTitle = audioBlocked
+    ? t('viewer:audio.blockedTitle')
+    : audioMuted ? t('viewer:audio.unmuteTitle') : t('viewer:audio.muteTitle');
   const vertical = isVerticalToolbar(position);
   const arrows = ARROWS[position];
 
@@ -234,6 +248,13 @@ export function OverlayControls(props: Props) {
             📋{pendingDot}
           </button>
         )}
+        {showAudio && (
+          // Muting is a one-click job: it stays on the collapsed pill.
+          <button data-role="audio-pill" style={{ ...iconBtn(), position: 'relative' }}
+            title={audioTitle} aria-label={audioTitle} aria-pressed={audioMuted} onClick={onToggleAudio}>
+            {audioIcon}{audioBlocked && pendingDot}
+          </button>
+        )}
         <button style={iconBtn()} title={isFullscreen ? t('viewer:controls.exitFullscreen') : t('viewer:controls.fullscreen')} onClick={toggleFullscreen}>⛶</button>
         <button style={iconBtn(true)} title={t('viewer:controls.disconnect')} onClick={onDisconnect}>✕</button>
       </div>
@@ -319,6 +340,12 @@ export function OverlayControls(props: Props) {
         <button data-role="clipboard-button" style={{ ...btn(clipboardOpen), position: 'relative' }} onClick={onClipboard}
           title={clipboardPending ? t('viewer:clipboard.pendingTitle') : t('viewer:clipboard.buttonTitle')}>
           📋 {t('viewer:clipboard.button')}{clipboardPending && pendingDot}
+        </button>
+      )}
+      {showAudio && (
+        <button data-role="audio-button" style={{ ...btn(!audioMuted), position: 'relative' }} onClick={onToggleAudio}
+          title={audioTitle} aria-pressed={audioMuted}>
+          {audioIcon} {audioMuted ? t('viewer:audio.unmute') : t('viewer:audio.mute')}{audioBlocked && pendingDot}
         </button>
       )}
       <button style={btn()} onClick={handleScreenshot}>📸 {t('viewer:controls.screenshot')}</button>

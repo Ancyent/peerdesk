@@ -27,6 +27,7 @@ import { PRESETS, type QualitySettings } from './quality';
 import { useSignaling } from './hooks/useSignaling';
 import { useWebRTC } from './hooks/useWebRTC';
 import { useClipboardSync, browserClipboard, ClipboardPanel } from '@pd/clipboard';
+import { useRemoteAudio } from '@pd/audio';
 import { useFileTransfer } from './hooks/useFileTransfer';
 import { getConfig } from './config';
 import type { SignalingMessage } from './types/messages';
@@ -82,7 +83,7 @@ export default function App() {
   const [targetKbps, setTargetKbps] = useState(PRESETS.balanced.bitrate_kbps);
   const [sessionMode, setSessionMode] = useState<'gui' | 'terminal'>('gui');
   const [capabilities, setCapabilities] = useState<
-    { input: boolean; file_transfer: boolean; terminal: boolean; clipboard: boolean } | null
+    { input: boolean; file_transfer: boolean; terminal: boolean; clipboard: boolean; audio: boolean } | null
   >(null);
 
   const navigate = useRoute((p, sub, params) => {
@@ -152,6 +153,12 @@ export default function App() {
   });
   clipboardReceiveRef.current = clipboard.receive;
 
+  // The host's sound, only where the host announced it (agents older than
+  // the feature never send `audio`, nor any sound). Plays through a hidden
+  // <audio> element; the mute control lives in the session controls.
+  const audioOn = viewerState === 'connected' && sessionMode === 'gui' && capabilities?.audio === true;
+  const audio = useRemoteAudio({ enabled: audioOn, stream: webrtc.audioStream });
+
   const ftChannel = webrtc.getFtChannel?.() ?? null;
   const { transfer, sendFile, handleMessage: handleFtMessage } = useFileTransfer(ftChannel);
 
@@ -220,7 +227,7 @@ export default function App() {
     }
     else if (msg.type === 'denied')        { webrtc.disconnect(); setErrMsg(msg.reason ?? t('dashboard:viewer.errors.connectionDenied')); setViewerState('error'); setPage('connect'); setCapabilities(null); }
     else if (msg.type === 'session_mode')  { setSessionMode(msg.mode); }
-    else if (msg.type === 'capabilities')  { setCapabilities({ input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal, clipboard: msg.clipboard === true }); }
+    else if (msg.type === 'capabilities')  { setCapabilities({ input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal, clipboard: msg.clipboard === true, audio: msg.audio === true }); }
     else if (msg.type === 'display_list')  {
       setDisplays(msg.displays);
       // Always start a fresh connection on the default (primary) monitor, not
@@ -400,7 +407,12 @@ export default function App() {
           onClipboard={() => setShowClipboard(v => !v)}
           clipboardOpen={showClipboard}
           clipboardPending={clipboard.pendingWrite}
+          canAudio={audioOn}
+          audioMuted={audio.muted}
+          audioBlocked={audio.blocked}
+          onToggleAudio={audio.toggle}
         />
+        <audio ref={audio.ref} style={{ display: 'none' }} />
         {clipboardOn && showClipboard && (
           <ClipboardPanel
             sync={clipboard}

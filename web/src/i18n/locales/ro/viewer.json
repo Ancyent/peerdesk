@@ -1,7 +1,10 @@
 {
   "audio": {
     "mute": "Dezactivează sunetul",
-    "unmute": "Activează sunetul"
+    "unmute": "Activează sunetul",
+    "muteTitle": "Oprește sunetul mașinii la distanță",
+    "unmuteTitle": "Redă sunetul mașinii la distanță",
+    "blockedTitle": "Sunetul e în pauză până dai un clic: apasă aici sau oriunde în sesiune"
   },
   "controls": {
     "dragToMove": "Trage pentru a muta",
