@@ -14,18 +14,59 @@
   that v2 replaces v1 rather than installing beside it.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?define UpgradeCode = "6f1b3c4e-9a2d-4d5e-8b7a-1c2d3e4f5a6b" ?>
   <Product Id="*"
            Name="$(var.ProductName)"
            Language="1033"
            Version="$(var.Version)"
            Manufacturer="$(var.ProductName)"
-           UpgradeCode="6f1b3c4e-9a2d-4d5e-8b7a-1c2d3e4f5a6b">
+           UpgradeCode="$(var.UpgradeCode)">
 
+    <!--
+      No Platform attribute: wixl ignores Package/@Platform, and the package
+      is made x64 by `wixl -a x64` in build.sh instead. Without it the package
+      is "Intel" and the viewer installs under Program Files (x86).
+
+      wixl also leaves File.Version empty for every file below; build.sh runs
+      stamp_file_versions.py on the built MSI to fill it in, without which a
+      major upgrade drops the binaries. Both are checked by webview2_check.py.
+    -->
     <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
 
-    <MajorUpgrade
-      AllowSameVersionUpgrades="yes"
-      DowngradeErrorMessage="A newer version of $(var.ProductName) is already installed." />
+    <!--
+      Major upgrade, spelled out as Upgrade rows rather than MajorUpgrade.
+
+      MajorUpgrade used to carry AllowSameVersionUpgrades="yes", and wixl
+      ignored it: it warns "WixlWixMajorUpgrade has no property named
+      'AllowSameVersionUpgrades'" and emits the upgrade row without the
+      VersionMaxInclusive bit. The attribute was inert from the start. The
+      consequence is real, because Product/@Id is "*": two builds of the same
+      version (build.sh re-run for one tag, e.g. after a failed publish or a
+      rebrand) carry different ProductCodes, neither detects the other, and
+      the second installs beside the first as a second Programs and Features
+      entry over the same files.
+
+      UpgradeVersion/@IncludeMaximum is ignored by wixl in exactly the same
+      way (no 512 bit in the emitted row), and a UpgradeVersion without a
+      Minimum trips an assertion that wixl reports as CRITICAL and then
+      exits 0 with the row silently dropped. So the first row has an explicit
+      0.0.0 minimum and no maximum at all: it matches every installed version,
+      the same one included. Reaching above our own version is safe only
+      because of the second row and the Condition below it, which refuse the
+      install outright (LaunchConditions, sequence 100, long before
+      RemoveExistingProducts) when anything newer is present. Keep the three
+      together. deploy/builder/webview2_check.py reads the emitted Upgrade and
+      LaunchCondition tables and fails the build if either half goes missing.
+
+      The property names are the ones WiX's own MajorUpgrade uses.
+    -->
+    <Upgrade Id="$(var.UpgradeCode)">
+      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes"
+                      Property="WIX_UPGRADE_DETECTED" />
+      <UpgradeVersion Minimum="$(var.Version)" IncludeMinimum="no" OnlyDetect="yes"
+                      Property="WIX_DOWNGRADE_DETECTED" />
+    </Upgrade>
+    <Condition Message="A newer version of $(var.ProductName) is already installed.">NOT WIX_DOWNGRADE_DETECTED</Condition>
 
     <Media Id="1" Cabinet="peerdesk.cab" EmbedCab="yes" />
 
@@ -161,11 +202,17 @@
       express this and wixl does NOT implement it: it warns
       "WixlWixMajorUpgrade has no property named 'Schedule'" on stderr and
       carries on emitting 1401. That warning is not an error and does not fail
-      the build, which is exactly how this would go unnoticed. wixl ignores
-      AllowSameVersionUpgrades on the same element for the same reason.
-      Overriding the standard action's Sequence here does work, verified by
-      building and reading the emitted InstallExecuteSequence rather than by
-      reading documentation.
+      the build, which is exactly how this would go unnoticed. Overriding the
+      standard action's Sequence here does work, verified by building and
+      reading the emitted InstallExecuteSequence rather than by reading
+      documentation, and verified on Windows 10 and 11 by failing the WebView2
+      step during an upgrade and finding the previous version still installed.
+
+      Deleting this line still builds: under MajorUpgrade it reverted to
+      1401, and with the Upgrade rows above wixl adds no RemoveExistingProducts
+      at all, so every upgrade would install beside the old version. The number
+      is therefore not left to this comment: deploy/builder/webview2_check.py
+      reads it out of the built MSI and fails the build unless it is 1501.
     -->
     <!--
       Inbound firewall rule for the app, so the first WebRTC session it hosts
@@ -213,6 +260,17 @@
             <File Id="PeerDeskExe" Name="$(var.BinaryName)"
                   Source="$(var.BinaryName)" KeyPath="yes" />
           </Component>
+          <!--
+            The windows-gnu viewer imports WebView2Loader.dll (an MSVC build
+            links the loader statically, so the official installers never
+            carry it). Without it the viewer exits with 0xC0000135 before
+            opening a window. build.sh copies it in from the cargo target
+            directory and checks the binary still imports it.
+          -->
+          <Component Id="WebView2Loader" Guid="253639bf-ad6e-42fd-8fd6-a332716b1fca" Win64="yes">
+            <File Id="WebView2LoaderDll" Name="WebView2Loader.dll"
+                  Source="WebView2Loader.dll" KeyPath="yes" />
+          </Component>
         </Directory>
       </Directory>
 
@@ -232,6 +290,7 @@
 
     <Feature Id="Complete" Level="1">
       <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="WebView2Loader" />
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>
   </Product>

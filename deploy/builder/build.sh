@@ -428,8 +428,47 @@ echo "    linux package name: ${LINUX_PACKAGE}"
 
 echo "[4/7] viewer, Windows binary"
 # Compiles fine cross-platform; only the bundling has to be done by hand.
-cargo build --release --target x86_64-pc-windows-gnu --manifest-path src-tauri/Cargo.toml
-pd_check_no_mingw_runtime_dlls src-tauri/target/x86_64-pc-windows-gnu/release/peerdesk-desktop.exe
+#
+# `--features tauri/custom-protocol` is what `cargo tauri build` adds on its
+# own (tauri-cli interface/rust.rs) and a plain `cargo build` does not. Without
+# it Tauri builds in dev mode: the frontend is not embedded and the window
+# loads build.devUrl, http://localhost:1420, instead. Every Windows viewer this
+# script built before the first real-Windows test did exactly that, behind a
+# green build; the check after the build is what keeps it from coming back.
+cargo build --release --features tauri/custom-protocol \
+  --target x86_64-pc-windows-gnu --manifest-path src-tauri/Cargo.toml
+WIN_RELEASE=src-tauri/target/x86_64-pc-windows-gnu/release
+pd_check_no_mingw_runtime_dlls "$WIN_RELEASE/peerdesk-desktop.exe"
+# The embedded asset table is keyed by each file's path under dist/, and Vite
+# content-hashes every asset name, so each of those names appearing in the
+# binary is evidence that this build's frontend is inside it. A dev-mode
+# binary contains none of them.
+for asset in dist/assets/*; do
+  grep -q -a -F "$(basename "$asset")" "$WIN_RELEASE/peerdesk-desktop.exe" || {
+    echo "the Windows viewer does not embed $(basename "$asset")" >&2
+    echo "it was built without tauri/custom-protocol and would load" >&2
+    echo "http://localhost:1420 instead of its own frontend" >&2
+    exit 1
+  }
+done
+echo "    the Windows viewer embeds the frontend"
+# The windows-gnu viewer imports WebView2Loader.dll; an MSVC build links the
+# loader statically, which is why the official installers never ship it. The
+# webview2-com-sys build script drops the x64 copy beside the binary, and both
+# installers install it beside the exe: without it the viewer exits with
+# 0xC0000135 (STATUS_DLL_NOT_FOUND) before showing anything.
+# Captured first rather than piped into `grep -q`: grep exits at the first
+# match, objdump dies of SIGPIPE, and under pipefail that reads as "not found".
+WIN_IMPORTS="$(x86_64-w64-mingw32-objdump -p "$WIN_RELEASE/peerdesk-desktop.exe")"
+grep -q "DLL Name: WebView2Loader.dll" <<<"$WIN_IMPORTS" || {
+  echo "the Windows viewer no longer imports WebView2Loader.dll; drop it from" >&2
+  echo "the installers rather than ship a DLL nothing loads" >&2
+  exit 1
+}
+[ -s "$WIN_RELEASE/WebView2Loader.dll" ] || {
+  echo "WebView2Loader.dll is missing from $WIN_RELEASE" >&2
+  exit 1
+}
 
 echo "[5/7] Windows installers"
 # mainBinaryName renames what Tauri's own bundler emits, which covers the Linux
@@ -438,15 +477,30 @@ echo "[5/7] Windows installers"
 # desktop/src-tauri/Cargo.toml and is therefore peerdesk-desktop.exe for every
 # brand. So the rename happens on the copy into the packaging directory, and
 # both installers are told the name they will find there.
-cp src-tauri/target/x86_64-pc-windows-gnu/release/peerdesk-desktop.exe "$PKG/$BRAND_BINARY"
+cp "$WIN_RELEASE/peerdesk-desktop.exe" "$PKG/$BRAND_BINARY"
+cp "$WIN_RELEASE/WebView2Loader.dll" "$PKG/"
 cp "$ROOT"/deploy/builder/installers/peerdesk-viewer.wxs "$PKG/"
 cp "$ROOT"/deploy/builder/installers/peerdesk-viewer.nsi "$PKG/"
 (
   cd "$PKG"
-  wixl -D Version="$NUMERIC" \
+  # `-a x64` is load-bearing and cannot live in the .wxs: wixl ignores
+  # Package/@Platform (it warns "no property named 'Platform'" and carries
+  # on). Without the flag the package is marked "Intel", Windows Installer
+  # redirects ProgramFiles64Folder to "Program Files (x86)", and the 64-bit
+  # viewer lands there, as the first install on real Windows showed.
+  # webview2_check.py reads the summary information and fails the build if
+  # the package is not x64.
+  wixl -a x64 \
+       -D Version="$NUMERIC" \
        -D ProductName="$BRAND_PRODUCT" \
        -D BinaryName="$BRAND_BINARY" \
        -o "$STAGE/${PREFIX}-viewer-windows-${VERSION}-x64.msi" peerdesk-viewer.wxs
+  # wixl leaves File.Version empty, and an MSI whose binaries look
+  # unversioned loses them on every major upgrade (exit 0, entry updated,
+  # Program Files directory gone: seen on real Windows). This fills the
+  # column from each packaged binary's own version resource, as WiX would.
+  python3 "$ROOT/deploy/builder/stamp_file_versions.py" \
+    "$STAGE/${PREFIX}-viewer-windows-${VERSION}-x64.msi" "$PKG"
   makensis -DVERSION="$NUMERIC" \
            -DPRODUCT_NAME="$BRAND_PRODUCT" \
            -DBINARY_NAME="$BRAND_BINARY" \
@@ -530,14 +584,21 @@ echo "    both updater signatures verify against the shipped pubkey"
 # Property table, so it cannot see the executable path a custom action
 # resolves at install time; passing this is necessary, not sufficient,
 # evidence the installer works.
+#
+# It also checks the upgrade path, which wixl lets drift just as quietly:
+# RemoveExistingProducts must sit at 1501, inside the install transaction (the
+# reason a failed WebView2 step on an upgrade restores the previous version,
+# as docs/RUNBOOK.md promises), and the Upgrade and LaunchCondition tables must
+# replace an older or same-version install and refuse to run over a newer one.
 python3 "$ROOT/deploy/builder/webview2_check.py" \
   "$STAGE/${PREFIX}-viewer-windows-${VERSION}-x64.msi" || {
-  echo "the MSI is missing WebView2 bootstrap machinery (differences above)" >&2
-  echo "shipping it would install successfully and then never start on a" >&2
-  echo "machine without the WebView2 runtime already present" >&2
+  echo "the MSI is missing WebView2 bootstrap or upgrade machinery (differences above)" >&2
+  echo "shipping it would install a client that may never start on a machine" >&2
+  echo "without the WebView2 runtime, or an upgrade that can lose the previous" >&2
+  echo "version or install beside it" >&2
   exit 1
 }
-echo "    MSI carries the expected WebView2 bootstrap machinery"
+echo "    MSI carries the expected WebView2 bootstrap and upgrade machinery"
 
 echo "[7/7] publish"
 mkdir -p "$CACHE_DIR"

@@ -346,47 +346,71 @@ Know before you run it:
   exactly as before.
 
   **When the runtime is missing and the endpoint is unreachable, the install
-  fails — but what the machine is left with depends on whether it was a
-  fresh install or an upgrade, and the two differ between the formats:**
+  fails, and in both formats the machine keeps what it had:**
 
   | | fresh install | upgrade over an existing install |
   |---|---|---|
   | `.msi` | fails and rolls back; nothing installed | fails and rolls back; **the previous version is restored** |
-  | `-setup.exe` (NSIS) | fails and aborts; nothing written | fails and aborts; **the previous version is already gone and is not restored** |
+  | `-setup.exe` (NSIS) | fails and aborts; nothing written | fails and aborts **before touching the previous version**, which stays installed |
 
-  The MSI schedules the removal of the old version inside the install
-  transaction, so a failure at the WebView2 step rolls the removal back with
-  everything else. The NSIS setup runs the old uninstaller before the install
-  section is entered, and NSIS has no transactional rollback, so there is
-  nothing to restore — that machine is left with **neither** version and
-  needs the previous installer re-run by hand.
-
-  The realistic way to hit the NSIS case: a machine that installed an
-  earlier self-hosted build (which carried no WebView2 machinery, so the app
-  installed but never started) and then takes an upgrade that now checks for
-  the runtime and cannot reach Microsoft. If you are upgrading a fleet that
-  may include such machines, confirm the route to Microsoft's endpoint
-  first, or prefer the `.msi`.
+  The MSI removes the old version inside the install transaction, so a
+  failure at the WebView2 step rolls the removal back with everything else.
+  The NSIS setup has no rollback, so it does the WebView2 step first and only
+  then runs the old version's uninstaller. A failed upgrade therefore leaves
+  the previous version installed and working, in either format; re-run the
+  upgrade once the machine can reach Microsoft. Both behaviours were checked
+  on Windows by hiding the installed runtime and blocking the download during
+  an upgrade.
+- **Upgrades, re-runs and downgrades.** Either format replaces an older
+  install in place. Re-running a build for the same tag produces installers
+  that also replace an install of that tag, rather than adding a second copy
+  beside it. The `.msi` refuses to install over a **newer** version ("A newer
+  version of … is already installed"); the `-setup.exe` does not check and
+  installs whatever version it carries. If the viewer is running during an
+  upgrade, the `-setup.exe` closes it first (every running copy, in every
+  user session); the `.msi` replaces the files in place and the running copy
+  keeps running the old version until it is restarted.
+- **Pick one format per machine.** The two formats do not know about each
+  other: both install to `C:\Program Files\<product name>`, so installing the
+  `-setup.exe` over an `.msi` install (or the reverse) leaves two Programs and
+  Features entries for one set of files, and uninstalling either leaves the
+  other's entry pointing at nothing. Uninstall one before switching to the
+  other.
+- **Windows clients built by this path before the fixes of December 2026 never
+  started**: they were missing `WebView2Loader.dll` and tried to load the
+  development URL `http://localhost:1420`, and the `.msi` put them under
+  `Program Files (x86)`. Installing a current build over them replaces them
+  in place (checked for both formats on Windows); nothing needs uninstalling
+  first.
 - **The portable `.exe` is different.** It carries no installer at all, so it
   never runs the check above — it will not launch on a machine without the
   runtime already present. That is a pre-existing, deliberate limitation of
   the portable build, not something this changed. (It is also not one of the
   thirteen artifacts this path produces — see above.)
-- Every build now runs `deploy/builder/webview2_check.py` against the staged
-  `.msi` before publishing, comparing its registry searches, its download
-  action, and where that action is scheduled against what the official
-  Tauri-built installer carries — and **fails the build** if any of it is
-  missing. It does **not** inspect the `Property` table, where the download
-  action's own executable path is resolved; a defect there has passed this
-  check before. Treat a green build as evidence the machinery is present, not
-  as proof the installer runs to completion on Windows.
-- **These installers have never been executed on a Windows machine.** The work
-  that produced them proved the definitions are structurally valid —
-  `wixl` and `makensis` accept them and emit installers of the expected
-  shape, and the build now checks the MSI's WebView2 machinery against the
-  official installer's — not that they install, upgrade, or launch anything.
-  Treat the Windows half of this path as unverified until you have run it
-  yourself.
+- Every build runs `deploy/builder/webview2_check.py` against the staged
+  `.msi` before publishing and **fails the build** on any difference. It
+  compares the registry searches, the download action and where that action
+  is scheduled against what the official Tauri-built installer carries, and
+  it checks what upgrades depend on: the old version is removed inside the
+  install transaction (the reason the table above holds), same-version and
+  older installs are replaced and newer ones refused, the package is x64,
+  and it carries `WebView2Loader.dll` with a version on every binary. It does
+  **not** inspect the `Property` table, where the download action's own
+  executable path is resolved; a defect there has passed this check before.
+  Treat a green build as evidence the machinery is present, not as proof the
+  installer runs to completion on Windows.
+- **What has been run on real Windows** (Windows 10 22H2 and Windows 11 21H2,
+  both with the WebView2 runtime installed, December 2026; silent installs
+  only): for each format, a clean install, an upgrade, a same-version
+  reinstall, an upgrade while the viewer was running, a failed upgrade (the
+  runtime hidden and the download blocked), an upgrade with the runtime hidden
+  and the download allowed (the bootstrapper fetched and ran), and an
+  uninstall; the viewer started and rendered its window after each. **Not
+  yet run:** a machine that genuinely has no WebView2 runtime (the test
+  machines ship one in-box; "missing" was simulated by hiding its registry
+  value), the installers' interactive (non-silent) screens, and an update
+  applied by the desktop app's own updater. Treat those as unverified until
+  you have run them yourself.
 
 **5. Back up the `release_cache` volume.** It now holds artifacts that exist
 nowhere else — not in git, not on GitHub. Like `postgres_data` and `themes`

@@ -2,7 +2,7 @@
 ; See peerdesk-viewer.wxs for why these definitions are ours rather than
 ; Tauri's. This script carries its own WebView2 detection and install block
 ; below, mirroring the MSI's mechanism since the two formats share no
-; tooling. Current builds land around 11.3 MB compressed.
+; tooling. Current builds land around 12.5 MB compressed.
 
 !include LogicLib.nsh
 
@@ -39,33 +39,6 @@ Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 
-Function .onInit
-  ; Replace an existing install rather than stacking a second copy beside it.
-  ;
-  ; Known exposure, deliberately not changed here: this uninstall runs before
-  ; the install section, so on an *upgrade* the previous version is already
-  ; gone by the time the WebView2 block below can Abort. A machine that
-  ; carried an earlier self-hosted build (no WebView2 machinery, app never
-  ; started) and takes an upgrade it cannot complete is left with neither
-  ; version. NSIS has no transactional rollback, so unlike the MSI -- which
-  ; fixes the same exposure by moving RemoveExistingProducts inside the
-  ; install transaction -- there is nothing to roll back to.
-  ;
-  ; Hoisting the detection and download up here, ahead of the uninstall,
-  ; would close it, and was considered and rejected. .onInit runs before any
-  ; page is shown, so the user would sit on a blank screen for the length of
-  ; a runtime download and install with no progress indication, on *every*
-  ; fresh install missing the runtime -- the common case -- to protect the
-  ; rarer upgrade case. Abort in .onInit also takes no message string (unlike
-  ; Abort in a section), so every failure path would need its own MessageBox
-  ; to say anything at all. docs/RUNBOOK.md states the resulting behaviour
-  ; for operators instead.
-  ReadRegStr $0 HKLM "${UNINSTKEY}" "UninstallString"
-  StrCmp $0 "" done
-  ExecWait '"$0" /S _?=$INSTDIR'
-  done:
-FunctionEnd
-
 Section "Install"
   ; WebView2. Detection mirrors the MSI: look in all three places the
   ; runtime can be registered -- HKLM's 64-bit view, HKLM's 32-bit view,
@@ -74,8 +47,9 @@ Section "Install"
   ; HKLM-only check, and we would install a second copy on top of a working
   ; one. SetRegView is reset to 32 (NSIS's default view) once detection is
   ; done, not left at 64: it persists for the rest of the process, and 64
-  ; would split the ARP writes below from the 32-bit view .onInit and the
-  ; separate uninstaller process both use, breaking upgrade and uninstall.
+  ; would split the ARP writes below from the 32-bit view that InstallDirRegKey,
+  ; the previous-version lookup below and the separate uninstaller process all
+  ; use, breaking upgrade and uninstall.
   ;
   ; The download itself uses PowerShell's Invoke-WebRequest, the same
   ; mechanism the MSI's custom action shells out to -- not NSISdl, NSIS's
@@ -88,7 +62,8 @@ Section "Install"
   ; NSIS has no transactional rollback, so failing here, before anything is
   ; written, is what keeps a failed install from leaving an orphaned
   ; Program Files entry with no shortcut, no uninstaller and no Add/Remove
-  ; Programs listing.
+  ; Programs listing, and, on an upgrade, from having already removed the
+  ; previous version (see the uninstall step after this block).
   ;
   ; powershell.exe is invoked by its full $SYSDIR path, not bare. With
   ; RequestExecutionLevel admin, CreateProcess's unqualified-name search
@@ -137,8 +112,67 @@ Section "Install"
     ${EndIf}
   ${EndIf}
 
+  ; Replace an existing install rather than stacking a second copy beside it.
+  ;
+  ; This runs here, after the WebView2 block, and not in .onInit, where it used
+  ; to: NSIS has no transactional rollback, so an old version removed before a
+  ; step that can Abort is simply gone. Run from .onInit, a failed WebView2
+  ; download on an upgrade left the machine with neither version. Here, every
+  ; Abort above happens while the previous version is still installed and
+  ; untouched. The one below, if the user declines to close a running copy,
+  ; happens before anything has been removed either.
+  ;
+  ; The old uninstaller is pointed at the directory the previous version
+  ; recorded, not at $INSTDIR: the directory page has run by now, so $INSTDIR
+  ; is what the user chose this time, which need not be where the old copy
+  ; lives. `_?=` makes it run in place (it would otherwise copy itself to
+  ; %TEMP% and return at once, before it had removed anything), which also
+  ; means it cannot delete its own file; that is removed below, once it has
+  ; exited, together with the directory if this install is going elsewhere.
+  ReadRegStr $3 HKLM "${UNINSTKEY}" "UninstallString"
+  ReadRegStr $4 HKLM "${UNINSTKEY}" "InstallLocation"
+
+  ; Close a running copy first. Windows lets nobody overwrite an executable
+  ; that is running, and NSIS skips such a file silently under /S: on real
+  ; Windows, an upgrade over a running viewer exited 0 and recorded the new
+  ; version in Programs and Features while the old binary stayed on disk.
+  ; Opening the installed binary for writing is the cheapest reliable test of
+  ; whether it is in use. taskkill ends every instance of it, in every
+  ; session, because the binary being replaced is shared by all of them. A
+  ; silent install (and the updater, which exits the app before the setup
+  ; gets here) closes it without asking.
+  ${If} $4 != ""
+  ${AndIf} ${FileExists} "$4\${BINARY_NAME}"
+    ClearErrors
+    FileOpen $5 "$4\${BINARY_NAME}" a
+    ${If} ${Errors}
+      MessageBox MB_OKCANCEL|MB_ICONINFORMATION "${APPNAME} is running and will be closed to continue." /SD IDOK IDOK close_running
+      Abort "${APPNAME} is still running; nothing was changed."
+      close_running:
+      DetailPrint "Closing the running ${APPNAME}"
+      nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${BINARY_NAME}"'
+      Pop $5
+      Sleep 2000
+    ${Else}
+      FileClose $5
+    ${EndIf}
+  ${EndIf}
+
+  ${If} $3 != ""
+  ${AndIf} $4 != ""
+  ${AndIf} ${FileExists} "$3"
+    DetailPrint "Removing the installed version from $4"
+    ExecWait '"$3" /S _?=$4'
+    Delete "$3"
+    RMDir "$4"
+  ${EndIf}
+
   SetOutPath "$INSTDIR"
   File "${BINARY_NAME}"
+  ; The windows-gnu viewer imports WebView2Loader.dll and exits with
+  ; 0xC0000135 without it; see the WebView2Loader component in
+  ; peerdesk-viewer.wxs.
+  File "WebView2Loader.dll"
 
   ; Inbound firewall rule for the app, so the first WebRTC session it hosts
   ; does not stop at a Windows Defender Firewall prompt. Delete-then-add keeps
@@ -153,6 +187,11 @@ Section "Install"
   nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${APPNAME}" dir=in action=allow program="$INSTDIR\${BINARY_NAME}" enable=yes profile=any'
   Pop $0
 
+  ; All users' Start menu, like the MSI's ProgramMenuFolder in a perMachine
+  ; install. NSIS defaults to the current user's, which on real Windows put
+  ; the only shortcut to a machine-wide install in the installing admin's
+  ; own profile. The uninstaller sets the same context to find it again.
+  SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
   CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${BINARY_NAME}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -167,10 +206,20 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+  ; A running viewer keeps its binary locked, and Delete fails silently under
+  ; /S; close it first, as the install section does. "Not found" (exit 128)
+  ; is the normal case and is ignored.
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${BINARY_NAME}"'
+  Pop $0
+  ${If} $0 == 0
+    Sleep 2000
+  ${EndIf}
   nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${APPNAME}"'
   Pop $0
   Delete "$INSTDIR\${BINARY_NAME}"
+  Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\uninstall.exe"
+  SetShellVarContext all
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   RMDir "$SMPROGRAMS\${APPNAME}"
   RMDir "$INSTDIR"

@@ -252,3 +252,197 @@ def test_a_missing_table_does_not_crash():
     normal shape of 'not implemented', not an error condition."""
     diffs = differences(parse({"RegLocator": REGLOCATOR}))
     assert diffs != []
+
+
+def test_remove_existing_products_outside_the_transaction_is_reported():
+    """wixl's default for RemoveExistingProducts under MajorUpgrade is 1401,
+    before InstallInitialize (1500). Nothing else this module checks changes
+    when it lands there, while a failed WebView2 step on an upgrade then leaves
+    the machine with neither version."""
+    wrong = SEQUENCE.replace("RemoveExistingProducts\t\t1501", "RemoveExistingProducts\t\t1401")
+    assert wrong != SEQUENCE, "the fixture edit did not apply"
+    diffs = differences(parse(_dumps(InstallExecuteSequence=wrong)))
+    assert any("RemoveExistingProducts" in d and "1401" in d for d in diffs), diffs
+
+
+def test_an_unsequenced_remove_existing_products_is_reported():
+    """Without MajorUpgrade, wixl adds no RemoveExistingProducts row of its
+    own, so deleting the override from our .wxs removes the action entirely:
+    every upgrade would then install beside the previous version."""
+    wrong = "\n".join(
+        line for line in SEQUENCE.splitlines()
+        if not line.startswith("RemoveExistingProducts\t")
+    ) + "\n"
+    diffs = differences(parse(_dumps(InstallExecuteSequence=wrong)))
+    assert any("RemoveExistingProducts is not sequenced" in d for d in diffs), diffs
+
+
+# Machine-extracted from an MSI built from deploy/builder/installers/
+# peerdesk-viewer.wxs with `wixl -D Version=0.6.90` (msiinfo export; its CRLF
+# line endings dropped). Not a reference installer's: the official one allows
+# downgrades and ours refuses them, so upgrade_differences states its rules
+# rather than comparing against Tauri's output.
+UPGRADE = """UpgradeCode\tVersionMin\tVersionMax\tLanguage\tAttributes\tRemove\tActionProperty
+s38\tS20\tS20\tS255\ti4\tS255\ts72
+Upgrade\tUpgradeCode\tVersionMin\tVersionMax\tLanguage\tAttributes
+{6F1B3C4E-9A2D-4D5E-8B7A-1C2D3E4F5A6B}\t0.6.90\t\t\t2\t\tWIX_DOWNGRADE_DETECTED
+{6F1B3C4E-9A2D-4D5E-8B7A-1C2D3E4F5A6B}\t0.0.0\t\t\t256\t\tWIX_UPGRADE_DETECTED
+"""
+
+LAUNCHCONDITION = """Condition\tDescription
+s255\tl255
+LaunchCondition\tCondition
+NOT WIX_DOWNGRADE_DETECTED\tA newer version of PeerDesk is already installed.
+"""
+
+PROPERTY = """Property\tValue
+s72\tl0
+Property\tProperty
+ProductCode\t{E971BCCC-C736-4B03-A736-81EA2C316EE2}
+ProductVersion\t0.6.90
+UpgradeCode\t{6f1b3c4e-9a2d-4d5e-8b7a-1c2d3e4f5a6b}
+"""
+
+upgrade_differences = _MOD.upgrade_differences
+
+_OUR_UPGRADE_ROW = "{6F1B3C4E-9A2D-4D5E-8B7A-1C2D3E4F5A6B}\t0.0.0\t\t\t256\t\tWIX_UPGRADE_DETECTED"
+
+
+def _upgrade_dumps(**overrides):
+    d = {"Upgrade": UPGRADE, "LaunchCondition": LAUNCHCONDITION, "Property": PROPERTY}
+    d.update(overrides)
+    return d
+
+
+def test_our_upgrade_rows_have_no_differences():
+    assert upgrade_differences(parse(_upgrade_dumps())) == []
+
+
+def test_what_wixl_made_of_allow_same_version_upgrades_is_reported():
+    """MajorUpgrade with AllowSameVersionUpgrades="yes", as wixl 0.101 actually
+    emits it: VersionMax is our own version and exclusive (Attributes 1, no
+    512 bit). Product/@Id is "*", so a second build of the same version is not
+    detected and installs beside the first."""
+    wixl_major_upgrade = UPGRADE.replace(
+        _OUR_UPGRADE_ROW,
+        "{6F1B3C4E-9A2D-4D5E-8B7A-1C2D3E4F5A6B}\t\t0.6.90\t\t1\t\tWIX_UPGRADE_DETECTED",
+    )
+    assert wixl_major_upgrade != UPGRADE, "the fixture edit did not apply"
+    diffs = upgrade_differences(parse(_upgrade_dumps(Upgrade=wixl_major_upgrade)))
+    assert len(diffs) == 1, diffs
+    assert "same version" in diffs[0], diffs
+
+
+def test_an_inclusive_maximum_also_counts_as_a_same_version_upgrade():
+    """What WiX proper emits for AllowSameVersionUpgrades (the 512 bit set).
+    wixl cannot build it today, but it is correct, so it must pass."""
+    inclusive = UPGRADE.replace(
+        _OUR_UPGRADE_ROW,
+        "{6F1B3C4E-9A2D-4D5E-8B7A-1C2D3E4F5A6B}\t\t0.6.90\t\t513\t\tWIX_UPGRADE_DETECTED",
+    )
+    assert inclusive != UPGRADE, "the fixture edit did not apply"
+    assert upgrade_differences(parse(_upgrade_dumps(Upgrade=inclusive))) == []
+
+
+def test_a_missing_upgrade_row_is_reported():
+    """A UpgradeVersion without Minimum makes wixl print CRITICAL, exit 0 and
+    drop the row: the build succeeds and every upgrade installs side by side."""
+    dropped = "\n".join(
+        line for line in UPGRADE.splitlines() if "WIX_UPGRADE_DETECTED" not in line
+    ) + "\n"
+    diffs = upgrade_differences(parse(_upgrade_dumps(Upgrade=dropped)))
+    assert any("older" in d for d in diffs), diffs
+    assert any("same version" in d for d in diffs), diffs
+
+
+def test_rows_on_another_upgrade_code_do_not_count():
+    other = UPGRADE.replace("{6F1B3C4E-9A2D-4D5E", "{00000000-9A2D-4D5E")
+    diffs = upgrade_differences(parse(_upgrade_dumps(Upgrade=other)))
+    assert len(diffs) == 3, diffs
+
+
+def test_a_missing_downgrade_guard_is_reported():
+    """Our removal row has no upper bound, so the LaunchCondition is all that
+    stops an older MSI from removing a newer install."""
+    empty = LAUNCHCONDITION.splitlines()[0] + "\n"
+    diffs = upgrade_differences(parse(_upgrade_dumps(LaunchCondition=empty)))
+    assert any("newer version" in d for d in diffs), diffs
+
+
+def test_a_downgrade_row_that_also_matches_our_own_version_is_reported():
+    """With its minimum inclusive (256), reinstalling the same version would
+    be refused as a downgrade instead of replacing the installed copy."""
+    inclusive = UPGRADE.replace("\t0.6.90\t\t\t2\t", "\t0.6.90\t\t\t258\t")
+    assert inclusive != UPGRADE, "the fixture edit did not apply"
+    diffs = upgrade_differences(parse(_upgrade_dumps(Upgrade=inclusive)))
+    assert any("newer version" in d for d in diffs), diffs
+
+
+def test_missing_properties_are_reported_not_crashed_on():
+    diffs = upgrade_differences(parse({"Upgrade": UPGRADE}))
+    assert diffs and "ProductVersion" in diffs[0], diffs
+
+
+platform_differences = _MOD.platform_differences
+
+# `msiinfo suminfo` output for an MSI built by wixl 0.101 without and with
+# `-a x64`, trimmed to the lines around Template.
+SUMINFO_INTEL = """Title: Installation Database
+Subject: PeerDesk
+Template: Intel;1033
+Version: 200 (c8)
+"""
+SUMINFO_X64 = SUMINFO_INTEL.replace("Template: Intel;1033", "Template: x64;1033")
+
+
+def test_an_x64_package_has_no_platform_differences():
+    assert platform_differences(SUMINFO_X64) == []
+
+
+def test_an_intel_package_is_reported():
+    """What wixl emits without `-a x64`, Package/@Platform notwithstanding.
+    Windows Installer then redirects ProgramFiles64Folder to
+    "Program Files (x86)", which is where the first real install landed."""
+    diffs = platform_differences(SUMINFO_INTEL)
+    assert len(diffs) == 1 and "Intel" in diffs[0], diffs
+
+
+def test_unreadable_summary_information_is_reported():
+    assert platform_differences("") != []
+
+
+payload_differences = _MOD.payload_differences
+
+# Shaped like `msiinfo export <msi> File` for a wixl 0.101 build of our .wxs
+# after stamp_file_versions.py (the short-name form is exercised on the DLL).
+FILE = """File\tComponent_\tFileName\tFileSize\tVersion\tLanguage\tAttributes\tSequence
+s72\ts72\tl255\ti4\tS72\tS20\tI2\ti4
+File\tFile
+PeerDeskExe\tMainExecutable\tpeerdesk-desktop.exe\t54800224\t0.6.91.0\t\t512\t1
+WebView2LoaderDll\tWebView2Loader\tWEBVIE~1.DLL|WebView2Loader.dll\t160320\t1.0.3650.58\t\t512\t2
+"""
+
+
+def test_a_package_carrying_the_loader_has_no_payload_differences():
+    assert payload_differences(parse({"File": FILE})) == []
+
+
+def test_a_package_without_the_webview2_loader_is_reported():
+    """What every self-hosted MSI shipped before the first real-Windows test:
+    the exe alone, which exits with 0xC0000135 (STATUS_DLL_NOT_FOUND)."""
+    exe_only = "\n".join(
+        line for line in FILE.splitlines() if "WebView2Loader" not in line
+    ) + "\n"
+    diffs = payload_differences(parse({"File": exe_only}))
+    assert len(diffs) == 1 and "WebView2Loader.dll" in diffs[0], diffs
+
+
+def test_an_unversioned_binary_is_reported():
+    """What wixl emits before stamp_file_versions.py runs. On Windows the
+    upgrade from 0.6.90 to 0.6.91 then logged "Disallowing installation of
+    component ... since the same component with higher versioned keyfile
+    exists", exited 0, and left no Program Files directory behind."""
+    unversioned = FILE.replace("\t0.6.91.0\t", "\t\t")
+    assert unversioned != FILE, "the fixture edit did not apply"
+    diffs = payload_differences(parse({"File": unversioned}))
+    assert len(diffs) == 1 and "peerdesk-desktop.exe" in diffs[0], diffs
