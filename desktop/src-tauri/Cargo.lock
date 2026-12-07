@@ -4228,6 +4228,7 @@ name = "peerdesk-desktop"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arboard",
  "bcrypt",
  "dirs 5.0.1",
  "peerdesk-agent",

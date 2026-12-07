@@ -1,3 +1,4 @@
+mod clipboard;
 mod update_state;
 
 use std::collections::HashMap;
@@ -1082,6 +1083,9 @@ pub fn run() {
             get_turn_credentials,
             check_for_update,
             download_and_install_update,
+            clipboard::clipboard_native,
+            clipboard::clipboard_read_text,
+            clipboard::clipboard_write_text,
         ])
         .setup(|app| {
             #[cfg(desktop)]
