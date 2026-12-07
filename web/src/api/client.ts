@@ -409,6 +409,9 @@ export const api = {
         headers: authHeaders(token),
         body: JSON.stringify({ peer_id: peerId }),
       }),
+    /** Whether this server enforces grants when connecting. */
+    policy: (token: string) =>
+      request<{ enforced: boolean }>('/connect-tickets/policy', { headers: authHeaders(token) }),
   },
   releases: {
     latest: () => request<Release>('/releases/latest'),

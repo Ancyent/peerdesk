@@ -48,6 +48,14 @@ def ticket_secret() -> str:
     return os.getenv("CONNECT_TICKET_SECRET", "").strip()
 
 
+def enforcement_announced() -> bool:
+    """What the API tells the UI about REQUIRE_CONNECT_TICKET. Signaling is
+    what actually enforces; this only mirrors the same env var, and claims
+    enforcement only when tickets can be minted at all."""
+    flag = os.getenv("REQUIRE_CONNECT_TICKET", "").strip().lower() in ("1", "true", "yes", "on")
+    return flag and bool(ticket_secret())
+
+
 def _b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 

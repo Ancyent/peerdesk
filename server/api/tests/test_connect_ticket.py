@@ -272,3 +272,27 @@ async def test_peer_lookup_is_off_without_a_secret(client, monkeypatch):
         headers={"X-Internal-Key": connect_ticket.peer_lookup_key("")},
     )
     assert r.status_code == 404
+
+
+# --- GET /connect-tickets/policy ---------------------------------------------
+
+@pytest.mark.parametrize("flag,secret,enforced", [
+    ("1", SECRET, True),
+    ("true", SECRET, True),
+    ("0", SECRET, False),
+    ("", SECRET, False),
+    ("1", "", False),   # nothing could be enforced without a secret
+])
+async def test_policy_tells_the_ui_whether_grants_gate_connections(
+    auth_client, monkeypatch, flag, secret, enforced,
+):
+    monkeypatch.setenv("REQUIRE_CONNECT_TICKET", flag)
+    monkeypatch.setenv("CONNECT_TICKET_SECRET", secret)
+    r = await auth_client.get("/connect-tickets/policy")
+    assert r.status_code == 200
+    assert r.json() == {"enforced": enforced}
+
+
+async def test_policy_needs_a_session(client):
+    r = await client.get("/connect-tickets/policy")
+    assert r.status_code in (401, 403)

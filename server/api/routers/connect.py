@@ -41,6 +41,18 @@ class PeerLookupOut(BaseModel):
     managed: bool
 
 
+class ConnectPolicyOut(BaseModel):
+    enforced: bool
+
+
+@router.get("/connect-tickets/policy", response_model=ConnectPolicyOut)
+async def connect_policy(membership: Membership = Depends(get_current_membership)):
+    """Whether grants are enforced at connect, so the access editor can say
+    what a grant actually does. The switch lives on signaling; compose passes
+    the same REQUIRE_CONNECT_TICKET to the API for this answer alone."""
+    return ConnectPolicyOut(enforced=connect_ticket.enforcement_announced())
+
+
 @router.post("/connect-tickets", response_model=ConnectTicketOut)
 async def create_connect_ticket(
     body: ConnectTicketIn,

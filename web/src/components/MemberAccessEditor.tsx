@@ -31,6 +31,10 @@ export function MemberAccessEditor({ membershipId }: Props) {
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<OrgNode>({ type: 'all' });
+  // Whether grants also gate connecting (REQUIRE_CONNECT_TICKET on the
+  // server). Until known, or if the question fails, say the weaker thing:
+  // understating what a grant does is safe, overstating it is not.
+  const [enforced, setEnforced] = useState(false);
 
   const errorMessage = (e: unknown, fallback: string) => (e instanceof ApiError ? localizeError(e) : fallback);
 
@@ -43,6 +47,15 @@ export function MemberAccessEditor({ membershipId }: Props) {
       .catch(e => setError(errorMessage(e, t('team:access.errors.loadFailed'))))
       .finally(() => setLoading(false));
   }, [accessToken, membershipId]);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let live = true;
+    api.connect.policy(accessToken)
+      .then(p => { if (live) setEnforced(p.enforced === true); })
+      .catch(() => { /* keep the conservative wording */ });
+    return () => { live = false; };
+  }, [accessToken]);
 
   // Checking a node adds a direct grant on it; unchecking drops the direct
   // grant on it. A node covered only by inheritance renders `disabled` in
@@ -89,7 +102,7 @@ export function MemberAccessEditor({ membershipId }: Props) {
         {t('team:access.explainCheckbox')}
       </p>
       <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--text-3)' }}>
-        {t('team:access.explainVisibility')}
+        {t(enforced ? 'team:access.explainEnforced' : 'team:access.explainVisibility')}
       </p>
 
       {error && (

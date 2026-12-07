@@ -44,6 +44,7 @@
     "loading": "Loading access...",
     "explainCheckbox": "Check the companies, locations, or groups this member has access to. A node that appears checked and disabled is included through a grant made higher up the tree (labeled \"via\").",
     "explainVisibility": "This access controls what the member can see and open from the dashboard — it does not prevent a direct connection to a machine whose password they already know from another source.",
+    "explainEnforced": "This access controls what the member can see and connect to. Without access to a machine, they cannot connect to it, even if they know its password. Removing access stops new connections within a minute; a session already open runs to its end.",
     "errors": {
       "loadFailed": "Could not load the access",
       "saveFailed": "Could not save the access"

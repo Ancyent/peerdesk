@@ -68,6 +68,9 @@ services:
       # value must be set on signaling, which verifies them. Empty = no tickets
       # are minted, and clients connect without one.
       CONNECT_TICKET_SECRET: ${CONNECT_TICKET_SECRET:-}
+      # Signaling enforces this; the API only reports it, so the access
+      # editor can say whether a grant also gates connecting.
+      REQUIRE_CONNECT_TICKET: ${REQUIRE_CONNECT_TICKET:-0}
     depends_on:
       postgres:
         condition: service_healthy
