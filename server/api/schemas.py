@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from machine_lifecycle import MAX_INACTIVE_AFTER_DAYS, MIN_INACTIVE_AFTER_DAYS
 
 from update_interval import normalize_interval
 
@@ -369,3 +370,20 @@ class GrantOut(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class AccountSettingsOut(BaseModel):
+    inactive_after_days: int
+
+
+class AccountSettingsUpdate(BaseModel):
+    inactive_after_days: int = Field(ge=MIN_INACTIVE_AFTER_DAYS, le=MAX_INACTIVE_AFTER_DAYS)
+
+
+class MachineCleanupIn(BaseModel):
+    category: Literal["inactive", "uninstalled"]
+    ids: list[str] = Field(max_length=5000)
+
+
+class MachineCleanupOut(BaseModel):
+    deleted: list[str]

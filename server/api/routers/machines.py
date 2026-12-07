@@ -6,15 +6,16 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from deps import get_db, get_current_user, get_api_key, get_current_membership
-from models import User, Machine, ApiKey, Company, Location, Group, Membership, SavedConnectPassword, utcnow
+from models import Account, User, Machine, ApiKey, Company, Location, Group, Membership, SavedConnectPassword, utcnow
 from schemas import (
     MachineRegister, MachineOut, MachinePlacement, MachineRegisterViaKey,
     MachineApprovalStatus, SavedPasswordIn, SavedPasswordOut, MachineUpdatePolicy,
-    AGENT_VERSION_MAX,
+    AGENT_VERSION_MAX, MachineCleanupIn, MachineCleanupOut,
 )
 from crypto_box import encrypt_secret, decrypt_secret
 from access import assert_admin
 import access
+from machine_lifecycle import effective_inactive_after_days, machine_category
 
 router = APIRouter(prefix="/machines", tags=["machines"])
 log = logging.getLogger(__name__)
@@ -126,6 +127,34 @@ def _apply_register_policy(machine: Machine, body: MachineRegisterViaKey) -> Non
     if body.update_policy_explicit or machine.update_check_interval is None:
         if body.update_check_interval is not None:
             machine.update_check_interval = body.update_check_interval
+
+
+@router.post("/cleanup", response_model=MachineCleanupOut)
+async def cleanup_machines(
+    body: MachineCleanupIn,
+    db: AsyncSession = Depends(get_db),
+    membership: Membership = Depends(get_current_membership),
+):
+    """Delete the machines the Inactive or Uninstalled tab showed ("Delete
+    all"). Each id is checked again now: one that is not the caller's, or that
+    no longer belongs in that tab (it came back online, was reinstalled), is
+    left alone and not listed in `deleted`."""
+    assert_admin(membership)
+    if not body.ids:
+        return MachineCleanupOut(deleted=[])
+    account = await db.get(Account, membership.account_id)
+    days = effective_inactive_after_days(account.inactive_after_days)
+    result = await db.execute(
+        access.visible_machines(membership).where(Machine.id.in_(body.ids))
+    )
+    now = datetime.now(timezone.utc)
+    deleted = []
+    for m in _apply_online(result.scalars().all()):
+        if machine_category(m, days, now) == body.category:
+            deleted.append(m.id)
+            await db.delete(m)
+    await db.commit()
+    return MachineCleanupOut(deleted=deleted)
 
 
 @router.post("/register", response_model=MachineOut, status_code=201)
