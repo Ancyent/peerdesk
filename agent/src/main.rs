@@ -250,9 +250,9 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
             _ => {}
         }
         if update_flags {
-            let mut cfg = Config::load(&config_path)?;
-            apply_update_flags(&mut cfg, cli.no_auto_update, cli.update_interval.clone());
-            cfg.save(&config_path)?;
+            Config::update(&config_path, |cfg| {
+                apply_update_flags(cfg, cli.no_auto_update, cli.update_interval.clone())
+            })?;
         }
         // Config written: release the dir before the service takes it over.
         #[cfg(windows)]
@@ -328,8 +328,11 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
     if (cli.no_auto_update || cli.update_interval.is_some())
         && matches!(location, ConfigLocation::User { .. })
     {
-        apply_update_flags(&mut cfg, cli.no_auto_update, cli.update_interval.clone());
-        cfg.save(&config_path)?;
+        // Re-read under the lock: saving the `cfg` loaded above would undo a
+        // password just set by --password.
+        cfg = Config::update(&config_path, |c| {
+            apply_update_flags(c, cli.no_auto_update, cli.update_interval.clone())
+        })?;
     }
 
     // One-shot commands
@@ -346,21 +349,7 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
             .take(12)
             .map(char::from)
             .collect();
-        let hash = bcrypt::hash(&new_pw, bcrypt::DEFAULT_COST)?;
-        let updated = Config {
-            peer_id: cfg.peer_id.clone(),
-            password_hash: hash,
-            server_url: cfg.server_url.clone(),
-            api_key: cfg.api_key.clone(),
-            // Carry any unredeemed token across a password reset — dropping it
-            // would silently cancel this machine's pending enrollment.
-            pending_token: cfg.pending_token.clone(),
-            hmac_key: Some(peerdesk_agent::config::derive_hmac_key(&new_pw)),
-            auto_update: cfg.auto_update,
-            update_check_interval: cfg.update_check_interval.clone(),
-            update_policy_explicit: cfg.update_policy_explicit,
-        };
-        updated.save(&config_path)?;
+        Config::set_password(&config_path, &new_pw)?;
         println!("New password: {new_pw}");
         println!("Peer ID:      {}", cfg.peer_id);
         // The service's helper reads the password hash at start: restart it.

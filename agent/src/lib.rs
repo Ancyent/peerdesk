@@ -287,9 +287,12 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         match api_client::redeem_token(url, &token, &cfg.peer_id).await {
             Ok(resp) => {
                 info!("Redeemed registration token — machine_id={}", resp.id);
-                cfg.api_key = Some(resp.api_key);
+                cfg.api_key = Some(resp.api_key.clone());
                 cfg.pending_token = None;
-                if let Err(e) = cfg.save(&config_path) {
+                if let Err(e) = Config::update(&config_path, |c| {
+                    c.api_key = Some(resp.api_key);
+                    c.pending_token = None;
+                }) {
                     tracing::warn!("Failed to persist api key to config: {}", e);
                 }
             }
@@ -302,7 +305,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     e
                 );
                 cfg.pending_token = None;
-                if let Err(e) = cfg.save(&config_path) {
+                if let Err(e) = Config::update(&config_path, |c| c.pending_token = None) {
                     tracing::warn!("Failed to clear spent token from config: {}", e);
                 }
             }

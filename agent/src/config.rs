@@ -184,6 +184,11 @@ impl Config {
         server_url: Option<&str>,
         api_key: Option<&str>,
     ) -> Result<Self> {
+        // It may rewrite an existing config: same lock as `update`.
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        let _lock = lock_config(path)?;
         let mut cfg = match Self::load(path) {
             Ok(existing) => existing,
             Err(e) => {
@@ -250,11 +255,63 @@ impl Config {
     /// password is explicitly provided at deploy time (`--install-service
     /// --password=...`) so a redeploy can actually change the machine's password.
     pub fn set_password(path: &Path, password: &str) -> Result<()> {
-        let mut cfg = Self::load(path)?;
-        cfg.password_hash = bcrypt::hash(password, bcrypt::DEFAULT_COST)?;
-        cfg.hmac_key = Some(derive_hmac_key(password));
-        cfg.save(path)?;
+        let hash = bcrypt::hash(password, bcrypt::DEFAULT_COST)?;
+        let hmac = derive_hmac_key(password);
+        Self::update(path, |cfg| {
+            cfg.password_hash = hash;
+            cfg.hmac_key = Some(hmac);
+        })?;
         Ok(())
+    }
+
+    /// Load the config, change it and save it while holding an exclusive lock,
+    /// so two writers (the heartbeat persisting the policy, a CLI run, a
+    /// password reset) never silently undo each other's change. Every
+    /// read-modify-write of an existing config goes through here. Returns the
+    /// saved config.
+    pub fn update(path: &Path, change: impl FnOnce(&mut Config)) -> Result<Config> {
+        let _lock = lock_config(path)?;
+        let mut cfg = Self::load(path)?;
+        change(&mut cfg);
+        cfg.save(path)?;
+        Ok(cfg)
+    }
+}
+
+/// Exclusive lock for read-modify-write of the config at `path`: a hidden
+/// `.<name>.lock` beside it, never deleted (deleting a lock file reopens the
+/// race). Released when the returned file is dropped. Works across processes
+/// and between threads of one process (flock / LockFileEx are per handle).
+fn lock_config(path: &Path) -> Result<std::fs::File> {
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let lock_path = dir.join(format!(".{name}.lock"));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let f = opts.open(&lock_path)?;
+    #[cfg(unix)]
+    keep_owner(&f, path, dir);
+    f.lock()?;
+    Ok(f)
+}
+
+/// Unix: give a file we just created the owner of the config it stands in
+/// for (or, for a new config, of its directory). Run with sudo against a
+/// user's config, a plain create would leave a root-owned 0600 file the
+/// user's agent can no longer read. Only root can chown; for anyone else the
+/// owners already match, so a failure changes nothing and is ignored.
+#[cfg(unix)]
+fn keep_owner(f: &std::fs::File, path: &Path, dir: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(want) = std::fs::metadata(path).or_else(|_| std::fs::metadata(dir)) else { return };
+    let Ok(have) = f.metadata() else { return };
+    if (have.uid(), have.gid()) != (want.uid(), want.gid()) {
+        let _ = std::os::unix::fs::fchown(f, Some(want.uid()), Some(want.gid()));
     }
 }
 
@@ -283,6 +340,8 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     }
     let result = (|| -> Result<()> {
         let mut f = opts.open(&tmp)?;
+        #[cfg(unix)]
+        keep_owner(&f, path, dir);
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
@@ -543,17 +602,16 @@ pub fn run_password(config_exists: bool, explicit: bool) -> RunPassword {
 /// Store a policy received from the server in the config file at `path`.
 /// Load-modify-save: only the two policy fields change.
 pub fn persist_update_policy(path: &Path, policy: &crate::update::UpdatePolicy) -> Result<()> {
-    let mut cfg = Config::load(path)?;
-    cfg.auto_update = Some(policy.auto_update);
-    cfg.update_check_interval = Some(policy.interval.clone());
-    cfg.save(path)
+    Config::update(path, |cfg| {
+        cfg.auto_update = Some(policy.auto_update);
+        cfg.update_check_interval = Some(policy.interval.clone());
+    })
+    .map(drop)
 }
 
 /// The server has seen the explicitly chosen policy: stop sending it as explicit.
 pub fn clear_update_policy_explicit(path: &Path) -> Result<()> {
-    let mut cfg = Config::load(path)?;
-    cfg.update_policy_explicit = false;
-    cfg.save(path)
+    Config::update(path, |cfg| cfg.update_policy_explicit = false).map(drop)
 }
 
 #[cfg(test)]
@@ -606,6 +664,79 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         assert_eq!(names, vec!["config.json".to_string()]);
+    }
+
+    /// Concurrent read-modify-writes (heartbeat policy, CLI flags, password
+    /// reset) must each see the previous one's result: no lost update.
+    #[test]
+    fn update_from_many_threads_loses_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut cfg = sample_config();
+        cfg.server_url = Some(String::new());
+        cfg.save(&path).unwrap();
+        let threads: Vec<_> = (0..16)
+            .map(|_| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..5 {
+                        Config::update(&path, |c| {
+                            let mut url = c.server_url.take().unwrap_or_default();
+                            std::thread::yield_now();
+                            url.push('x');
+                            c.server_url = Some(url);
+                        })
+                        .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(Config::load(&path).unwrap().server_url.unwrap().len(), 16 * 5);
+    }
+
+    #[test]
+    fn update_keeps_fields_it_does_not_touch() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        sample_config().save(&path).unwrap();
+        persist_update_policy(
+            &path,
+            &crate::update::UpdatePolicy { auto_update: false, interval: "7d".into() },
+        )
+        .unwrap();
+        Config::set_password(&path, "pw-123").unwrap();
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(cfg.auto_update, Some(false));
+        assert_eq!(cfg.update_check_interval.as_deref(), Some("7d"));
+        assert_eq!(cfg.api_key.as_deref(), Some("pd_key"));
+        assert!(bcrypt::verify("pw-123", &cfg.password_hash).unwrap());
+    }
+
+    /// Run as root (sudo) against a user's config, a save must leave the file
+    /// owned by that user, or the user's agent can no longer read it (0600).
+    #[cfg(unix)]
+    #[test]
+    fn save_and_update_keep_the_config_owner() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        sample_config().save(&path).unwrap();
+        if std::fs::metadata(&path).unwrap().uid() != 0 {
+            eprintln!("skipped: chown needs root");
+            return;
+        }
+        std::os::unix::fs::chown(&path, Some(65534), Some(65534)).unwrap();
+        sample_config().save(&path).unwrap();
+        let m = std::fs::metadata(&path).unwrap();
+        assert_eq!((m.uid(), m.gid()), (65534, 65534), "save");
+        Config::update(&path, |c| c.peer_id = "111111111".into()).unwrap();
+        let m = std::fs::metadata(&path).unwrap();
+        assert_eq!((m.uid(), m.gid()), (65534, 65534), "update");
+        let lock = std::fs::metadata(dir.path().join(".config.json.lock")).unwrap();
+        assert_eq!((lock.uid(), lock.gid()), (65534, 65534), "lock file");
     }
 
     #[test]

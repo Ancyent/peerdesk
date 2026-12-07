@@ -721,23 +721,9 @@ async fn reset_password(state: State<'_, SharedAgentState>) -> Result<String, St
         }
         let new_pw = generate_simple_password();
         let config_path = Config::config_path(false);
-        let cfg = Config::load(&config_path).map_err(|e| e.to_string())?;
-        let hash = bcrypt::hash(&new_pw, bcrypt::DEFAULT_COST).map_err(|e| e.to_string())?;
-        Config {
-            peer_id: cfg.peer_id,
-            password_hash: hash,
-            server_url: cfg.server_url,
-            api_key: cfg.api_key,
-            // Carry any unredeemed token across a password reset — dropping it
-            // would silently cancel this machine's pending enrollment.
-            pending_token: cfg.pending_token,
-            hmac_key: Some(peerdesk_agent::config::derive_hmac_key(&new_pw)),
-            auto_update: cfg.auto_update,
-            update_check_interval: cfg.update_check_interval,
-            update_policy_explicit: cfg.update_policy_explicit,
-        }
-        .save(&config_path)
-        .map_err(|e| e.to_string())?;
+        // Locked read-modify-write: the embedded agent may be saving its
+        // update policy to the same file right now.
+        Config::set_password(&config_path, &new_pw).map_err(|e| e.to_string())?;
         write_visible_password(&new_pw);
 
         // The signaling server holds the hmac_key the agent registered with at
