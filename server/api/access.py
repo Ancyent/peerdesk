@@ -7,7 +7,7 @@ Stage 2 adds per-member grants by changing this module alone.
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, Update, and_, func, or_, select, update
+from sqlalchemy import BigInteger, Select, Update, and_, cast, func, or_, select, update
 
 from models import (
     AccessGrant, Account, ApiKey, Branding, Company, Group, Invitation, Location, Machine, Membership,
@@ -471,9 +471,14 @@ async def get_theme_in_account(db, membership: Membership, theme_id: str) -> The
 
 
 def theme_usage(membership: Membership) -> Select:
-    """(count, total bytes) of the caller's account's themes, for the quota."""
+    """(count, total bytes) of the caller's account's themes, for the quota.
+
+    The sum is cast back to BIGINT: Postgres widens SUM(bigint) to numeric,
+    which would reach Python as a Decimal.
+    """
     return select(
-        func.count(Theme.id), func.coalesce(func.sum(Theme.total_bytes), 0)
+        func.count(Theme.id),
+        cast(func.coalesce(func.sum(Theme.total_bytes), 0), BigInteger),
     ).where(Theme.account_id == membership.account_id)
 
 
