@@ -97,7 +97,10 @@ async def lookup_peer(
     if not secret:
         raise HTTPException(404, "Not found")
     expected = connect_ticket.peer_lookup_key(secret)
-    if not x_internal_key or not hmac.compare_digest(x_internal_key, expected):
+    # Compared as bytes: a non-ASCII header must be a plain 404, not a 500.
+    if not x_internal_key or not hmac.compare_digest(
+        x_internal_key.encode("utf-8"), expected.encode("utf-8")
+    ):
         # 404 rather than 401/403: the route is not for anyone but signaling,
         # and nothing about it should be discoverable from outside.
         raise HTTPException(404, "Not found")

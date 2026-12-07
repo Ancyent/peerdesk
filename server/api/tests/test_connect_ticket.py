@@ -256,7 +256,7 @@ async def test_a_standalone_peer_is_not_managed(client):
     assert r.json() == {"managed": False}
 
 
-@pytest.mark.parametrize("key", [None, "", "wrong", SECRET])
+@pytest.mark.parametrize("key", [None, "", "wrong", SECRET, "cl\u00e9".encode("utf-8")])
 async def test_peer_lookup_refuses_anything_but_the_derived_key(client, key):
     """The raw secret is refused too: what travels in this header must never
     be something that can sign a ticket."""

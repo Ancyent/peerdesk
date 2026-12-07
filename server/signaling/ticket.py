@@ -119,7 +119,8 @@ def verify(ticket: str, peer_id: str, secret: str, now: Optional[float] = None) 
         return Verified(False, "malformed")
     if (time.time() if now is None else now) > exp:
         return Verified(False, "expired", claims)
-    if not hmac.compare_digest(pid, str(peer_id)):
+    # Bytes, so a non-ASCII peer id is a mismatch rather than a TypeError.
+    if not hmac.compare_digest(pid.encode("utf-8"), str(peer_id).encode("utf-8")):
         # A ticket for one machine never opens another -- in particular, a
         # ticket minted in account A cannot reach a machine in account B.
         return Verified(False, "wrong_peer", claims)

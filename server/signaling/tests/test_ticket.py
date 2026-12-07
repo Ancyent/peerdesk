@@ -95,6 +95,12 @@ def test_a_ticket_from_account_a_is_rejected_for_a_machine_in_account_b():
     assert result.reason == "wrong_peer"
 
 
+def test_a_non_ascii_peer_id_is_a_mismatch_not_an_error():
+    result = ticket.verify(make_ticket(PEER_A), "12345678\u00e9", SECRET)
+    assert not result.ok
+    assert result.reason == "wrong_peer"
+
+
 def test_an_expired_ticket_is_refused():
     result = ticket.verify(make_ticket(PEER_A, exp_in=-1), PEER_A, SECRET)
     assert not result.ok
