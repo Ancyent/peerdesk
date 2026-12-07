@@ -70,10 +70,10 @@ ASYNCPG_DSN = f"postgresql://{PG_USER}:{PG_PASSWORD}@localhost:{HOST_PORT}/{PG_D
 
 # Kept in sync with 0013_drop_owner_id.py's SCOPED list -- the tables that
 # are account-scoped and must have a NOT NULL account_id at head.
-SCOPED_TABLES = ["machines", "companies", "api_keys", "registration_tokens", "branding"]
+SCOPED_TABLES = ["machines", "companies", "api_keys", "registration_tokens", "branding", "themes"]
 
 # The expected Alembic head. Bump this in the task that adds a migration.
-HEAD_REVISION = "0023"
+HEAD_REVISION = "0024"
 
 
 def _docker_available() -> bool:

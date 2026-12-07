@@ -2,7 +2,10 @@ import uuid
 import secrets
 import string
 from datetime import datetime, timezone
-from sqlalchemy import String, Boolean, ForeignKey, DateTime, Text, UniqueConstraint, CheckConstraint, Integer
+from sqlalchemy import (
+    BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text,
+    UniqueConstraint, text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
 
@@ -446,4 +449,65 @@ class Invitation(Base):
             kwargs["accepted_at"] = None
         if "created_at" not in kwargs:
             kwargs["created_at"] = utcnow()
+        super().__init__(**kwargs)
+
+
+class Theme(Base):
+    """An uploaded theme package, installed for one account.
+
+    The files live on the theme volume under <account_id>/<storage_key>/; this
+    row is what makes them a theme. storage_key changes on every upload, so a
+    re-upload of the same theme_key flips this row to a fresh directory rather
+    than overwriting files a reader may be fetching.
+
+    surface_version is what the manifest declared; validated_surface is the
+    surface this server provided when it validated the archive. They differ for
+    a theme written against an older surface, and validated_surface is what
+    tells a later surface bump which installed themes predate it.
+    """
+
+    __tablename__ = "themes"
+    __table_args__ = (
+        UniqueConstraint("account_id", "theme_key", name="uq_themes_account_theme_key"),
+        # At most one active theme per account, held by the database rather
+        # than by the order two concurrent requests happen to commit in.
+        Index(
+            "uq_themes_one_active_per_account", "account_id", unique=True,
+            postgresql_where=text("is_active"), sqlite_where=text("is_active"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    account_id: Mapped[str] = mapped_column(
+        String, ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    theme_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    version: Mapped[str] = mapped_column(String(40), nullable=False)
+    author_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    schema_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    surface_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    validated_surface: Mapped[int] = mapped_column(Integer, nullable=False)
+    checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    # path -> {"size", "content_type", "sha256"}: the only paths ever served.
+    files_json: Mapped[str] = mapped_column(Text, nullable=False)
+    manifest_json: Mapped[str] = mapped_column(Text, nullable=False)
+    total_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    archive_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    def __init__(self, **kwargs):
+        if "id" not in kwargs:
+            kwargs["id"] = str(uuid.uuid4())
+        if "is_active" not in kwargs:
+            kwargs["is_active"] = False
+        now = utcnow()
+        kwargs.setdefault("created_at", now)
+        kwargs.setdefault("updated_at", now)
         super().__init__(**kwargs)
