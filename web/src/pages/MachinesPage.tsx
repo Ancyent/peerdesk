@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useConfirm, useNotify } from '@pd/ui';
+import { Button, useConfirm, useNotify } from '@pd/ui';
 import { useAuth } from '../auth/useAuth';
 import { api, type MachineOut } from '../api/client';
 import { localizeError } from '../api/errors';
 import { MachineCard } from '../components/MachineCard';
 import { formatDate } from '../i18n/format';
+import { DEFAULT_INACTIVE_AFTER_DAYS, machineCategory, type MachineCategory } from '../machines/lifecycle';
+
+type CleanupCategory = 'inactive' | 'uninstalled';
+type Tab = 'active' | 'pending' | CleanupCategory;
+const TABS: Tab[] = ['active', 'pending', 'inactive', 'uninstalled'];
 
 interface Props {
   onConnect: (machine: MachineOut) => void;
@@ -15,14 +20,15 @@ interface Props {
 
 export function MachinesPage({ onConnect, filterKeyId }: Props) {
   const { t } = useTranslation('machines');
-  const { accessToken } = useAuth();
+  const { accessToken, role } = useAuth();
   const confirm = useConfirm();
   const { notify } = useNotify();
   const [machines, setMachines] = useState<MachineOut[]>([]);
   const [pending, setPending] = useState<MachineOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'active' | 'pending'>('active');
+  const [tab, setTab] = useState<Tab>('active');
+  const [inactiveAfterDays, setInactiveAfterDays] = useState(DEFAULT_INACTIVE_AFTER_DAYS);
   const [keyFilter, setKeyFilter] = useState(filterKeyId);
   // Adjust state during render (React's documented pattern for deriving state
   // from a changed prop) rather than in an effect, so a back/forward navigation
@@ -48,6 +54,16 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
   };
 
   useEffect(() => { load(); }, [accessToken]);
+
+  // The account's inactivity threshold splits Active from Inactive. On any
+  // failure the default stands: the tabs still work, just with 30 days.
+  useEffect(() => {
+    if (!accessToken) return;
+    Promise.resolve()
+      .then(() => api.accountSettings.get(accessToken))
+      .then(s => setInactiveAfterDays(s.inactive_after_days))
+      .catch(() => {});
+  }, [accessToken]);
 
   const handleApprove = async (id: string) => {
     if (!accessToken) return;
@@ -135,9 +151,43 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
     }
   }, [filterMatchedNothing, notify, t]);
 
-  const filtered = shownActive
-    .filter(m => m.name.toLowerCase().includes(search.toLowerCase()) || m.peer_id.includes(search))
+  const matchesSearch = (m: MachineOut) =>
+    m.name.toLowerCase().includes(search.toLowerCase()) || m.peer_id.includes(search);
+  const byCategory: Record<MachineCategory, MachineOut[]> = { active: [], inactive: [], uninstalled: [] };
+  for (const m of shownActive) byCategory[machineCategory(m, inactiveAfterDays)].push(m);
+  const tabMachines = (c: MachineCategory) => byCategory[c]
+    .filter(matchesSearch)
     .sort((a, b) => Number(b.is_online) - Number(a.is_online));
+  const filtered = tabMachines('active');
+  const cleanupTab: CleanupCategory | null = tab === 'inactive' || tab === 'uninstalled' ? tab : null;
+  const cleanupShown = cleanupTab ? tabMachines(cleanupTab) : [];
+
+  const handleDeleteAll = async () => {
+    if (!accessToken || !cleanupTab || cleanupShown.length === 0) return;
+    const ok = await confirm({
+      title: t('machines:page.deleteAllTitle'),
+      message: t('machines:page.deleteAllConfirm', { count: cleanupShown.length }),
+      confirmLabel: t('notify:confirm.deleteMachineAction'),
+      cancelLabel: t('notify:cancel'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const out = await api.machines.cleanup(accessToken, cleanupTab, cleanupShown.map(m => m.id));
+      notify.success(t('notify:machines.deletedMany', { count: out.deleted.length }));
+    } catch (e) {
+      notify.error(t('notify:machines.deleteFailed'), { detail: localizeError(e) });
+    }
+    load();
+  };
+
+  const tabCount: Record<Tab, number> = {
+    active: byCategory.active.length,
+    pending: pending.length,
+    inactive: byCategory.inactive.length,
+    uninstalled: byCategory.uninstalled.length,
+  };
+  const tabLabel = (k: Tab) => `${t(`machines:page.tabs.${k}`)}${tabCount[k] > 0 ? ` (${tabCount[k]})` : ''}`;
 
   return (
     <div style={{ padding: '20px 24px', maxWidth: 900, minHeight: '100%' }}>
@@ -158,9 +208,9 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 0, marginBottom: 16, borderBottom: '1px solid var(--border-dim)' }}>
-        {(['active', 'pending'] as const).map(tabKey => (
+        {TABS.map(tabKey => (
           <button key={tabKey} onClick={() => setTab(tabKey)} style={{ padding: '8px 16px', fontSize: 13, fontWeight: tab === tabKey ? 600 : 400, color: tab === tabKey ? 'var(--accent-2)' : 'var(--text-2)', background: 'none', border: 'none', borderBottom: tab === tabKey ? '2px solid var(--accent-2)' : '2px solid transparent', cursor: 'pointer' }}>
-            {tabKey === 'active' ? t('machines:page.tabs.active') : `${t('machines:page.tabs.pending')}${pending.length > 0 ? ` (${pending.length})` : ''}`}
+            {tabLabel(tabKey)}
           </button>
         ))}
       </div>
@@ -192,6 +242,27 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
           )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(265px, 1fr))', gap: 14 }}>
             {filtered.map(m => <MachineCard key={m.id} machine={m} onConnect={onConnect} onDelete={handleDelete} onForget={handleForget} />)}
+          </div>
+        </>
+      )}
+
+      {/* Inactive / Uninstalled tabs */}
+      {!loading && cleanupTab && (
+        <>
+          {cleanupShown.length > 0 && role === 'admin' && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+              <Button variant="danger" onClick={() => void handleDeleteAll()} style={{ fontSize: 12, padding: '7px 14px' }}>
+                🗑 {t('machines:page.deleteAll', { count: cleanupShown.length })}
+              </Button>
+            </div>
+          )}
+          {cleanupShown.length === 0 && (
+            <div style={{ padding: 32, border: '1px dashed var(--border)', borderRadius: 8, textAlign: 'center', color: 'var(--text-3)' }}>
+              {search ? t('machines:page.emptySearch') : t(cleanupTab === 'inactive' ? 'machines:page.noInactive' : 'machines:page.noUninstalled', { days: inactiveAfterDays })}
+            </div>
+          )}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(265px, 1fr))', gap: 14 }}>
+            {cleanupShown.map(m => <MachineCard key={m.id} machine={m} onConnect={onConnect} onDelete={handleDelete} onForget={handleForget} cleanup={cleanupTab} />)}
           </div>
         </>
       )}

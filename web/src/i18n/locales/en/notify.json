@@ -11,7 +11,10 @@
     "forgotten": "Saved password removed",
     "forgetFailed": "Could not remove the saved password",
     "approveFailed": "Could not approve the machine",
-    "denyFailed": "Could not deny the machine"
+    "denyFailed": "Could not deny the machine",
+    "deletedMany_one": "{{count}} machine deleted",
+    "deletedMany_other": "{{count}} machines deleted",
+    "deletedMany_few": "{{count}} machines deleted"
   },
   "apiKeys": {
     "created": "API key created",

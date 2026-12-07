@@ -54,7 +54,7 @@ export function AccountSettingsPage() {
         <label style={{ fontSize: 12, color: 'var(--text-2)', display: 'block', marginBottom: 6 }}>{t('settings:account.inactive.label')}</label>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <Input
-            type="number" min={MIN_INACTIVE_AFTER_DAYS} max={MAX_INACTIVE_AFTER_DAYS}
+            type="number"
             value={draft} disabled={busy || saved === null} error={Boolean(error)}
             onChange={v => { setDraft(v); setError(''); }}
             onKeyDown={e => { if (e.key === 'Enter') void save(); }}

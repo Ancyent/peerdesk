@@ -6,7 +6,9 @@
     "pendingApproval": "{{count}} în așteptarea aprobării",
     "tabs": {
       "active": "Active",
-      "pending": "În așteptare"
+      "pending": "În așteptare",
+      "inactive": "Inactive",
+      "uninstalled": "Dezinstalate"
     },
     "loading": "Se încarcă...",
     "emptySearch": "Nicio mașină găsită.",
@@ -17,7 +19,14 @@
     "idLine": "ID: {{peerId}} · {{os}} · {{date}}",
     "approve": "Aprobă",
     "deny": "Refuză",
-    "deleteConfirm": "Ștergi mașina {{name}} ({{peerId}})? Va trebui reînregistrată."
+    "deleteConfirm": "Ștergi mașina {{name}} ({{peerId}})? Va trebui reînregistrată.",
+    "deleteAll": "Șterge toate ({{count}})",
+    "deleteAllTitle": "Ștergi aceste mașini?",
+    "deleteAllConfirm_one": "Ștergi {{count}} mașină? Dispare din listă; o reinstalare o înregistrează din nou.",
+    "deleteAllConfirm_few": "Ștergi {{count}} mașini? Dispar din listă; o reinstalare le înregistrează din nou.",
+    "deleteAllConfirm_other": "Ștergi {{count}} de mașini? Dispar din listă; o reinstalare le înregistrează din nou.",
+    "noInactive": "Nicio mașină nu e offline de mai mult de {{days}} de zile.",
+    "noUninstalled": "Nicio mașină dezinstalată."
   },
   "card": {
     "online": "Online",
@@ -40,7 +49,9 @@
       "units": "unități: m (minute), h (ore), d (zile), w (săptămâni); ex. 30m, 24h, 7d, 2w; implicit 24h",
       "invalid": "Interval invalid (min 5m, max 90d). {{units}}",
       "saveInterval": "Salvează intervalul de verificare"
-    }
+    },
+    "uninstalled": "Dezinstalat · {{time}}",
+    "removeFromList": "Șterge din listă"
   },
   "keyFilter": {
     "showing": "Arăt mașinile unei singure chei API",

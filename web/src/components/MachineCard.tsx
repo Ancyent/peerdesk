@@ -33,6 +33,8 @@ interface Props {
   onConnect: (machine: MachineOut) => void;
   onDelete?: (id: string) => void;
   onForget?: (machine: MachineOut) => void;
+  /** Shown in the Inactive / Uninstalled tab: removing it is the main action. */
+  cleanup?: 'inactive' | 'uninstalled';
 }
 
 function getOsIcon(os: string | null): string {
@@ -130,7 +132,7 @@ function UpdatePolicy({ machine }: { machine: MachineOut }) {
   );
 }
 
-export function MachineCard({ machine: m, onConnect, onDelete, onForget }: Props) {
+export function MachineCard({ machine: m, onConnect, onDelete, onForget, cleanup }: Props) {
   const { t } = useTranslation('machines');
   const { role } = useAuth();
   styleOnce('pd-machine-card', CSS);
@@ -138,6 +140,8 @@ export function MachineCard({ machine: m, onConnect, onDelete, onForget }: Props
   const icon = getOsIcon(m.os);
   const online = m.is_online;
   const saved = m.has_saved_password;
+  const uninstalled = !online && Boolean(m.uninstalled_at);
+  const removable = Boolean(cleanup && onDelete && role === 'admin');
 
   return (
     <div data-pd-machine data-offline={online ? undefined : '1'} style={surfaceStyle('card')}>
@@ -159,7 +163,11 @@ export function MachineCard({ machine: m, onConnect, onDelete, onForget }: Props
           backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)',
         }}>
           <div style={{ width: 5, height: 5, borderRadius: '50%', background: online ? 'var(--green)' : 'var(--text-3)', boxShadow: online ? '0 0 5px var(--green)' : 'none', animation: online ? 'pulse-dot 2s infinite' : 'none' }} />
-          {online ? t('machines:card.online') : t('machines:card.offline')}
+          {online
+            ? t('machines:card.online')
+            : uninstalled
+              ? t('machines:card.uninstalled', { time: formatLastSeen(m.uninstalled_at ?? null, t) })
+              : t('machines:card.offline')}
         </div>
       </div>
 
@@ -189,6 +197,12 @@ export function MachineCard({ machine: m, onConnect, onDelete, onForget }: Props
           {t('machines:card.update.version', { version: m.agent_version ? `v${m.agent_version}` : '—' })}
         </div>
         {role === 'admin' && <UpdatePolicy key={`${m.id}:${m.auto_update}:${m.update_check_interval}`} machine={m} />}
+        {removable ? (
+          <Button variant="danger" onClick={() => onDelete!(m.id)}
+                  style={{ width: '100%', fontSize: 12, padding: '8px 0' }}>
+            🗑 {t('machines:card.removeFromList')}
+          </Button>
+        ) : (
         <div style={{ display: 'flex', gap: 8 }}>
           <Button
             variant="primary"
@@ -209,6 +223,7 @@ export function MachineCard({ machine: m, onConnect, onDelete, onForget }: Props
                     style={{ fontSize: 12, padding: '8px 12px' }}>···</Button>
           )}
         </div>
+        )}
       </div>
     </div>
   );

@@ -6,7 +6,9 @@
     "pendingApproval": "{{count}} pending approval",
     "tabs": {
       "active": "Active",
-      "pending": "Pending"
+      "pending": "Pending",
+      "inactive": "Inactive",
+      "uninstalled": "Uninstalled"
     },
     "loading": "Loading...",
     "emptySearch": "No machine found.",
@@ -17,7 +19,14 @@
     "idLine": "ID: {{peerId}} · {{os}} · {{date}}",
     "approve": "Approve",
     "deny": "Deny",
-    "deleteConfirm": "Delete machine {{name}} ({{peerId}})? It will need to be re-registered."
+    "deleteConfirm": "Delete machine {{name}} ({{peerId}})? It will need to be re-registered.",
+    "deleteAll": "Delete all ({{count}})",
+    "deleteAllTitle": "Delete these machines?",
+    "deleteAllConfirm_one": "Delete {{count}} machine? It is removed from the list; a reinstall registers it again.",
+    "deleteAllConfirm_other": "Delete {{count}} machines? They are removed from the list; a reinstall registers them again.",
+    "noInactive": "No machine has been offline for more than {{days}} days.",
+    "noUninstalled": "No uninstalled machines.",
+    "deleteAllConfirm_few": "Delete {{count}} machines? They are removed from the list; a reinstall registers them again."
   },
   "card": {
     "online": "Online",
@@ -40,7 +49,9 @@
       "units": "units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h",
       "invalid": "Invalid interval (min 5m, max 90d). {{units}}",
       "saveInterval": "Save check interval"
-    }
+    },
+    "uninstalled": "Uninstalled · {{time}}",
+    "removeFromList": "Remove from list"
   },
   "keyFilter": {
     "showing": "Showing machines for one API key",

@@ -11,7 +11,10 @@
     "forgotten": "Parola salvată a fost ștearsă",
     "forgetFailed": "Parola salvată nu a putut fi ștearsă",
     "approveFailed": "Mașina nu a putut fi aprobată",
-    "denyFailed": "Mașina nu a putut fi refuzată"
+    "denyFailed": "Mașina nu a putut fi refuzată",
+    "deletedMany_one": "{{count}} mașină ștearsă",
+    "deletedMany_few": "{{count}} mașini șterse",
+    "deletedMany_other": "{{count}} de mașini șterse"
   },
   "apiKeys": {
     "created": "Cheie API creată",

@@ -121,6 +121,22 @@ function type(el: HTMLInputElement, value: string) {
   act(() => { setter.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
 }
 
+describe('MachineCard uninstalled label', () => {
+  it('outside the cleanup tabs it shows the label but no remove button', () => {
+    render(<MachineCard machine={{ ...MACHINE, is_online: false, uninstalled_at: new Date().toISOString() }} onConnect={vi.fn()} onDelete={vi.fn()} />);
+    expect(document.body.textContent).toContain('Uninstalled ·');
+    expect(document.body.textContent).not.toContain('Remove from list');
+  });
+
+  it('in a cleanup tab an admin gets the remove button instead of Connect', () => {
+    const onDelete = vi.fn();
+    render(<MachineCard machine={{ ...MACHINE, is_online: false }} onConnect={vi.fn()} onDelete={onDelete} cleanup="inactive" />);
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Remove from list'))!;
+    act(() => btn.click());
+    expect(onDelete).toHaveBeenCalledWith(MACHINE.id);
+  });
+});
+
 describe('MachineCard update policy', () => {
   it('shows the agent version', () => {
     render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);

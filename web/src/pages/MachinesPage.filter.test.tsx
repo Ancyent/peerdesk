@@ -22,7 +22,7 @@ vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ accessToken: 'tok' }) }));
 import { MachinesPage } from './MachinesPage';
 
 const base = {
-  os: 'linux', is_online: false, last_seen_at: null, created_at: '2026-07-27T10:00:00Z',
+  os: 'linux', is_online: false, last_seen_at: null, created_at: new Date().toISOString() /* recent: not Inactive */,
   approval_status: 'approved', has_saved_password: false,
 };
 const MACHINES = [
