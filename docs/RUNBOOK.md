@@ -120,12 +120,12 @@ chosen by the kind of password the host is using:
   `--set-password`, or given to the installer), and always for the CLI agent
   and the installed service.
 
-On upgrade the existing permission toggles become the unattended profile
-unchanged; the attended profile starts from its defaults, minus anything the
-host had already switched off. **Expect support questions** from desktop users
-who share their generated password and used file transfer: after the upgrade
-those sessions need file transfer switched on in Settings → Permissions →
-Attended. The agent logs the profile of every session (`session permissions`,
+On upgrade nothing changes: the existing permission toggles become the
+unattended profile, and the attended profile starts as a copy of them. A host
+who wants support sessions restricted switches permissions off in Settings →
+Permissions → Attended. Only a fresh install starts the attended profile
+restricted (keyboard/mouse and clipboard on, file transfer and terminal off).
+The agent logs the profile of every session (`session permissions`,
 with `profile=Attended|Unattended`), and the `capabilities` message names it.
 
 ## 6. Desktop auto-update (signing)

@@ -444,16 +444,6 @@ impl PermissionToggles {
         allow_terminal: false,
     };
 
-    /// Every permission both profiles allow: a profile derived this way can
-    /// never grant something either input denied.
-    pub fn intersect(self, other: PermissionToggles) -> PermissionToggles {
-        PermissionToggles {
-            allow_keyboard_mouse: self.allow_keyboard_mouse && other.allow_keyboard_mouse,
-            allow_clipboard: self.allow_clipboard && other.allow_clipboard,
-            allow_file_transfer: self.allow_file_transfer && other.allow_file_transfer,
-            allow_terminal: self.allow_terminal && other.allow_terminal,
-        }
-    }
 }
 
 impl Default for PermissionToggles {
@@ -622,19 +612,18 @@ impl AppSettings {
     /// From v1 on, a stored `false` is a real choice and is obeyed.
     ///
     /// **v1 → v2.** Permission profiles. The flat toggles become the unattended
-    /// profile unchanged. The attended profile is new, and is derived rather
-    /// than defaulted: the attended defaults, narrowed by whatever the host had
-    /// already turned off. A host who disabled keyboard and mouse did not mean
-    /// "except for support sessions", so no permission the file denied is
-    /// granted to the new profile.
+    /// profile unchanged. The attended profile is new and starts as a copy of
+    /// those same toggles, so an upgrade changes nothing for anyone: a host who
+    /// used file transfer with the generated password keeps it until they
+    /// choose to restrict support sessions. Only a fresh install starts the
+    /// attended profile from the restricted `ATTENDED_DEFAULT`.
     fn migrate(&mut self) {
         if self.settings_version < 1 {
             self.allow_file_transfer = true;
             self.allow_terminal = true;
         }
         if self.settings_version < 2 {
-            self.attended_permissions =
-                PermissionToggles::ATTENDED_DEFAULT.intersect(self.unattended_permissions());
+            self.attended_permissions = self.unattended_permissions();
         }
         // Never stamp a file *down*: a newer build's file read by an older one
         // keeps its own version, so the older build cannot re-run a migration
@@ -1230,36 +1219,35 @@ mod tests {
     }
 
     #[test]
-    fn the_derived_attended_profile_is_the_defaults_narrowed_by_the_file() {
-        // Everything allowed before: the attended profile gets its defaults.
-        let dir = tempfile::tempdir().unwrap();
-        let all = AppSettings::load(&v1_settings_file(dir.path(), true, true, true, true)).unwrap();
-        assert_eq!(all.attended_permissions, PermissionToggles::ATTENDED_DEFAULT);
-
-        // Something the host had turned off stays off for support sessions
-        // too: the new profile never grants what the file denied.
-        let dir = tempfile::tempdir().unwrap();
-        let no_input =
-            AppSettings::load(&v1_settings_file(dir.path(), false, true, true, true)).unwrap();
-        assert!(!no_input.attended_permissions.allow_keyboard_mouse);
-        assert!(no_input.attended_permissions.allow_clipboard);
-
-        let dir = tempfile::tempdir().unwrap();
-        let no_clip =
-            AppSettings::load(&v1_settings_file(dir.path(), true, false, true, true)).unwrap();
-        assert!(no_clip.attended_permissions.allow_keyboard_mouse);
-        assert!(!no_clip.attended_permissions.allow_clipboard);
+    fn an_upgrade_copies_the_current_toggles_into_the_attended_profile() {
+        // Upgrading must not change what any session may do: support sessions
+        // keep exactly the permissions they had, in every combination.
+        for bits in 0..16u8 {
+            let (k, c, f, t) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+            let dir = tempfile::tempdir().unwrap();
+            let loaded = AppSettings::load(&v1_settings_file(dir.path(), k, c, f, t)).unwrap();
+            assert_eq!(
+                loaded.attended_permissions,
+                PermissionToggles {
+                    allow_keyboard_mouse: k,
+                    allow_clipboard: c,
+                    allow_file_transfer: f,
+                    allow_terminal: t,
+                },
+                "bits={bits:04b}"
+            );
+        }
     }
 
     #[test]
     fn a_pre_enforcement_file_walks_both_migrations() {
         // v0 → v1 rescues the unattended file transfer and terminal; v1 → v2
-        // then derives an attended profile that still keeps both off.
+        // then copies them into the attended profile, as they were running.
         let dir = tempfile::tempdir().unwrap();
         let loaded = AppSettings::load(&pre_enforcement_settings_file(dir.path())).unwrap();
         assert!(loaded.allow_file_transfer && loaded.allow_terminal);
-        assert!(!loaded.attended_permissions.allow_file_transfer);
-        assert!(!loaded.attended_permissions.allow_terminal);
+        assert!(loaded.attended_permissions.allow_file_transfer);
+        assert!(loaded.attended_permissions.allow_terminal);
         assert!(loaded.attended_permissions.allow_keyboard_mouse);
     }
 
