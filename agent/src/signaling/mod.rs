@@ -57,13 +57,20 @@ pub enum SignalingMessage {
     /// peer connection exists — a capability list delivered over a data
     /// channel would arrive after the toolbar is already on screen.
     ///
-    /// Three booleans rather than a list of names: a viewer that does not
+    /// Booleans rather than a list of names: a viewer that does not
     /// recognise a name cannot tell "denied" from "this build is older than
     /// the name", and an unknown field is simply ignored.
+    ///
+    /// `clipboard` is the one a viewer must read the other way round: agents
+    /// older than clipboard sync never send it, and they accept a clipboard
+    /// channel only to drop what arrives on it, so its absence means "no
+    /// clipboard", not "permitted".
     Capabilities {
         input: bool,
         file_transfer: bool,
         terminal: bool,
+        #[serde(default)]
+        clipboard: bool,
     },
 }
 
@@ -272,11 +279,22 @@ mod tests {
             input: true,
             file_transfer: false,
             terminal: true,
+            clipboard: false,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["type"], "capabilities");
         assert_eq!(v["input"], true);
         assert_eq!(v["file_transfer"], false);
         assert_eq!(v["terminal"], true);
+        assert_eq!(v["clipboard"], false);
+
+        let on = SignalingMessage::Capabilities {
+            input: false,
+            file_transfer: false,
+            terminal: false,
+            clipboard: true,
+        };
+        let v: serde_json::Value = serde_json::to_value(&on).unwrap();
+        assert_eq!(v["clipboard"], true);
     }
 }

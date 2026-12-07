@@ -16,6 +16,8 @@ pub struct Permissions {
     /// (`lib.rs` hands it `idle_terminal()`), so in practice this governs
     /// headless agents.
     pub terminal: bool,
+    /// Two-way text clipboard sync over the `clipboard` data channel.
+    pub clipboard: bool,
 }
 
 impl Default for Permissions {
@@ -35,6 +37,7 @@ pub fn resolve(settings: &AppSettings) -> Permissions {
         input: settings.access_mode == AccessMode::Full && settings.allow_keyboard_mouse,
         file_transfer: settings.allow_file_transfer,
         terminal: settings.allow_terminal,
+        clipboard: settings.allow_clipboard,
     }
 }
 
@@ -128,6 +131,15 @@ mod tests {
     }
 
     #[test]
+    fn clipboard_follows_its_toggle_and_is_on_by_default() {
+        assert!(resolve(&AppSettings::default()).clipboard);
+        let off = AppSettings { allow_clipboard: false, ..AppSettings::default() };
+        let p = resolve(&off);
+        assert!(!p.clipboard);
+        assert!(p.input && p.file_transfer && p.terminal, "only the clipboard is affected");
+    }
+
+    #[test]
     fn defaults_permit_everything_that_worked_before_this_feature() {
         // THE OUTAGE GUARD. File transfer and the terminal work
         // unconditionally today. If either default returns to `false`, the
@@ -198,7 +210,7 @@ mod tests {
 
     #[test]
     fn fixed_keeps_serving_its_value_after_the_sender_is_gone() {
-        let p = Permissions { input: false, file_transfer: true, terminal: false };
+        let p = Permissions { input: false, file_transfer: true, terminal: false, clipboard: true };
         let rx = fixed(p);
         assert_eq!(*rx.borrow(), p);
     }

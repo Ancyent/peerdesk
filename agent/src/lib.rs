@@ -1,11 +1,10 @@
 pub mod api_client;
-// Audio (cpal/ALSA) and clipboard (arboard/X11) are GUI-host capabilities; gate
-// them out of the headless build so it links no ALSA/X11 libs. Neither is called
-// by the CLI agent's run loop — the desktop host (default features) keeps them.
+// Audio (cpal/ALSA) is a GUI-host capability; gate it out of the headless build
+// so it links no ALSA libs. The clipboard module stays: its protocol and sync
+// logic are plain Rust, and only its arboard backend is feature-gated.
 #[cfg(feature = "gui-capture")]
 pub mod audio;
 pub mod capture;
-#[cfg(feature = "gui-capture")]
 pub mod clipboard;
 pub mod config;
 pub mod cursor;
@@ -132,8 +131,25 @@ fn session_announcements(
             input: permissions.input,
             file_transfer: permissions.file_transfer,
             terminal: permissions.terminal,
+            clipboard: permissions.clipboard,
         },
     ]
+}
+
+/// The host's permissions narrowed to what this session can actually serve.
+///
+/// Clipboard sync needs a clipboard, which only a GUI session has: a terminal
+/// session (headless host, or the headless build) has no display to own one.
+/// Narrowing here — once, before anything is announced or wired — keeps the
+/// announcement, the data-channel gate and the worker in agreement.
+fn session_permissions(
+    session_mode: crate::mode::SessionMode,
+    host: crate::permissions::Permissions,
+) -> crate::permissions::Permissions {
+    crate::permissions::Permissions {
+        clipboard: host.clipboard && session_mode == crate::mode::SessionMode::Gui,
+        ..host
+    }
 }
 
 /// Write the public status file and re-open it to Users (the tmp+rename in
@@ -780,7 +796,8 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 // Read the host's permissions ONCE, before anything is announced,
                 // started or wired, so every part of this session agrees with
                 // itself even if the host flips a toggle while it is being set up.
-                let session_permissions = *permissions_rx.borrow();
+                let session_permissions =
+                    session_permissions(session_mode, *permissions_rx.borrow());
                 // Announce the session mode so the viewer renders the right surface
                 // (screen vs terminal), and what this host permits so it never
                 // draws a control the agent will refuse. The attended-approval flow
@@ -862,6 +879,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     session_permissions,
                     agent_cfg.host_mode,
                     std::sync::Arc::clone(&session_active),
+                    crate::clipboard::system_backend(),
                 )
                 .await
                 {
@@ -948,21 +966,26 @@ mod announcement_tests {
     use crate::permissions::Permissions;
     use crate::signaling::SignalingMessage;
 
-    fn capabilities_in(msgs: &[SignalingMessage]) -> (bool, bool, bool) {
+    fn capabilities_in(msgs: &[SignalingMessage]) -> (bool, bool, bool, bool) {
         for m in msgs {
             if let SignalingMessage::Capabilities {
                 input,
                 file_transfer,
                 terminal,
+                clipboard,
             } = m
             {
-                return (*input, *file_transfer, *terminal);
+                return (*input, *file_transfer, *terminal, *clipboard);
             }
         }
         panic!(
             "no `capabilities` message in the session announcement — the viewer \
              would draw every control and the agent would refuse them in silence"
         );
+    }
+
+    fn only(input: bool, file_transfer: bool, terminal: bool, clipboard: bool) -> Permissions {
+        Permissions { input, file_transfer, terminal, clipboard }
     }
 
     #[test]
@@ -987,44 +1010,53 @@ mod announcement_tests {
     #[test]
     fn each_capability_is_announced_under_its_own_name() {
         // Guards against a TRANSPOSITION, which is silent: the viewer gets
-        // three plausible booleans attached to the wrong three capabilities,
-        // hides the control the host allowed and offers the one it denied.
+        // plausible booleans attached to the wrong capabilities, hides the
+        // control the host allowed and offers the one it denied.
         //
-        // Three booleans cannot all differ, so no single case can catch every
+        // The booleans cannot all differ, so no single case can catch every
         // swap. One-hot per capability can: swapping any two fields moves the
-        // single `true` in at least one of these three cases.
-        let only_input = Permissions {
-            input: true,
-            file_transfer: false,
-            terminal: false,
-        };
+        // single `true` in at least one of these cases.
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only_input)),
-            (true, false, false),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(true, false, false, false))),
+            (true, false, false, false),
             "input announced as something else"
         );
-
-        let only_files = Permissions {
-            input: false,
-            file_transfer: true,
-            terminal: false,
-        };
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only_files)),
-            (false, true, false),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, true, false, false))),
+            (false, true, false, false),
             "file transfer announced as something else"
         );
-
-        let only_terminal = Permissions {
-            input: false,
-            file_transfer: false,
-            terminal: true,
-        };
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Terminal, only_terminal)),
-            (false, false, true),
+            capabilities_in(&session_announcements(
+                SessionMode::Terminal,
+                only(false, false, true, false)
+            )),
+            (false, false, true, false),
             "the terminal announced as something else"
         );
+        assert_eq!(
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, true))),
+            (false, false, false, true),
+            "the clipboard announced as something else"
+        );
+    }
+
+    #[test]
+    fn a_gui_session_keeps_the_hosts_clipboard_permission() {
+        let on = super::session_permissions(SessionMode::Gui, Permissions::default());
+        assert!(on.clipboard);
+        let off = super::session_permissions(SessionMode::Gui, only(true, true, true, false));
+        assert!(!off.clipboard);
+    }
+
+    #[test]
+    fn a_terminal_session_never_offers_the_clipboard() {
+        // No display, no clipboard: announcing it would draw a control whose
+        // worker can only fail.
+        let p = super::session_permissions(SessionMode::Terminal, Permissions::default());
+        assert!(!p.clipboard);
+        assert!(p.input && p.file_transfer && p.terminal, "nothing else is narrowed");
+        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p)).3);
     }
 
     #[test]
@@ -1057,6 +1089,7 @@ mod agent_cfg_tests {
         assert!(p.input);
         assert!(p.file_transfer);
         assert!(p.terminal);
+        assert!(p.clipboard);
     }
 
     #[test]
@@ -1065,6 +1098,7 @@ mod agent_cfg_tests {
             input: false,
             file_transfer: false,
             terminal: false,
+            clipboard: false,
         };
         let (tx, rx) = tokio::sync::watch::channel(crate::permissions::Permissions::default());
         let cfg = AgentConfig { permissions: rx, ..AgentConfig::default() };
