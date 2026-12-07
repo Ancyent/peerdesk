@@ -411,7 +411,68 @@ pub enum AccessMode {
 ///   field, including the two toggles that governed nothing at the time.
 /// - 1 — file transfer and the terminal are enforced, and their stored values
 ///   are opinions the host actually expressed.
-pub const SETTINGS_VERSION: u32 = 1;
+/// - 2 — permission profiles: the flat `allow_*` toggles are the *unattended*
+///   profile, and `attended_permissions` holds the *attended* one. A v1 file
+///   has no attended profile; `migrate` derives it (see there).
+pub const SETTINGS_VERSION: u32 = 2;
+
+/// One permission profile: what a viewer may do in a session that uses it.
+///
+/// Field names match the flat `allow_*` keys on `AppSettings` on purpose, so a
+/// permission added to one is added to the other under the same name, and the
+/// JSON reads the same in both places.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub struct PermissionToggles {
+    #[serde(default = "default_true")]
+    pub allow_keyboard_mouse: bool,
+    #[serde(default = "default_true")]
+    pub allow_clipboard: bool,
+    #[serde(default)]
+    pub allow_file_transfer: bool,
+    #[serde(default)]
+    pub allow_terminal: bool,
+}
+
+impl PermissionToggles {
+    /// The attended profile a fresh install starts with: the person helping can
+    /// see, point and click, and share the clipboard; moving files and opening
+    /// a shell need the host to say so first.
+    pub const ATTENDED_DEFAULT: PermissionToggles = PermissionToggles {
+        allow_keyboard_mouse: true,
+        allow_clipboard: true,
+        allow_file_transfer: false,
+        allow_terminal: false,
+    };
+
+    /// Every permission both profiles allow: a profile derived this way can
+    /// never grant something either input denied.
+    pub fn intersect(self, other: PermissionToggles) -> PermissionToggles {
+        PermissionToggles {
+            allow_keyboard_mouse: self.allow_keyboard_mouse && other.allow_keyboard_mouse,
+            allow_clipboard: self.allow_clipboard && other.allow_clipboard,
+            allow_file_transfer: self.allow_file_transfer && other.allow_file_transfer,
+            allow_terminal: self.allow_terminal && other.allow_terminal,
+        }
+    }
+}
+
+impl Default for PermissionToggles {
+    fn default() -> Self {
+        Self::ATTENDED_DEFAULT
+    }
+}
+
+/// Which permission profile governs a session. See
+/// `permissions::select_profile` for the rule that picks one.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionProfile {
+    /// Someone at this computer handed out the password shown on its screen —
+    /// an ad-hoc support session.
+    Attended,
+    /// The password is one this computer never shows: the owner's own access.
+    Unattended,
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AppSettings {
@@ -448,6 +509,17 @@ pub struct AppSettings {
     pub allow_remote_restart: bool,
     #[serde(default)]
     pub block_user_input: bool,
+    /// The attended profile. The flat `allow_keyboard_mouse`,
+    /// `allow_clipboard`, `allow_file_transfer` and `allow_terminal` above are
+    /// the unattended one: they were the only profile before profiles existed,
+    /// and leaving them where they were means an upgrade cannot change what an
+    /// unattended session may do, and an older build reading this file still
+    /// enforces exactly the same unattended permissions.
+    ///
+    /// An absent key reads as the attended default; a file from before profiles
+    /// existed gets a derived profile instead (`migrate`, v1 → v2).
+    #[serde(default)]
+    pub attended_permissions: PermissionToggles,
     #[serde(default = "default_quality")]
     pub image_quality: String,
     #[serde(default = "default_codec")]
@@ -509,6 +581,7 @@ impl Default for AppSettings {
             allow_terminal: true,
             allow_remote_restart: false,
             block_user_input: false,
+            attended_permissions: PermissionToggles::ATTENDED_DEFAULT,
             image_quality: default_quality(),
             codec: default_codec(),
             view_mode: default_view(),
@@ -547,15 +620,44 @@ impl AppSettings {
     /// setting in a v0 file *was* enforced and is left exactly as written.
     ///
     /// From v1 on, a stored `false` is a real choice and is obeyed.
+    ///
+    /// **v1 → v2.** Permission profiles. The flat toggles become the unattended
+    /// profile unchanged. The attended profile is new, and is derived rather
+    /// than defaulted: the attended defaults, narrowed by whatever the host had
+    /// already turned off. A host who disabled keyboard and mouse did not mean
+    /// "except for support sessions", so no permission the file denied is
+    /// granted to the new profile.
     fn migrate(&mut self) {
         if self.settings_version < 1 {
             self.allow_file_transfer = true;
             self.allow_terminal = true;
         }
+        if self.settings_version < 2 {
+            self.attended_permissions =
+                PermissionToggles::ATTENDED_DEFAULT.intersect(self.unattended_permissions());
+        }
         // Never stamp a file *down*: a newer build's file read by an older one
         // keeps its own version, so the older build cannot re-run a migration
         // the newer build already applied.
         self.settings_version = self.settings_version.max(SETTINGS_VERSION);
+    }
+
+    /// The unattended profile, read from the flat toggles that hold it.
+    pub fn unattended_permissions(&self) -> PermissionToggles {
+        PermissionToggles {
+            allow_keyboard_mouse: self.allow_keyboard_mouse,
+            allow_clipboard: self.allow_clipboard,
+            allow_file_transfer: self.allow_file_transfer,
+            allow_terminal: self.allow_terminal,
+        }
+    }
+
+    /// The toggles of one profile.
+    pub fn profile_permissions(&self, profile: PermissionProfile) -> PermissionToggles {
+        match profile {
+            PermissionProfile::Attended => self.attended_permissions,
+            PermissionProfile::Unattended => self.unattended_permissions(),
+        }
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -1062,6 +1164,166 @@ mod tests {
         let loaded = AppSettings::load(&path).unwrap();
         assert!(!loaded.allow_file_transfer);
         assert!(!loaded.allow_terminal);
+    }
+
+    // ── permission profiles (v1 → v2) ───────────────────────────────────────
+
+    /// A file as the last pre-profile build (v1) wrote it, with the four
+    /// profile-relevant toggles set as given.
+    fn v1_settings_file(dir: &Path, kbd: bool, clip: bool, ft: bool, term: bool) -> PathBuf {
+        let path = dir.join("peerdesk-settings.json");
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{
+                  "settings_version": 1,
+                  "access_mode": "full",
+                  "allow_keyboard_mouse": {kbd},
+                  "allow_clipboard": {clip},
+                  "allow_file_transfer": {ft},
+                  "allow_terminal": {term},
+                  "language": "en"
+                }}"#
+            ),
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn a_fresh_install_restricts_the_attended_profile_only() {
+        let s = AppSettings::default();
+        assert_eq!(
+            s.attended_permissions,
+            PermissionToggles {
+                allow_keyboard_mouse: true,
+                allow_clipboard: true,
+                allow_file_transfer: false,
+                allow_terminal: false,
+            }
+        );
+        // The unattended profile keeps everything that worked before.
+        let u = s.unattended_permissions();
+        assert!(u.allow_keyboard_mouse && u.allow_clipboard && u.allow_file_transfer && u.allow_terminal);
+    }
+
+    #[test]
+    fn upgrading_never_changes_what_an_unattended_session_may_do() {
+        // THE UPGRADE GUARD for this migration. Every combination of the four
+        // toggles, written by a v1 build, must come back as exactly the same
+        // unattended profile.
+        for bits in 0u8..16 {
+            let (kbd, clip, ft, term) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+            let dir = tempfile::tempdir().unwrap();
+            let loaded = AppSettings::load(&v1_settings_file(dir.path(), kbd, clip, ft, term)).unwrap();
+            assert_eq!(
+                loaded.profile_permissions(PermissionProfile::Unattended),
+                PermissionToggles {
+                    allow_keyboard_mouse: kbd,
+                    allow_clipboard: clip,
+                    allow_file_transfer: ft,
+                    allow_terminal: term,
+                },
+                "unattended permissions changed on upgrade for {bits:04b}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_derived_attended_profile_is_the_defaults_narrowed_by_the_file() {
+        // Everything allowed before: the attended profile gets its defaults.
+        let dir = tempfile::tempdir().unwrap();
+        let all = AppSettings::load(&v1_settings_file(dir.path(), true, true, true, true)).unwrap();
+        assert_eq!(all.attended_permissions, PermissionToggles::ATTENDED_DEFAULT);
+
+        // Something the host had turned off stays off for support sessions
+        // too: the new profile never grants what the file denied.
+        let dir = tempfile::tempdir().unwrap();
+        let no_input =
+            AppSettings::load(&v1_settings_file(dir.path(), false, true, true, true)).unwrap();
+        assert!(!no_input.attended_permissions.allow_keyboard_mouse);
+        assert!(no_input.attended_permissions.allow_clipboard);
+
+        let dir = tempfile::tempdir().unwrap();
+        let no_clip =
+            AppSettings::load(&v1_settings_file(dir.path(), true, false, true, true)).unwrap();
+        assert!(no_clip.attended_permissions.allow_keyboard_mouse);
+        assert!(!no_clip.attended_permissions.allow_clipboard);
+    }
+
+    #[test]
+    fn a_pre_enforcement_file_walks_both_migrations() {
+        // v0 → v1 rescues the unattended file transfer and terminal; v1 → v2
+        // then derives an attended profile that still keeps both off.
+        let dir = tempfile::tempdir().unwrap();
+        let loaded = AppSettings::load(&pre_enforcement_settings_file(dir.path())).unwrap();
+        assert!(loaded.allow_file_transfer && loaded.allow_terminal);
+        assert!(!loaded.attended_permissions.allow_file_transfer);
+        assert!(!loaded.attended_permissions.allow_terminal);
+        assert!(loaded.attended_permissions.allow_keyboard_mouse);
+    }
+
+    #[test]
+    fn an_attended_profile_written_by_this_build_is_obeyed() {
+        // Deliberately the non-default values, so a load that ignored the key
+        // (or re-ran the derivation) would differ on every field.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("peerdesk-settings.json");
+        let chosen = PermissionToggles {
+            allow_keyboard_mouse: false,
+            allow_clipboard: false,
+            allow_file_transfer: true,
+            allow_terminal: true,
+        };
+        let s = AppSettings { attended_permissions: chosen, ..AppSettings::default() };
+        s.save(&path).unwrap();
+        let loaded = AppSettings::load(&path).unwrap();
+        assert_eq!(loaded.attended_permissions, chosen);
+        assert_eq!(loaded.profile_permissions(PermissionProfile::Attended), chosen);
+    }
+
+    #[test]
+    fn the_profiles_are_independent() {
+        // Turning a permission off in one profile must not touch the other.
+        let s = AppSettings {
+            allow_file_transfer: false,
+            attended_permissions: PermissionToggles {
+                allow_file_transfer: true,
+                ..PermissionToggles::ATTENDED_DEFAULT
+            },
+            ..AppSettings::default()
+        };
+        assert!(!s.profile_permissions(PermissionProfile::Unattended).allow_file_transfer);
+        assert!(s.profile_permissions(PermissionProfile::Attended).allow_file_transfer);
+    }
+
+    #[test]
+    fn the_attended_profile_is_stored_under_the_flat_key_names() {
+        // The desktop UI binds to these names; a rename on one side would
+        // silently drop the profile on the next save.
+        let json = serde_json::to_value(AppSettings::default()).unwrap();
+        let a = &json["attended_permissions"];
+        assert_eq!(a["allow_keyboard_mouse"], true);
+        assert_eq!(a["allow_clipboard"], true);
+        assert_eq!(a["allow_file_transfer"], false);
+        assert_eq!(a["allow_terminal"], false);
+    }
+
+    #[test]
+    fn a_profile_with_missing_keys_reads_the_safe_values() {
+        // A partial object (a hand edit, or a future UI sending fewer keys)
+        // must not open file transfer or the shell by omission.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("peerdesk-settings.json");
+        std::fs::write(
+            &path,
+            r#"{ "settings_version": 2, "attended_permissions": { "allow_clipboard": false } }"#,
+        )
+        .unwrap();
+        let loaded = AppSettings::load(&path).unwrap();
+        assert!(!loaded.attended_permissions.allow_clipboard);
+        assert!(!loaded.attended_permissions.allow_file_transfer);
+        assert!(!loaded.attended_permissions.allow_terminal);
     }
 
     #[test]
