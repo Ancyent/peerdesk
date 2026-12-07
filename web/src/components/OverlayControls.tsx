@@ -37,6 +37,14 @@ interface Props {
   canInput?: boolean;
   /** Which edge of the session the controls dock to. Defaults to the left edge, where they always were. */
   position?: ToolbarPosition;
+  /** The host announced clipboard sync. Unlike the others, only an explicit
+   *  `true` shows the control: older agents never synced the clipboard. */
+  canClipboard?: boolean;
+  onClipboard?: () => void;
+  clipboardOpen?: boolean;
+  /** Text copied on the host is waiting to be copied here (the browser
+   *  refused to write it without a click). */
+  clipboardPending?: boolean;
 }
 
 // Glyphs for the open / collapse buttons: they point the way the panel grows.
@@ -62,7 +70,9 @@ export function OverlayControls(props: Props) {
     showStats, onToggleStats, showCursor, onToggleCursor,
     displays, currentDisplay, onDisplayChange, canFileTransfer, canInput,
     position = DEFAULT_TOOLBAR_POSITION,
+    canClipboard, onClipboard, clipboardOpen = false, clipboardPending = false,
   } = props;
+  const showClipboard = canClipboard === true && !!onClipboard;
   const vertical = isVerticalToolbar(position);
   const arrows = ARROWS[position];
 
@@ -196,6 +206,13 @@ export function OverlayControls(props: Props) {
     'data-orientation': vertical ? 'vertical' : 'horizontal',
   };
 
+  const pendingDot = (
+    <span aria-hidden="true" style={{
+      position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%',
+      background: 'var(--yellow, #d29922)',
+    }} />
+  );
+
   if (collapsed) {
     return (
       <div
@@ -209,6 +226,14 @@ export function OverlayControls(props: Props) {
       >
         {dragHandle}
         <button style={iconBtn()} title={t('viewer:controls.open')} onClick={() => setCollapsed(false)}>{arrows.open}</button>
+        {showClipboard && clipboardPending && (
+          // Collapsed, the panel button is out of sight: surface the one
+          // thing that needs the user, host text waiting to be copied here.
+          <button data-role="clipboard-pending-pill" style={{ ...iconBtn(), position: 'relative' }}
+            title={t('viewer:clipboard.pendingTitle')} onClick={onClipboard}>
+            📋{pendingDot}
+          </button>
+        )}
         <button style={iconBtn()} title={isFullscreen ? t('viewer:controls.exitFullscreen') : t('viewer:controls.fullscreen')} onClick={toggleFullscreen}>⛶</button>
         <button style={iconBtn(true)} title={t('viewer:controls.disconnect')} onClick={onDisconnect}>✕</button>
       </div>
@@ -289,6 +314,12 @@ export function OverlayControls(props: Props) {
       )}
       {canFileTransfer !== false && (
         <button style={btn()} onClick={onFileTransfer}>📁 {t('viewer:controls.files')}</button>
+      )}
+      {showClipboard && (
+        <button data-role="clipboard-button" style={{ ...btn(clipboardOpen), position: 'relative' }} onClick={onClipboard}
+          title={clipboardPending ? t('viewer:clipboard.pendingTitle') : t('viewer:clipboard.buttonTitle')}>
+          📋 {t('viewer:clipboard.button')}{clipboardPending && pendingDot}
+        </button>
       )}
       <button style={btn()} onClick={handleScreenshot}>📸 {t('viewer:controls.screenshot')}</button>
       {!inputDenied && (

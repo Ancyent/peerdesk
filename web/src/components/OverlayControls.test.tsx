@@ -236,3 +236,43 @@ describe('OverlayControls capability gating', () => {
     expect(inputDeniedBadge()).toBeNull();
   });
 });
+
+describe('OverlayControls clipboard', () => {
+  const clipboardButton = () => document.querySelector<HTMLButtonElement>('[data-role="clipboard-button"]');
+  const pendingPill = () => document.querySelector<HTMLButtonElement>('[data-role="clipboard-pending-pill"]');
+
+  it('offers the clipboard panel when the host announced clipboard sync', () => {
+    const onClipboard = vi.fn();
+    render(<OverlayControls {...props({ canClipboard: true, onClipboard })} />);
+    openPanel();
+    act(() => { clipboardButton()!.click(); });
+    expect(onClipboard).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides it when the host denied it -- and when an older host said nothing', () => {
+    // Unlike file transfer, silence is not permission: agents older than
+    // clipboard sync accepted the channel and dropped what arrived on it.
+    for (const canClipboard of [false, undefined]) {
+      render(<OverlayControls {...props({ canClipboard, onClipboard: () => {} })} />);
+      openPanel();
+      expect(clipboardButton()).toBeNull();
+      act(() => { root?.unmount(); });
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('surfaces waiting host text on the collapsed pill', () => {
+    const onClipboard = vi.fn();
+    render(<OverlayControls {...props({ canClipboard: true, onClipboard, clipboardPending: true })} />);
+    act(() => { pendingPill()!.click(); });
+    expect(onClipboard).toHaveBeenCalled();
+    act(() => { root!.render(<OverlayControls {...props({ canClipboard: true, onClipboard, clipboardPending: false })} />); });
+    expect(pendingPill()).toBeNull();
+  });
+
+  it('marks the panel button while host text waits', () => {
+    render(<OverlayControls {...props({ canClipboard: true, onClipboard: () => {}, clipboardPending: true })} />);
+    openPanel();
+    expect(clipboardButton()!.title).toBe('viewer:clipboard.pendingTitle');
+  });
+});
