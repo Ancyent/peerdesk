@@ -226,6 +226,31 @@ pub async fn send_heartbeat(
     Ok(parse_policy_response(status.as_u16(), &body))
 }
 
+/// Tell the server this machine's service was uninstalled, so the dashboard
+/// lists it under Uninstalled. Called by `--uninstall-service` after the
+/// service has stopped (its last heartbeat would otherwise clear the mark).
+pub async fn report_uninstalled(api_url: &str, api_key: &str, peer_id: &str) -> Result<()> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()?;
+    let res = uninstalled_request(&client, api_url, api_key, peer_id).send().await?;
+    if !res.status().is_success() {
+        anyhow::bail!("server answered {}", res.status());
+    }
+    Ok(())
+}
+
+fn uninstalled_request(
+    client: &reqwest::Client,
+    api_url: &str,
+    api_key: &str,
+    peer_id: &str,
+) -> reqwest::RequestBuilder {
+    client
+        .post(format!("{}/machines/{}/uninstalled", api_url, peer_id))
+        .header("X-API-Key", api_key)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct TurnCredentials {
     pub urls: Vec<String>,
@@ -287,6 +312,17 @@ mod tests {
                 crate::update::AGENT_VERSION
             )
         );
+        assert_eq!(req.headers().get("X-API-Key").unwrap(), "pd_key");
+    }
+
+    #[test]
+    fn uninstalled_request_posts_with_the_key() {
+        let client = reqwest::Client::new();
+        let req = uninstalled_request(&client, "http://srv/api", "pd_key", "123456789")
+            .build()
+            .unwrap();
+        assert_eq!(req.method(), reqwest::Method::POST);
+        assert_eq!(req.url().as_str(), "http://srv/api/machines/123456789/uninstalled");
         assert_eq!(req.headers().get("X-API-Key").unwrap(), "pd_key");
     }
 

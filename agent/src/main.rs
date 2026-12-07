@@ -265,7 +265,12 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         if let Some(w) = update_flags_warning(update_flags_given, true, false) {
             eprintln!("Warning: {w}");
         }
+        let was_installed = service::service_state() != service::ServiceState::NotInstalled;
         service::uninstall_service()?;
+        // After the service stopped: its last heartbeat would clear the mark.
+        if was_installed {
+            report_uninstall().await;
+        }
         return Ok(());
     }
 
@@ -449,6 +454,18 @@ fn load_machine_config(path: &std::path::Path) -> anyhow::Result<Config> {
             )
         }
     })
+}
+
+/// Best effort: tell the server the service is gone so the dashboard lists the
+/// machine under Uninstalled. Never fails the uninstall.
+async fn report_uninstall() {
+    let path = Config::path_for(&ConfigLocation::Machine(machine::default_dir()));
+    let Ok(cfg) = Config::load(&path) else { return };
+    let (Some(url), Some(key)) = (cfg.api_url(), cfg.api_key.as_deref()) else { return };
+    match peerdesk_agent::api_client::report_uninstalled(&url, key, &cfg.peer_id).await {
+        Ok(()) => println!("Reported the uninstall to the server."),
+        Err(e) => eprintln!("Warning: could not tell the server about the uninstall: {e:#}"),
+    }
 }
 
 #[cfg(test)]
