@@ -129,6 +129,8 @@ interface Props {
   type?: 'button' | 'submit';
   title?: string;
   'aria-label'?: string;
+  /** For a button that is one choice in a set (e.g. a segmented picker). */
+  'aria-pressed'?: boolean;
   children?: ReactNode;
   style?: CSSProperties;
   onClick?: () => void;
@@ -146,6 +148,7 @@ export function Button({
       data-pd-btn
       title={title}
       aria-label={rest['aria-label']}
+      aria-pressed={rest['aria-pressed']}
       // A button mid-request must not fire again, whatever the caller passed.
       disabled={disabled || loading}
       aria-busy={loading || undefined}
