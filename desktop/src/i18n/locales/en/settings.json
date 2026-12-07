@@ -132,7 +132,6 @@
     "title": "Permissions",
     "intro": "What a remote user may do depends on which password they connected with. Each profile below has its own permissions.",
     "sectionTitle": "What remote users can do",
-    "notYetActive": "Not enforced yet",
     "inUse": "In use now",
     "profiles": {
       "attended": {
@@ -149,7 +148,7 @@
       "keyboardMouse": { "label": "Keyboard & Mouse control", "desc": "Also requires access mode to be Full" },
       "clipboard": { "label": "Clipboard sync", "desc": "Text copied on either side can be pasted on the other" },
       "fileTransfer": { "label": "File transfer" },
-      "audio": { "label": "Audio transmission" },
+      "audio": { "label": "Audio transmission", "desc": "The sound this computer plays, sent to the person connected. Off until you turn it on." },
       "terminal": { "label": "Terminal access", "desc": "Applies to hosts with no screen to share" },
       "remoteRestart": { "label": "Remote restart" },
       "blockUserInput": {

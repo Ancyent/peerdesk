@@ -178,3 +178,42 @@ describe('ViewerToolbar clipboard', () => {
     expect(clipboardButton()!.getAttribute('aria-label')).toBe('viewer:clipboard.button');
   });
 });
+
+describe('ViewerToolbar audio', () => {
+  const audioButton = () => document.querySelector<HTMLButtonElement>('[data-role="audio-button"]');
+
+  it('offers the mute control only when the host announced audio', () => {
+    render(<ViewerToolbar {...props({ canAudio: false, onToggleAudio: () => {} })} />);
+    expect(audioButton()).toBeNull();
+    act(() => { root!.render(<ViewerToolbar {...props({ onToggleAudio: () => {} })} />); });
+    expect(audioButton()).toBeNull();
+    act(() => { root!.render(<ViewerToolbar {...props({ canAudio: true, onToggleAudio: () => {} })} />); });
+    expect(audioButton()).not.toBeNull();
+  });
+
+  it('mutes, and offers to unmute once muted', () => {
+    const onToggleAudio = vi.fn();
+    render(<ViewerToolbar {...props({ canAudio: true, onToggleAudio })} />);
+    expect(audioButton()!.textContent).toContain('viewer:audio.mute');
+    expect(audioButton()!.title).toBe('viewer:audio.muteTitle');
+    expect(audioButton()!.getAttribute('aria-pressed')).toBe('false');
+    act(() => { audioButton()!.click(); });
+    expect(onToggleAudio).toHaveBeenCalledTimes(1);
+    act(() => { root!.render(<ViewerToolbar {...props({ canAudio: true, onToggleAudio, audioMuted: true })} />); });
+    expect(audioButton()!.textContent).toContain('viewer:audio.unmute');
+    expect(audioButton()!.title).toBe('viewer:audio.unmuteTitle');
+    expect(audioButton()!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('says the sound is held until a click when the webview blocked it', () => {
+    render(<ViewerToolbar {...props({ canAudio: true, onToggleAudio: () => {}, audioMuted: true, audioBlocked: true })} />);
+    expect(audioButton()!.title).toBe('viewer:audio.blockedTitle');
+    expect(document.querySelector('[data-role="audio-blocked-dot"]')).not.toBeNull();
+  });
+
+  it('keeps an icon-only button with an accessible name down a side', () => {
+    render(<ViewerToolbar {...props({ canAudio: true, onToggleAudio: () => {}, position: 'right' })} />);
+    expect(audioButton()!.getAttribute('aria-label')).toBe('viewer:audio.mute');
+    expect(audioButton()!.textContent).toBe('🔊');
+  });
+});

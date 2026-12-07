@@ -132,7 +132,6 @@
     "title": "Permisiuni",
     "intro": "Ce poate face un utilizator de la distanță depinde de parola cu care s-a conectat. Fiecare profil de mai jos are propriile permisiuni.",
     "sectionTitle": "Ce pot face utilizatorii de la distanță",
-    "notYetActive": "Încă neaplicat",
     "inUse": "În uz acum",
     "profiles": {
       "attended": {
@@ -149,7 +148,7 @@
       "keyboardMouse": { "label": "Control tastatură și mouse", "desc": "Necesită și modul de acces Complet" },
       "clipboard": { "label": "Sincronizare clipboard", "desc": "Textul copiat pe oricare parte poate fi lipit pe cealaltă" },
       "fileTransfer": { "label": "Transfer de fișiere" },
-      "audio": { "label": "Transmisie audio" },
+      "audio": { "label": "Transmisie audio", "desc": "Sunetul redat de acest calculator, trimis persoanei conectate. Oprit până îl pornești." },
       "terminal": { "label": "Acces terminal", "desc": "Se aplică gazdelor fără ecran de partajat" },
       "remoteRestart": { "label": "Repornire la distanță" },
       "blockUserInput": {

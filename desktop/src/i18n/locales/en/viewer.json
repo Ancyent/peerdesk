@@ -98,6 +98,13 @@
     "title": "Activity log",
     "empty": "No activity yet."
   },
+  "audio": {
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "muteTitle": "Mute the remote machine's sound",
+    "unmuteTitle": "Play the remote machine's sound",
+    "blockedTitle": "Sound is paused until you click: click here or anywhere in the session"
+  },
   "clipboard": {
     "button": "Clipboard",
     "buttonTitle": "Clipboard sync with the remote machine",

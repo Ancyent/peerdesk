@@ -66,9 +66,9 @@ describe('PermissionsSettings', () => {
     expect(findByText('settings:permissions.items.blockUserInput.label')).toBeNull();
   });
 
-  it('keeps the four that are enforced, each with a switch per profile', () => {
+  it('keeps the five that are enforced, each with a switch per profile', () => {
     render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} />);
-    for (const key of ['keyboardMouse', 'clipboard', 'fileTransfer', 'terminal']) {
+    for (const key of ['keyboardMouse', 'clipboard', 'fileTransfer', 'audio', 'terminal']) {
       expect(findByText(`settings:permissions.items.${key}.label`)).not.toBeNull();
       expect(toggle(key, 'attended')).toBeTruthy();
       expect(toggle(key, 'unattended')).toBeTruthy();
@@ -125,6 +125,7 @@ describe('PermissionsSettings', () => {
         allow_clipboard: false,
         allow_file_transfer: true,
         allow_terminal: true,
+        allow_audio: true,
       },
     };
     render(<PermissionsSettings settings={settings} updateSetting={updateSetting} />);
@@ -134,14 +135,22 @@ describe('PermissionsSettings', () => {
       allow_clipboard: false,
       allow_file_transfer: true,
       allow_terminal: true,
+      allow_audio: true,
     });
   });
 
-  it('marks only audio as not yet enforced', () => {
+  it('marks nothing as not yet enforced, and explains audio', () => {
     render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} />);
-    expect(findByText('settings:permissions.items.audio.label')).not.toBeNull();
-    expect(findAllByText('settings:permissions.notYetActive')).toHaveLength(1);
+    expect(findByText('settings:permissions.notYetActive')).toBeNull();
+    expect(findByText('settings:permissions.items.audio.desc')).not.toBeNull();
     expect(findByText('settings:permissions.items.clipboard.desc')).not.toBeNull();
+  });
+
+  it('shows audio off in both profiles by default', () => {
+    render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} />);
+    expect(toggle('audio', 'attended').getAttribute('aria-checked')).toBe('false');
+    expect(toggle('audio', 'unattended').getAttribute('aria-checked')).toBe('false');
+    expect(toggle('audio', 'attended').getAttribute('aria-disabled')).toBeNull();
   });
 
   it('lets the host turn clipboard sync off in either profile, now that the agent enforces it', () => {
@@ -156,12 +165,17 @@ describe('PermissionsSettings', () => {
     });
   });
 
-  it('does not fire updateSetting when a pending toggle is clicked, in either profile', () => {
+  it('lets the host turn audio on in each profile separately', () => {
     const updateSetting = vi.fn();
     render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={updateSetting} />);
-    click(toggle('audio', 'attended'));
     click(toggle('audio', 'unattended'));
-    expect(updateSetting).not.toHaveBeenCalled();
+    expect(updateSetting).toHaveBeenLastCalledWith('allow_audio', true);
+    click(toggle('audio', 'attended'));
+    expect(updateSetting).toHaveBeenLastCalledWith('attended_permissions', {
+      ...DEFAULT_SETTINGS.attended_permissions,
+      allow_audio: true,
+    });
+    expect(updateSetting).toHaveBeenCalledTimes(2);
   });
 
   it('marks the profile the current password selects', () => {

@@ -29,6 +29,13 @@ interface Props {
   clipboardOpen?: boolean;
   /** Host text is waiting to be copied here (the local write was refused). */
   clipboardPending?: boolean;
+  /** The host announced audio. Only an explicit `true` shows the mute
+   *  control: older agents and hosts that do not share sound send none. */
+  canAudio?: boolean;
+  audioMuted?: boolean;
+  /** The webview refused to start the sound; the next click starts it. */
+  audioBlocked?: boolean;
+  onToggleAudio?: () => void;
 }
 
 // The toolbar is a strip docked to one edge of the session, beside the remote
@@ -40,6 +47,7 @@ export function ViewerToolbar({
   peerId, onFullscreen, onFiles, onQualityChange, onToggleStats, showCursor, onToggleCursor,
   onDisconnect, canFileTransfer, canInput, position = DEFAULT_TOOLBAR_POSITION, isFullscreen = false,
   canClipboard, onClipboard, clipboardOpen = false, clipboardPending = false,
+  canAudio, audioMuted = false, audioBlocked = false, onToggleAudio,
 }: Props) {
   const { t } = useTranslation('viewer');
   const [qOpen, setQOpen] = useState(false);
@@ -80,6 +88,12 @@ export function ViewerToolbar({
     right: { borderLeft: '1px solid #1a1a1a' },
   };
 
+  const audioLabel = audioMuted ? t('viewer:audio.unmute') : t('viewer:audio.mute');
+  const audioTitle = audioBlocked
+    ? t('viewer:audio.blockedTitle')
+    : audioMuted ? t('viewer:audio.unmuteTitle') : t('viewer:audio.muteTitle');
+  const audioIcon = audioMuted ? '🔇' : '🔊';
+
   const fullscreenLabel = isFullscreen ? t('viewer:toolbar.exitFullscreen') : t('viewer:toolbar.fullscreen');
 
   const items: ReactNode = (
@@ -97,6 +111,23 @@ export function ViewerToolbar({
           {vertical ? '📋' : `📋 ${t('viewer:clipboard.button')}`}
           {clipboardPending && (
             <span data-role="clipboard-pending-dot" aria-hidden="true" style={{
+              position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: '#d29922',
+            }} />
+          )}
+        </button>
+      )}
+      {canAudio === true && onToggleAudio && (
+        <button
+          data-role="audio-button"
+          style={{ ...btn, position: 'relative' }}
+          onClick={onToggleAudio}
+          title={audioTitle}
+          aria-label={vertical ? audioLabel : undefined}
+          aria-pressed={audioMuted}
+        >
+          {vertical ? audioIcon : `${audioIcon} ${audioLabel}`}
+          {audioBlocked && (
+            <span data-role="audio-blocked-dot" aria-hidden="true" style={{
               position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: '#d29922',
             }} />
           )}

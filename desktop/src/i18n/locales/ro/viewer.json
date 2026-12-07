@@ -98,6 +98,13 @@
     "title": "Jurnal de activitate",
     "empty": "Nicio activitate încă."
   },
+  "audio": {
+    "mute": "Dezactivează sunetul",
+    "unmute": "Activează sunetul",
+    "muteTitle": "Oprește sunetul mașinii la distanță",
+    "unmuteTitle": "Redă sunetul mașinii la distanță",
+    "blockedTitle": "Sunetul e în pauză până dai un clic: apasă aici sau oriunde în sesiune"
+  },
   "clipboard": {
     "button": "Clipboard",
     "buttonTitle": "Sincronizarea clipboard-ului cu mașina la distanță",

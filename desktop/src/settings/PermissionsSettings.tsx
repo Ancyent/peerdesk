@@ -26,12 +26,10 @@ export function profileInUseFor(
 }
 
 type Row = {
-  /** A permission both profiles carry, or audio, which only the flat
-   *  (unattended) settings have and nothing enforces yet. */
-  key: keyof PermissionToggles | 'allow_audio';
+  /** A permission both profiles carry. */
+  key: keyof PermissionToggles;
   label: string;
   desc?: string;
-  pending?: boolean;
 };
 
 const PROFILES: PermissionProfile[] = ['attended', 'unattended'];
@@ -47,20 +45,18 @@ export function PermissionsSettings({ settings, updateSetting, managedByService 
     { key: 'allow_keyboard_mouse', label: t('settings:permissions.items.keyboardMouse.label'), desc: t('settings:permissions.items.keyboardMouse.desc') },
     { key: 'allow_clipboard', label: t('settings:permissions.items.clipboard.label'), desc: t('settings:permissions.items.clipboard.desc') },
     { key: 'allow_file_transfer', label: t('settings:permissions.items.fileTransfer.label') },
-    { key: 'allow_audio', label: t('settings:permissions.items.audio.label'), pending: true },
+    { key: 'allow_audio', label: t('settings:permissions.items.audio.label'), desc: t('settings:permissions.items.audio.desc') },
     { key: 'allow_terminal', label: t('settings:permissions.items.terminal.label'), desc: t('settings:permissions.items.terminal.desc') },
   ];
 
   // The attended profile lives in `attended_permissions`; the unattended one
   // is the flat `allow_*` keys (see `AppSettings` in agent/src/config.rs).
-  const valueOf = (profile: PermissionProfile, key: Row['key']): boolean => {
-    if (profile === 'unattended') return settings[key];
-    return key === 'allow_audio' ? false : settings.attended_permissions[key];
-  };
+  const valueOf = (profile: PermissionProfile, key: Row['key']): boolean =>
+    profile === 'unattended' ? settings[key] : settings.attended_permissions[key];
   const setValue = (profile: PermissionProfile, key: Row['key'], v: boolean) => {
     if (profile === 'unattended') {
       updateSetting(key, v);
-    } else if (key !== 'allow_audio') {
+    } else {
       updateSetting('attended_permissions', { ...settings.attended_permissions, [key]: v });
     }
   };
@@ -113,16 +109,14 @@ export function PermissionsSettings({ settings, updateSetting, managedByService 
           {ROWS.map((r, i) => (
             <div key={r.key} style={{ display: 'flex', alignItems: 'center', padding: '10px 0', borderBottom: i < ROWS.length - 1 ? '1px solid #1c2128' : 'none' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 12, color: r.pending ? '#7d8590' : '#e6ebf1' }}>{r.label}</div>
+                <div style={{ fontSize: 12, color: '#e6ebf1' }}>{r.label}</div>
                 {r.desc && <div style={{ fontSize: 10, color: '#b3bdca', marginTop: 2 }}>{r.desc}</div>}
-                {r.pending && <div style={{ fontSize: 10, color: '#7d8590', marginTop: 2 }}>{t('settings:permissions.notYetActive')}</div>}
               </div>
               {PROFILES.map(p => (
                 <div key={p} style={toggleColumn}>
                   <Toggle
                     label={`${r.label} (${t(`settings:permissions.profiles.${p}.name`)})`}
                     value={valueOf(p, r.key)}
-                    disabled={r.pending}
                     onChange={v => setValue(p, r.key, v)}
                   />
                 </div>
