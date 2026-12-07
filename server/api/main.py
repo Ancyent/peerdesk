@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import release_cache
 from routers import (
     auth, machines, users, turn, totp, branding, companies, locations, groups,
-    tokens, api_keys, releases, team, account_settings,
+    tokens, api_keys, releases, team, account_settings, connect,
 )
 
 
@@ -52,6 +52,7 @@ app.include_router(api_keys.router)
 app.include_router(releases.router)
 app.include_router(team.router)
 app.include_router(account_settings.router)
+app.include_router(connect.router)
 
 
 @app.get("/health")
