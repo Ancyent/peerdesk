@@ -85,3 +85,67 @@ describe('ViewerToolbar capability gating', () => {
     expect(inputDeniedBadge()).toBeNull();
   });
 });
+
+const bar = () => document.querySelector<HTMLElement>('[data-testid="viewer-toolbar"]')!;
+const qualityMenu = () => document.querySelector<HTMLElement>('[data-role="quality-menu"]')!;
+
+describe('ViewerToolbar position', () => {
+  it('is a labelled strip across the top by default, where it always was', () => {
+    render(<ViewerToolbar {...props()} />);
+    expect(bar().dataset.position).toBe('top');
+    expect(bar().dataset.orientation).toBe('horizontal');
+    expect(bar().style.flexDirection).toBe('row');
+    expect(bar().style.borderBottom).toContain('1px solid');
+    expect(filesButton()!.textContent).toContain('viewer:toolbar.files');
+  });
+
+  it.each([
+    ['top', 'horizontal', 'row', 'borderBottom'],
+    ['bottom', 'horizontal', 'row', 'borderTop'],
+    ['left', 'vertical', 'column', 'borderRight'],
+    ['right', 'vertical', 'column', 'borderLeft'],
+  ] as const)('docks to the %s as a %s bar facing the remote screen', (position, orientation, direction, border) => {
+    render(<ViewerToolbar {...props({ position })} />);
+    expect(bar().dataset.position).toBe(position);
+    expect(bar().dataset.orientation).toBe(orientation);
+    expect(bar().style.flexDirection).toBe(direction);
+    expect(bar().style[border]).toContain('1px solid');
+  });
+
+  it('wraps a top or bottom strip instead of overflowing a narrow window', () => {
+    render(<ViewerToolbar {...props({ position: 'bottom' })} />);
+    expect(bar().style.flexWrap).toBe('wrap');
+  });
+
+  it('shows icon buttons down a side, still named for screen readers', () => {
+    render(<ViewerToolbar {...props({ position: 'left' })} />);
+    expect(bar().style.width).toBe('44px');
+    const files = filesButton()!;
+    expect(files.textContent).toBe('📁');
+    expect(files.getAttribute('aria-label')).toBe('viewer:toolbar.files');
+    const disconnect = document.querySelector<HTMLButtonElement>('button[aria-label="viewer:toolbar.disconnect"]');
+    expect(disconnect).not.toBeNull();
+  });
+
+  it('keeps the input-disabled notice in a side bar', () => {
+    render(<ViewerToolbar {...props({ position: 'right', canInput: false })} />);
+    expect(inputDeniedBadge()).not.toBeNull();
+    expect(inputDeniedBadge()!.getAttribute('aria-label')).toBe('viewer:toolbar.inputDisabled');
+  });
+
+  it.each([
+    ['top', 'top'],
+    ['bottom', 'bottom'],
+    ['left', 'left'],
+    ['right', 'right'],
+  ] as const)('opens the quality menu away from the %s edge', (position, prop) => {
+    render(<ViewerToolbar {...props({ position })} />);
+    expect(qualityMenu().style[prop]).toBe('110%');
+  });
+
+  it('offers to leave fullscreen while the session is fullscreen', () => {
+    render(<ViewerToolbar {...props({ isFullscreen: true })} />);
+    expect(document.querySelector('button[title="viewer:toolbar.exitFullscreen"]')).not.toBeNull();
+    expect(document.querySelector('button[title="viewer:toolbar.fullscreen"]')).toBeNull();
+  });
+});

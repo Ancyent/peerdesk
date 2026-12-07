@@ -136,6 +136,13 @@
       "original": "Dimensiune originală",
       "stretch": "Întinde"
     },
+    "toolbarPosition": {
+      "label": "Poziția barei din sesiune",
+      "top": "Sus",
+      "left": "Stânga",
+      "bottom": "Jos",
+      "right": "Dreapta"
+    },
     "showRemoteCursor": "Arată cursorul meu vizualizatorului",
     "hardwareAcceleration": "Accelerare hardware"
   },

@@ -25,6 +25,13 @@ describe('DEFAULT_SETTINGS mirrors the agent defaults', () => {
     expect(DEFAULT_SETTINGS.access_mode).toBe('full');
   });
 
+  it('docks the viewer toolbar to the top, like `default_toolbar_position()`', () => {
+    // The toolbar was a strip across the top before it was configurable; a
+    // fallback to anything else would move it for every user whose settings
+    // failed to load.
+    expect(DEFAULT_SETTINGS.toolbar_position).toBe('top');
+  });
+
   it('keeps the settings the agent also defaults off', () => {
     // Audio has no consumer in the agent, and these two have no implementation
     // at all; `true` here would claim capabilities that do not exist.

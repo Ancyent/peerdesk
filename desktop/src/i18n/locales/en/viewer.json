@@ -27,6 +27,7 @@
   },
   "toolbar": {
     "fullscreen": "Fullscreen",
+    "exitFullscreen": "Exit fullscreen",
     "clipboard": "Clipboard",
     "clipboardTitle": "Sync local clipboard to remote",
     "files": "Files",

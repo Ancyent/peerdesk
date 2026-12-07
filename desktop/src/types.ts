@@ -37,6 +37,10 @@ export interface AppSettings {
   minimize_to_tray: boolean;
   auto_update: boolean;
   language: string;
+  /// Where the viewer docks its in-session toolbar: 'top' | 'left' | 'bottom'
+  /// | 'right'. Local to this device (no account sync). Read through
+  /// `toToolbarPosition`, which turns anything else into 'top'.
+  toolbar_position: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -64,6 +68,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   minimize_to_tray: true,
   auto_update: true,
   language: '',
+  // Mirrors `default_toolbar_position()` in agent/src/config.rs.
+  toolbar_position: 'top',
 };
 
 export type SessionState = 'connecting' | 'negotiating' | 'connected' | 'error';

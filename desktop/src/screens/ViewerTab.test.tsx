@@ -82,17 +82,19 @@ function flush(ms = 0) {
   return act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 }
 
-function mount() {
+function tab(toolbarPosition?: string) {
+  return (
+    <NotifyProvider>
+      <ViewerTab session={session} signalingUrl="ws://example.invalid" onStateChange={() => {}} onClose={() => {}} toolbarPosition={toolbarPosition} />
+    </NotifyProvider>
+  );
+}
+
+function mount(toolbarPosition?: string) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => {
-    root!.render(
-      <NotifyProvider>
-        <ViewerTab session={session} signalingUrl="ws://example.invalid" onStateChange={() => {}} onClose={() => {}} />
-      </NotifyProvider>,
-    );
-  });
+  act(() => { root!.render(tab(toolbarPosition)); });
 }
 
 function toasts() {
@@ -203,9 +205,11 @@ describe('ViewerTab video stage', () => {
     expect(video.parentElement!.style.overflow).toBe('hidden');
   });
 
-  it('puts the stage in fullscreen, not the video element', async () => {
+  it('puts the session in fullscreen, toolbar included, not the video element', async () => {
     // A fullscreen <video> gets the webview's native media controls, which
-    // swallowed clicks meant for the remote machine.
+    // swallowed clicks meant for the remote machine. The toolbar goes along so
+    // its controls, and the way back out, stay reachable on whichever edge it
+    // is docked to.
     const video = await mountConnected();
     const targets: Element[] = [];
     // happy-dom has no Fullscreen API; supply one for this test only.
@@ -217,7 +221,73 @@ describe('ViewerTab video stage', () => {
     const btn = Array.from(container!.querySelectorAll('button')).find(b => b.textContent?.includes('Fullscreen'));
     expect(btn, 'toolbar fullscreen button').toBeDefined();
     act(() => { btn!.click(); });
-    expect(targets).toEqual([video.parentElement]);
+    const sessionEl = container!.querySelector('[data-testid="viewer-session"]');
+    expect(targets).toEqual([sessionEl]);
+    expect(targets[0]).not.toBe(video);
+    expect(sessionEl!.contains(video)).toBe(true);
+    expect(sessionEl!.querySelector('[data-testid="viewer-toolbar"]')).not.toBeNull();
+  });
+});
+
+describe('ViewerTab toolbar position', () => {
+  async function mountConnected(toolbarPosition?: string) {
+    mount(toolbarPosition);
+    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
+    fakeStream.current = new MediaStream();
+    await act(async () => { await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true }); });
+    return container!.querySelector('video')!;
+  }
+  const sessionEl = () => container!.querySelector<HTMLElement>('[data-testid="viewer-session"]')!;
+  const toolbar = () => container!.querySelector<HTMLElement>('[data-testid="viewer-toolbar"]')!;
+
+  it.each([
+    [undefined, 'top', 'column'],
+    ['top', 'top', 'column'],
+    ['bottom', 'bottom', 'column-reverse'],
+    ['left', 'left', 'row'],
+    ['right', 'right', 'row-reverse'],
+    ['sideways', 'top', 'column'],
+  ] as const)('setting %s docks the toolbar %s', async (setting, position, direction) => {
+    await mountConnected(setting);
+    expect(sessionEl().style.flexDirection).toBe(direction);
+    expect(toolbar().dataset.position).toBe(position);
+  });
+
+  it('keeps the toolbar beside the remote screen, never inside it', async () => {
+    const video = await mountConnected('right');
+    const stage = video.parentElement!;
+    expect(stage.contains(toolbar())).toBe(false);
+    expect(toolbar().parentElement).toBe(sessionEl());
+    // The stage gives way in both directions, so a side bar does not push it
+    // wider than the window.
+    expect(stage.style.minWidth).toBe('0');
+    expect(stage.style.minHeight).toBe('0');
+  });
+
+  it('moves the toolbar when the setting changes during a session', async () => {
+    await mountConnected('top');
+    act(() => { root!.render(tab('left')); });
+    expect(toolbar().dataset.position).toBe('left');
+    expect(sessionEl().style.flexDirection).toBe('row');
+  });
+
+  it('still delivers mouse and keyboard to the remote with a side toolbar', async () => {
+    const video = await mountConnected('left');
+    act(() => {
+      video.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      video.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'a', code: 'KeyA' }));
+    });
+    expect(sendInput.current).toHaveBeenCalledWith({ type: 'mouse_down', button: 0 });
+    expect(sendInput.current).toHaveBeenCalledWith({ type: 'key_down', key: 'a', code: 'KeyA' });
+  });
+
+  it('draws the stats overlay inside the stage, clear of the toolbar', async () => {
+    const video = await mountConnected('top');
+    const statsBtn = container!.querySelector<HTMLButtonElement>('button[title="Connection stats"]')!;
+    act(() => { statsBtn.click(); });
+    const stats = container!.querySelector('[data-testid="stats-overlay"]');
+    expect(stats).not.toBeNull();
+    expect(video.parentElement!.contains(stats)).toBe(true);
   });
 });
 

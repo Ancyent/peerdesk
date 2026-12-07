@@ -27,6 +27,7 @@
   },
   "toolbar": {
     "fullscreen": "Ecran complet",
+    "exitFullscreen": "Ieși din ecran complet",
     "clipboard": "Clipboard",
     "clipboardTitle": "Sincronizează clipboard-ul local cu dispozitivul de la distanță",
     "files": "Fișiere",
