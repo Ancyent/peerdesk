@@ -221,4 +221,5 @@ if [[ "$GENERATED_PW" -eq 1 ]]; then
   echo " NOTE: password auto-generated — save it. Connect with Peer ID + Password."
   echo "       Pass --password=YOUR_PW to choose your own, or run:"
   echo "       sudo ${BINARY_NAME} --reset-password  (to rotate it later)"
+  echo "       sudo ${BINARY_NAME} --set-password    (to choose your own later)"
 fi

@@ -18,6 +18,7 @@ pub mod permissions;
 pub mod logging;
 pub mod machine;
 pub mod mode;
+pub mod password;
 pub mod quality;
 pub mod service;
 pub mod session_gate;

@@ -95,8 +95,38 @@
     },
     "sectionUnattendedAccess": "Unattended Access",
     "permanentPasswordLabel": "PERMANENT PASSWORD",
-    "permanentPasswordPlaceholder": "Set a permanent password for unattended access...",
-    "permanentPasswordNote": "Unattended access is not available yet."
+    "permanentPasswordPlaceholder": "At least 8 characters",
+    "password": {
+      "statusSet": "A permanent password is set",
+      "statusGenerated": "Using the generated password shown on the home screen",
+      "statusNone": "No password is set yet",
+      "desc": "Choose your own password for connecting to this device. It replaces the generated password and is never shown. Generating a new password on the home screen replaces it again.",
+      "newLabel": "New password",
+      "confirmLabel": "Repeat password",
+      "set": "Set password",
+      "change": "Change password",
+      "saving": "Saving…",
+      "appliesNow": "Applies at once: the previous password stops working and an open session is disconnected.",
+      "saved": "Password saved. Connect with the new password from now on.",
+      "serviceIntro": "The PeerDesk service hosts this device, so only an administrator can change its password.",
+      "serviceRun": "Open PowerShell as administrator and run:",
+      "serviceAfter": "You are asked for the new password twice; it is not shown or saved anywhere else. The service restarts to apply it.",
+      "copyCommand": "Copy",
+      "replaceConfirm": {
+        "title": "Replace the permanent password?",
+        "message": "A new generated password replaces the permanent password you set. Anyone who connects with the permanent password, including unattended access, will no longer be able to.",
+        "confirm": "Generate new password"
+      },
+      "errors": {
+        "password_too_short": "The password must be at least 8 characters long.",
+        "password_too_long": "The password is too long (at most 72 bytes; accented letters count as two).",
+        "password_edge_whitespace": "The password must not start or end with a space.",
+        "password_control_char": "The password must not contain tabs or line breaks.",
+        "password_mismatch": "The two passwords do not match.",
+        "service_managed": "The PeerDesk service hosts this device; only an administrator can change its password.",
+        "generic": "Could not save the password: {{message}}"
+      }
+    }
   },
   "permissions": {
     "title": "Permissions",

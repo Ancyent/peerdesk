@@ -2,6 +2,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { invoke } from '@tauri-apps/api/core';
+import { ConfirmProvider } from '@pd/ui';
 import i18n from '../i18n';
 import { HomeScreen } from './HomeScreen';
 import { DEFAULT_SETTINGS, type AgentStatus } from '../types';
@@ -13,7 +15,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
 const agentStatus = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock('../context/AppContext', () => ({
-  useAgentContext: () => ({ status: agentStatus.current, loading: false, start: vi.fn() }),
+  useAgentContext: () => ({ status: agentStatus.current, loading: false, start: vi.fn(), refresh: vi.fn() }),
   useSettingsContext: () => ({ settings: DEFAULT_SETTINGS, updateSetting: vi.fn() }),
 }));
 
@@ -24,6 +26,7 @@ const BASE: AgentStatus = {
   server_url: 'http://example.test',
   access_mode: 'full',
   password: 'abc123',
+  password_set: true,
   managed_by_service: null,
 };
 
@@ -38,7 +41,7 @@ function render(status: AgentStatus) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => { root!.render(<HomeScreen onConnect={() => {}} />); });
+  act(() => { root!.render(<ConfirmProvider><HomeScreen onConnect={() => {}} /></ConfirmProvider>); });
 }
 
 afterEach(() => {
@@ -47,6 +50,7 @@ afterEach(() => {
   root = null;
   container = null;
   document.body.innerHTML = '';
+  vi.mocked(invoke).mockReset();
 });
 
 const text = () => document.body.textContent ?? '';
@@ -90,5 +94,41 @@ describe('HomeScreen and the Windows service', () => {
     const ro = i18n.getFixedT('ro', 'settings')('home:serviceManaged');
     expect(ro).toBe(i18n.getFixedT('ro', 'home')('serviceManaged'));
     expect(ro).not.toBe(MANAGED_EN);
+  });
+});
+
+describe('HomeScreen password reset', () => {
+  const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  const REPLACE_TITLE_EN = 'Replace the permanent password?';
+
+  it('generates a new password at once while the generated one is in use', async () => {
+    vi.mocked(invoke).mockResolvedValue('newpw234');
+    render(BASE);
+    await act(async () => { (resetButton() as HTMLButtonElement).click(); });
+    await flush();
+    expect(text()).not.toContain(REPLACE_TITLE_EN);
+    expect(invoke).toHaveBeenCalledWith('reset_password');
+    expect(text()).toContain('newpw234');
+  });
+
+  it('asks before replacing a permanent password, and keeps it on cancel', async () => {
+    render({ ...BASE, password: null, password_set: true });
+    expect(text()).toContain('permanent password (not shown)');
+    await act(async () => { (resetButton() as HTMLButtonElement).click(); });
+    await flush();
+    expect(text()).toContain(REPLACE_TITLE_EN);
+    await act(async () => { (document.body.querySelector('[data-testid="confirm-cancel"]') as HTMLButtonElement).click(); });
+    await flush();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('replaces a permanent password once confirmed', async () => {
+    vi.mocked(invoke).mockResolvedValue('newpw234');
+    render({ ...BASE, password: null, password_set: true });
+    await act(async () => { (resetButton() as HTMLButtonElement).click(); });
+    await flush();
+    await act(async () => { (document.body.querySelector('[data-testid="confirm-accept"]') as HTMLButtonElement).click(); });
+    await flush();
+    expect(invoke).toHaveBeenCalledWith('reset_password');
   });
 });

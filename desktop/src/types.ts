@@ -5,6 +5,10 @@ export interface AgentStatus {
   server_url: string | null;
   access_mode: 'full' | 'view_only' | 'no_incoming';
   password: string | null;
+  /// Whether this host has a password at all: a generated one (then shown in
+  /// `password`) or one the host chose (never shown). Null when unknown — the
+  /// service's config is not readable by the app.
+  password_set: boolean | null;
   /// Windows only: set when the PeerDesk service is installed and owns this
   /// machine's host identity ("running" | "stopped"); the app then shows the
   /// service's ID and does not host itself. Always null elsewhere.

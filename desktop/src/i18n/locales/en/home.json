@@ -2,7 +2,7 @@
   "thisDevice": {
     "title": "This Device",
     "password": "Password",
-    "passwordHidden": "•••••• — reset to set a visible password",
+    "passwordHidden": "•••••• — permanent password (not shown)",
     "show": "Show",
     "hide": "Hide",
     "copyPassword": "Copy password",

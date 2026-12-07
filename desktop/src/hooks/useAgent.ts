@@ -9,6 +9,7 @@ const DEFAULT_STATUS: AgentStatus = {
   server_url: null,
   access_mode: 'full',
   password: null,
+  password_set: null,
   managed_by_service: null,
 };
 

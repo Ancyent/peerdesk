@@ -2930,6 +2930,7 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac",
+ "libc",
  "openh264",
  "portable-pty",
  "rand 0.8.6",

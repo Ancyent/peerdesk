@@ -75,8 +75,13 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Shell",
     "Win32_System_Com",
     "Win32_System_EventLog",
+    "Win32_System_Console",
 ] }
 windows-service = "0.8"
+
+# Terminal echo control for the hidden `--set-password` prompt.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

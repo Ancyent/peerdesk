@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { useTranslation } from 'react-i18next';
 import { useAgentContext } from '../context/AppContext';
+import { useConfirmPasswordReset } from './PermanentPassword';
 
 export function AccountSettings() {
   const { status } = useAgentContext();
@@ -10,12 +11,14 @@ export function AccountSettings() {
   const [newPwd, setNewPwd] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
+  const confirmReset = useConfirmPasswordReset(status);
 
   useEffect(() => {
     getVersion().then(setVersion).catch(() => setVersion(null));
   }, []);
 
   const handleReset = async () => {
+    if (!(await confirmReset())) return;
     try {
       setNewPwd(await invoke<string>('reset_password'));
     } catch {

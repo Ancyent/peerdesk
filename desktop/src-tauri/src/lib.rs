@@ -59,6 +59,44 @@ fn read_visible_password() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// Set a password the host chose (the "permanent" password) on the embedded
+/// host's config at `config_path`, creating the config if the host never ran.
+/// The generated password shown on the home screen (`visible_path`) no longer
+/// applies, so it is removed: a chosen password is never displayed. Errors
+/// are stable codes (`password_too_short`, ...) the UI translates.
+#[cfg(not(target_os = "android"))]
+fn apply_chosen_password(
+    config_path: &std::path::Path,
+    visible_path: &std::path::Path,
+    password: &str,
+) -> Result<(), String> {
+    peerdesk_agent::password::validate(password).map_err(|e| e.code().to_string())?;
+    if config_path.exists() {
+        // Locked read-modify-write: the embedded agent may be saving its
+        // update policy to the same file right now.
+        Config::set_password(config_path, password).map_err(|e| e.to_string())?;
+    } else {
+        Config::load_or_create(
+            config_path,
+            password,
+            std::env::var("PEERDESK_SERVER").ok().as_deref(),
+            std::env::var("API_KEY").ok().filter(|t| !t.is_empty()).as_deref(),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    match std::fs::remove_file(visible_path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        // The new password is already in force; showing the old generated
+        // one would be wrong, so at least empty it (read as "none").
+        Err(e) => {
+            tracing::warn!("could not remove {}: {e}", visible_path.display());
+            let _ = std::fs::write(visible_path, "");
+        }
+    }
+    Ok(())
+}
+
 #[cfg(not(target_os = "android"))]
 fn write_visible_password(pw: &str) {
     let path = password_file_path();
@@ -241,6 +279,10 @@ pub struct AgentStatusResponse {
     access_mode: String,
     /// Plaintext access password if known (null for legacy configs — reset to set one).
     password: Option<String>,
+    /// Whether this host has a password at all (a generated one shown in
+    /// `password`, or one the host chose, never shown). Null when unknown:
+    /// the service's config is not readable by the app.
+    password_set: Option<bool>,
     /// Windows only: "running" | "stopped" when the PeerDesk service is
     /// installed and hosts this machine; the app then never hosts itself.
     managed_by_service: Option<String>,
@@ -284,6 +326,7 @@ fn service_managed_status() -> Option<AgentStatusResponse> {
             server_url: status.and_then(|s| s.server_url),
             access_mode: access_mode_str(&settings.access_mode),
             password: None,
+            password_set: None,
             managed_by_service: Some(managed.to_string()),
         })
     }
@@ -363,6 +406,7 @@ async fn get_agent_status(
             running: s.running,
             peer_id: cfg.as_ref().map(|c| c.peer_id.clone()).unwrap_or_default(),
             approval_status,
+            password_set: cfg.as_ref().map(|c| !c.password_hash.is_empty()),
             server_url: cfg.and_then(|c| c.server_url),
             access_mode,
             password: read_visible_password(),
@@ -378,6 +422,7 @@ async fn get_agent_status(
         server_url: None,
         access_mode: "full".to_string(),
         password: None,
+        password_set: None,
         managed_by_service: None,
     })
 }
@@ -416,6 +461,40 @@ async fn start_agent(
     app: tauri::AppHandle,
     state: State<'_, SharedAgentState>,
 ) -> Result<AgentStatusResponse, String> {
+    start_embedded(app, Arc::clone(state.inner())).await
+}
+
+/// Stop the embedded host and, if it was running, start it again at once, so
+/// it re-registers with what is now in its config. Signaling keeps the
+/// password the host announced when it registered, and drops it when that
+/// connection closes: this is what makes a new password apply (and the old
+/// one stop working) without the user restarting anything.
+#[cfg(not(target_os = "android"))]
+async fn restart_embedded(app: tauri::AppHandle, state: SharedAgentState) -> Result<(), String> {
+    let was_running = {
+        let mut s = state.lock().await;
+        let task = s.task.take();
+        if let Some(h) = &task {
+            h.abort();
+        }
+        s.running = false;
+        s.permissions_tx = None;
+        task.is_some()
+    };
+    if !was_running {
+        return Ok(());
+    }
+    // Let the aborted host close its signaling socket first. A registration
+    // that still races it is refused (`peer_id_in_use`) and simply retried.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    start_embedded(app, state).await.map(drop)
+}
+
+#[cfg(not(target_os = "android"))]
+async fn start_embedded(
+    app: tauri::AppHandle,
+    state: SharedAgentState,
+) -> Result<AgentStatusResponse, String> {
     // The installed service hosts this machine: never start a second host
     // (it would register a different identity with the user's config).
     if let Some(managed) = service_managed_status() {
@@ -434,7 +513,7 @@ async fn start_agent(
 
     let was_new = !config_path.exists();
     let generated = generate_simple_password();
-    let cfg = Config::load_or_create(
+    let cfg = match Config::load_or_create(
         &config_path,
         &generated,
         std::env::var("PEERDESK_SERVER").ok().as_deref(),
@@ -442,8 +521,14 @@ async fn start_agent(
             .ok()
             .filter(|t| !t.is_empty())
             .as_deref(),
-    )
-    .map_err(|e| e.to_string())?;
+    ) {
+        Ok(cfg) => cfg,
+        Err(e) => {
+            // Release the slot reserved above, or no later start could run.
+            state.lock().await.running = false;
+            return Err(e.to_string());
+        }
+    };
     if was_new {
         // Brand-new config: the generated plaintext is the access password.
         write_visible_password(&generated);
@@ -460,7 +545,7 @@ async fn start_agent(
     let (approval_tx, mut approval_rx) = tokio::sync::mpsc::channel::<ApprovalRequest>(8);
     {
         let app = app.clone();
-        let bridge_state = Arc::clone(state.inner());
+        let bridge_state = Arc::clone(&state);
         tokio::spawn(async move {
             while let Some(req) = approval_rx.recv().await {
                 let ApprovalRequest {
@@ -503,7 +588,7 @@ async fn start_agent(
         permissions_rx,
     );
 
-    let state_arc = Arc::clone(state.inner());
+    let state_arc = Arc::clone(&state);
     let handle = tokio::spawn(async move {
         if let Err(e) = run_agent(agent_cfg).await {
             tracing::error!("Agent stopped: {}", e);
@@ -518,7 +603,7 @@ async fn start_agent(
         s.task = Some(handle.abort_handle());
     }
     #[cfg(windows)]
-    watch_for_service_takeover(Arc::clone(state.inner()), handle.abort_handle());
+    watch_for_service_takeover(Arc::clone(&state), handle.abort_handle());
 
     let access_mode = access_mode_str(&settings.access_mode);
 
@@ -529,6 +614,7 @@ async fn start_agent(
         server_url,
         access_mode,
         password: read_visible_password(),
+        password_set: Some(!cfg.password_hash.is_empty()),
         managed_by_service: None,
     })
 }
@@ -710,7 +796,10 @@ async fn apply_config_link(
 // ── reset_password ────────────────────────────────────────────────────────────
 
 #[tauri::command]
-async fn reset_password(state: State<'_, SharedAgentState>) -> Result<String, String> {
+async fn reset_password(
+    app: tauri::AppHandle,
+    state: State<'_, SharedAgentState>,
+) -> Result<String, String> {
     #[cfg(not(target_os = "android"))]
     {
         if service_managed_status().is_some() {
@@ -727,23 +816,67 @@ async fn reset_password(state: State<'_, SharedAgentState>) -> Result<String, St
         write_visible_password(&new_pw);
 
         // The signaling server holds the hmac_key the agent registered with at
-        // startup. Stop the agent so it disconnects (server drops the stale
-        // key); the UI restarts it, re-registering with the new password.
-        {
-            let mut s = state.lock().await;
-            if let Some(h) = s.task.take() {
-                h.abort();
-            }
-            s.running = false;
-            s.permissions_tx = None;
-        }
+        // startup: restart the host so it re-registers with the new password.
+        restart_embedded(app, Arc::clone(state.inner())).await?;
         Ok(new_pw)
     }
     #[cfg(target_os = "android")]
     {
-        let _ = &state;
+        let _ = (&app, &state);
         Err("Not supported on Android".into())
     }
+}
+
+// ── set_password ──────────────────────────────────────────────────────────────
+
+/// Set a password the host chose (the "permanent" password), replacing the
+/// generated one, and apply it at once. Errors are codes the UI translates:
+/// `service_managed` when the installed service owns this machine's config
+/// (the app may not write it; see `service_password_command`), or a
+/// `peerdesk_agent::password::PasswordError` code.
+#[tauri::command]
+async fn set_password(
+    app: tauri::AppHandle,
+    state: State<'_, SharedAgentState>,
+    password: String,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        if service_managed_status().is_some() {
+            return Err("service_managed".into());
+        }
+        // bcrypt is slow on purpose: keep it off the async runtime's threads.
+        tokio::task::spawn_blocking(move || {
+            apply_chosen_password(&Config::config_path(false), &password_file_path(), &password)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        restart_embedded(app, Arc::clone(state.inner())).await
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (&app, &state, password);
+        Err("Not supported on Android".into())
+    }
+}
+
+/// When the installed PeerDesk service hosts this machine, the command an
+/// administrator runs to set its password (the app may not write the
+/// service's config). `None` when the app hosts itself.
+#[tauri::command]
+async fn service_password_command() -> Option<String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        tokio::task::spawn_blocking(|| {
+            service_managed_status()
+                .map(|_| peerdesk_agent::service::admin_set_password_command())
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+    #[cfg(target_os = "android")]
+    None
 }
 
 // ── approval polling ──────────────────────────────────────────────────────────
@@ -940,6 +1073,8 @@ pub fn run() {
             save_update_state,
             apply_config_link,
             reset_password,
+            set_password,
+            service_password_command,
             get_security_code,
             respond_approval,
             get_pending_approval,
@@ -1010,6 +1145,63 @@ mod tests {
             peerdesk_agent::permissions::fixed(peerdesk_agent::permissions::Permissions::default()),
         );
         assert!(!cfg.self_update);
+    }
+
+    fn pw_scratch(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("pd-chosen-pw-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        (dir.join("config.json"), dir.join("password.txt"))
+    }
+
+    #[test]
+    fn a_chosen_password_replaces_the_generated_one_and_is_never_shown() {
+        let (config, visible) = pw_scratch("replace");
+        Config::load_or_create(&config, "gen23456", None, None).unwrap();
+        std::fs::write(&visible, "gen23456").unwrap();
+
+        apply_chosen_password(&config, &visible, "my permanent pw").unwrap();
+
+        let cfg = Config::load(&config).unwrap();
+        assert!(bcrypt::verify("my permanent pw", &cfg.password_hash).unwrap());
+        assert!(!bcrypt::verify("gen23456", &cfg.password_hash).unwrap());
+        assert_eq!(
+            cfg.hmac_key,
+            Some(peerdesk_agent::config::derive_hmac_key("my permanent pw"))
+        );
+        // The generated password no longer applies and the chosen one is
+        // never written in clear.
+        assert!(!visible.exists());
+    }
+
+    #[test]
+    fn a_refused_password_changes_nothing() {
+        let (config, visible) = pw_scratch("refused");
+        Config::load_or_create(&config, "gen23456", None, None).unwrap();
+        std::fs::write(&visible, "gen23456").unwrap();
+
+        assert_eq!(
+            apply_chosen_password(&config, &visible, "short").unwrap_err(),
+            "password_too_short"
+        );
+        assert_eq!(
+            apply_chosen_password(&config, &visible, " padded pw ").unwrap_err(),
+            "password_edge_whitespace"
+        );
+
+        let cfg = Config::load(&config).unwrap();
+        assert!(bcrypt::verify("gen23456", &cfg.password_hash).unwrap());
+        assert_eq!(std::fs::read_to_string(&visible).unwrap(), "gen23456");
+    }
+
+    #[test]
+    fn a_chosen_password_creates_the_config_of_a_host_that_never_ran() {
+        let (config, visible) = pw_scratch("fresh");
+        apply_chosen_password(&config, &visible, "my permanent pw").unwrap();
+        let cfg = Config::load(&config).unwrap();
+        assert!(bcrypt::verify("my permanent pw", &cfg.password_hash).unwrap());
+        assert_eq!(cfg.peer_id.len(), 9);
+        assert!(!visible.exists());
     }
 
     #[test]

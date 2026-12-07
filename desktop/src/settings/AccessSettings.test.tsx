@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { NotifyProvider } from '@pd/ui';
 import { AccessSettings } from './AccessSettings';
 import { DEFAULT_SETTINGS } from '../types';
 
@@ -12,6 +13,11 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (k: string) => k }),
 }));
 
+const invokeMock = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (...args: unknown[]) => invokeMock(...args),
+}));
+
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
@@ -19,8 +25,10 @@ function render(ui: React.ReactNode) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => { root!.render(ui); });
+  act(() => { root!.render(<NotifyProvider>{ui}</NotifyProvider>); });
 }
+
+beforeEach(() => { invokeMock.mockResolvedValue(null); });
 
 afterEach(() => {
   act(() => { root?.unmount(); });
@@ -28,6 +36,7 @@ afterEach(() => {
   root = null;
   container = null;
   document.body.innerHTML = '';
+  invokeMock.mockReset();
 });
 
 function findByText(text: string): Element | null {
@@ -58,5 +67,24 @@ describe('AccessSettings', () => {
     ]) {
       expect(findByText(label)).toBeNull();
     }
+  });
+
+  it('offers the permanent password form when the app hosts itself', () => {
+    render(<AccessSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} password="gen23456" passwordSet />);
+    expect(findByText('settings:access.password.statusGenerated')).not.toBeNull();
+    expect(document.body.querySelectorAll('input[type="password"]').length).toBe(2);
+    // The old "coming soon" stub is gone.
+    expect(findByText('common:comingSoon')).toBeNull();
+  });
+
+  it('shows the administrator command instead of the form when the service manages the host', async () => {
+    invokeMock.mockResolvedValue('& "C:\\Program Files\\PeerDesk\\peerdesk-agent.exe" --set-password');
+    render(<AccessSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} managedByService="running" />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(invokeMock).toHaveBeenCalledWith('service_password_command');
+    expect(findByText('settings:access.password.serviceIntro')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="service-password-command"]')?.textContent)
+      .toContain('--set-password');
+    expect(document.body.querySelectorAll('input[type="password"]').length).toBe(0);
   });
 });

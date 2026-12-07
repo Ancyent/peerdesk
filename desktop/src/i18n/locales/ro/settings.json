@@ -95,8 +95,38 @@
     },
     "sectionUnattendedAccess": "Acces neasistat",
     "permanentPasswordLabel": "PAROLĂ PERMANENTĂ",
-    "permanentPasswordPlaceholder": "Setează o parolă permanentă pentru acces neasistat...",
-    "permanentPasswordNote": "Accesul neasistat nu este încă disponibil."
+    "permanentPasswordPlaceholder": "Cel puțin 8 caractere",
+    "password": {
+      "statusSet": "Este setată o parolă permanentă",
+      "statusGenerated": "Se folosește parola generată, afișată pe ecranul principal",
+      "statusNone": "Nu este setată încă nicio parolă",
+      "desc": "Alege-ți propria parolă pentru conectarea la acest dispozitiv. Ea înlocuiește parola generată și nu este afișată niciodată. Dacă generezi o parolă nouă pe ecranul principal, aceasta o înlocuiește din nou.",
+      "newLabel": "Parolă nouă",
+      "confirmLabel": "Repetă parola",
+      "set": "Setează parola",
+      "change": "Schimbă parola",
+      "saving": "Se salvează…",
+      "appliesNow": "Se aplică imediat: parola anterioară nu mai funcționează, iar sesiunea deschisă este deconectată.",
+      "saved": "Parola a fost salvată. De acum conectează-te cu parola nouă.",
+      "serviceIntro": "Serviciul PeerDesk găzduiește acest dispozitiv, așa că doar un administrator îi poate schimba parola.",
+      "serviceRun": "Deschide PowerShell ca administrator și rulează:",
+      "serviceAfter": "Parola nouă îți este cerută de două ori; nu este afișată și nu este salvată în altă parte. Serviciul repornește pentru a o aplica.",
+      "copyCommand": "Copiază",
+      "replaceConfirm": {
+        "title": "Înlocuiești parola permanentă?",
+        "message": "O parolă nouă generată înlocuiește parola permanentă pe care ai setat-o. Cine se conectează cu parola permanentă, inclusiv pentru acces neasistat, nu se va mai putea conecta.",
+        "confirm": "Generează o parolă nouă"
+      },
+      "errors": {
+        "password_too_short": "Parola trebuie să aibă cel puțin 8 caractere.",
+        "password_too_long": "Parola este prea lungă (cel mult 72 de octeți; literele cu diacritice contează dublu).",
+        "password_edge_whitespace": "Parola nu trebuie să înceapă sau să se termine cu un spațiu.",
+        "password_control_char": "Parola nu trebuie să conțină tab-uri sau rânduri noi.",
+        "password_mismatch": "Cele două parole nu coincid.",
+        "service_managed": "Serviciul PeerDesk găzduiește acest dispozitiv; doar un administrator îi poate schimba parola.",
+        "generic": "Parola nu a putut fi salvată: {{message}}"
+      }
+    }
   },
   "permissions": {
     "title": "Permisiuni",

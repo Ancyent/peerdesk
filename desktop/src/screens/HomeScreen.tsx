@@ -6,6 +6,7 @@ import { ModeDropdown } from '../components/ModeDropdown';
 import { RecentItem } from '../components/RecentItem';
 import { SecurityCodeBanner } from '../components/SecurityCodeBanner';
 import { getRecents, addRecent } from '../lib/recents';
+import { useConfirmPasswordReset } from '../settings/PermanentPassword';
 
 interface Props {
   onConnect: (peerId: string) => void;
@@ -15,13 +16,14 @@ const fmt = (id: string) => id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
 
 export function HomeScreen({ onConnect }: Props) {
   const { t } = useTranslation('home');
-  const { status, loading, start } = useAgentContext();
+  const { status, loading, start, refresh } = useAgentContext();
   const { settings, updateSetting } = useSettingsContext();
   const [connectId, setConnectId] = useState('');
   const [newPwd, setNewPwd] = useState<string | null>(null);
   const [securityCode, setSecurityCode] = useState<string | null>(null);
   const [showPwd, setShowPwd] = useState(false);
   const [recents, setRecents] = useState(() => getRecents());
+  const confirmReset = useConfirmPasswordReset(status);
 
   const handleConnect = (peerId: string) => {
     setRecents(addRecent(peerId));
@@ -34,11 +36,12 @@ export function HomeScreen({ onConnect }: Props) {
   const managed = status.managed_by_service;
 
   const handleResetPwd = async () => {
+    if (!(await confirmReset())) return;
     try {
+      // reset_password restarts the host itself, so it re-registers with the
+      // new password (the server drops the old one).
       setNewPwd(await invoke<string>('reset_password'));
-      // reset_password stops the agent so the server drops the stale key;
-      // restart after a moment so it re-registers with the new password.
-      setTimeout(() => { start(); }, 1500);
+      refresh();
     } catch { /* ignore */ }
   };
 
