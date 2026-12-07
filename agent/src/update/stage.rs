@@ -86,7 +86,7 @@ pub(crate) fn preflight(path: &Path, expected_version: &str, timeout: Duration) 
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = cmd.spawn().context("starting staged binary")?;
+    let mut child = spawn_retrying_busy(&mut cmd).context("starting staged binary")?;
     let start = Instant::now();
     let status = loop {
         if let Some(s) = child.try_wait()? {
@@ -110,6 +110,25 @@ pub(crate) fn preflight(path: &Path, expected_version: &str, timeout: Duration) 
         bail!("preflight reported '{}', expected {expected_version}", out.trim());
     }
     Ok(())
+}
+
+/// `spawn`, retried briefly on ETXTBSY. The file was just written; if another
+/// thread forked in that window, its child still holds the write descriptor until
+/// it execs, and executing the file fails with "text file busy" for a moment.
+fn spawn_retrying_busy(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    #[cfg(unix)]
+    {
+        const ETXTBSY: i32 = 26;
+        for _ in 0..20 {
+            match cmd.spawn() {
+                Err(e) if e.raw_os_error() == Some(ETXTBSY) => {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                other => return other,
+            }
+        }
+    }
+    cmd.spawn()
 }
 
 /// Turn a decision into something to fetch. `NoSignature` and an unknown (0) size are
