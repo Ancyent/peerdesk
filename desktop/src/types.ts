@@ -15,6 +15,28 @@ export interface AgentStatus {
   managed_by_service: null | 'running' | 'stopped';
 }
 
+/** One permission profile. Mirrors `PermissionToggles` in agent/src/config.rs,
+ *  key for key: the agent stores the attended profile under these names. */
+export interface PermissionToggles {
+  allow_keyboard_mouse: boolean;
+  allow_clipboard: boolean;
+  allow_file_transfer: boolean;
+  allow_terminal: boolean;
+}
+
+/** Which profile a session runs under: 'attended' when the viewer used the
+ *  generated password shown on the home screen, 'unattended' when they used a
+ *  permanent one (see `select_profile` in agent/src/permissions.rs). */
+export type PermissionProfile = 'attended' | 'unattended';
+
+/** Mirrors `PermissionToggles::ATTENDED_DEFAULT` in agent/src/config.rs. */
+export const ATTENDED_DEFAULT: PermissionToggles = {
+  allow_keyboard_mouse: true,
+  allow_clipboard: true,
+  allow_file_transfer: false,
+  allow_terminal: false,
+};
+
 export interface AppSettings {
   /// Schema stamp owned by the agent (`SETTINGS_VERSION` in agent/src/config.rs).
   /// The UI never sets it — `AppSettings::save` stamps every write — but it
@@ -32,6 +54,9 @@ export interface AppSettings {
   allow_terminal: boolean;
   allow_remote_restart: boolean;
   block_user_input: boolean;
+  /// The attended profile. The flat `allow_*` toggles above are the
+  /// unattended one.
+  attended_permissions: PermissionToggles;
   image_quality: string;
   codec: string;
   view_mode: string;
@@ -63,6 +88,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   allow_terminal: true,
   allow_remote_restart: false,
   block_user_input: false,
+  attended_permissions: ATTENDED_DEFAULT,
   image_quality: 'balanced',
   codec: 'auto',
   view_mode: 'fit',

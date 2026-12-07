@@ -39,4 +39,15 @@ describe('DEFAULT_SETTINGS mirrors the agent defaults', () => {
     expect(DEFAULT_SETTINGS.allow_remote_restart).toBe(false);
     expect(DEFAULT_SETTINGS.block_user_input).toBe(false);
   });
+
+  it('restricts only the attended profile, like `PermissionToggles::ATTENDED_DEFAULT`', () => {
+    // A fallback that opened file transfer or the shell to support sessions
+    // would be persisted by the next toggle as if the host had chosen it.
+    expect(DEFAULT_SETTINGS.attended_permissions).toEqual({
+      allow_keyboard_mouse: true,
+      allow_clipboard: true,
+      allow_file_transfer: false,
+      allow_terminal: false,
+    });
+  });
 });

@@ -130,8 +130,21 @@
   },
   "permissions": {
     "title": "Permisiuni",
+    "intro": "Ce poate face un utilizator de la distanță depinde de parola cu care s-a conectat. Fiecare profil de mai jos are propriile permisiuni.",
     "sectionTitle": "Ce pot face utilizatorii de la distanță",
     "notYetActive": "Încă neaplicat",
+    "inUse": "În uz acum",
+    "profiles": {
+      "attended": {
+        "name": "Asistat",
+        "when": "Se aplică atunci când cineva se conectează cu parola generată, afișată pe ecranul principal, de obicei o persoană căreia i-ai cerut ajutorul. Accepți fiecare dintre aceste conexiuni."
+      },
+      "unattended": {
+        "name": "Neasistat",
+        "when": "Se aplică atunci când cineva se conectează cu parola permanentă setată la Acces sau la serviciul PeerDesk instalat pe acest calculator."
+      }
+    },
+    "accessModeNote": "Modul de acces de la Acces se aplică ambelor profiluri: Doar vizualizare / Cast dezactivează tastatura și mouse-ul în fiecare.",
     "items": {
       "keyboardMouse": { "label": "Control tastatură și mouse", "desc": "Necesită și modul de acces Complet" },
       "clipboard": { "label": "Sincronizare clipboard" },

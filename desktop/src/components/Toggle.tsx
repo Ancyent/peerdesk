@@ -2,12 +2,17 @@ interface ToggleProps {
   value: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean;
+  /** Accessible name. When given, the toggle is exposed as a switch. */
+  label?: string;
 }
 
-export function Toggle({ value, onChange, disabled }: ToggleProps) {
+export function Toggle({ value, onChange, disabled, label }: ToggleProps) {
   return (
     <div
       onClick={() => !disabled && onChange(!value)}
+      {...(label !== undefined
+        ? { role: 'switch', 'aria-checked': value, 'aria-label': label, 'aria-disabled': disabled || undefined }
+        : {})}
       style={{
         width: 34,
         height: 18,
