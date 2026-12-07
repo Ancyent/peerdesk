@@ -51,29 +51,42 @@ describe('PermissionsSettings', () => {
     expect(findByText('settings:permissions.items.blockUserInput.label')).toBeNull();
   });
 
-  it('keeps the three that are enforced', () => {
+  it('keeps the four that are enforced', () => {
     render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} />);
-    for (const key of ['keyboardMouse', 'fileTransfer', 'terminal']) {
+    for (const key of ['keyboardMouse', 'clipboard', 'fileTransfer', 'terminal']) {
       expect(findByText(`settings:permissions.items.${key}.label`)).not.toBeNull();
     }
   });
 
-  it('shows clipboard and audio, but marks them not yet enforced', () => {
+  it('marks only audio as not yet enforced', () => {
     render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} />);
-    expect(findByText('settings:permissions.items.clipboard.label')).not.toBeNull();
     expect(findByText('settings:permissions.items.audio.label')).not.toBeNull();
-    expect(findAllByText('settings:permissions.notYetActive')).toHaveLength(2);
+    expect(findAllByText('settings:permissions.notYetActive')).toHaveLength(1);
+    expect(findByText('settings:permissions.items.clipboard.desc')).not.toBeNull();
+  });
+
+  // The toggle is the last element of the row: label wrapper, then toggle.
+  function toggleFor(labelKey: string): HTMLElement {
+    const label = findByText(labelKey)!;
+    const row = label.parentElement!.parentElement!;
+    return row.lastElementChild as HTMLElement;
+  }
+
+  it('lets the host turn clipboard sync off, now that the agent enforces it', () => {
+    const updateSetting = vi.fn();
+    render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={updateSetting} />);
+    act(() => {
+      toggleFor('settings:permissions.items.clipboard.label').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(updateSetting).toHaveBeenCalledWith('allow_clipboard', false);
   });
 
   it('does not fire updateSetting when a pending toggle is clicked', () => {
     const updateSetting = vi.fn();
     render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={updateSetting} />);
-    const clipboardLabel = findByText('settings:permissions.items.clipboard.label')!;
-    // clipboardLabel is itself a <div>, so it is its own label-wrapper's only
-    // text child: go up one level for the wrapper, one more for the row.
-    const row = clipboardLabel.parentElement!.parentElement!;
-    const toggle = row.lastElementChild as HTMLElement;
-    act(() => { toggle.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    act(() => {
+      toggleFor('settings:permissions.items.audio.label').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
     expect(updateSetting).not.toHaveBeenCalled();
   });
 
