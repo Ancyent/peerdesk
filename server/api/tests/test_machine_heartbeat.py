@@ -74,31 +74,34 @@ async def test_another_key_of_the_same_account_is_accepted(client, auth_client, 
 async def test_a_key_from_another_account_is_refused(client, auth_client, db):
     await _register(client, await _key(auth_client))
     theirs = await _other_accounts_key(client)
+    before = await _last_seen(db)
 
     r = await client.patch(f"/machines/{PEER}/heartbeat", headers={"X-API-Key": theirs})
 
     assert r.status_code == 403
-    assert await _last_seen(db) is None
+    assert await _last_seen(db) == before
 
 
 @pytest.mark.asyncio
 async def test_an_unknown_key_is_refused(client, auth_client, db):
     await _register(client, await _key(auth_client))
+    before = await _last_seen(db)
 
     r = await client.patch(f"/machines/{PEER}/heartbeat", headers={"X-API-Key": "not-a-key"})
 
     assert r.status_code == 401
-    assert await _last_seen(db) is None
+    assert await _last_seen(db) == before
 
 
 @pytest.mark.asyncio
 async def test_an_older_agent_without_a_key_still_beats(client, auth_client, db):
     await _register(client, await _key(auth_client))
+    before = await _last_seen(db)
 
     r = await client.patch(f"/machines/{PEER}/heartbeat")
 
     assert r.status_code == 204
-    assert await _last_seen(db) is not None
+    assert await _last_seen(db) > before
 
 
 @pytest.mark.asyncio
@@ -106,8 +109,22 @@ async def test_a_keyless_heartbeat_is_refused_once_keys_are_required(client, aut
     import routers.machines as machines
     monkeypatch.setattr(machines, "HEARTBEAT_REQUIRE_API_KEY", True)
     await _register(client, await _key(auth_client))
+    before = await _last_seen(db)
 
     r = await client.patch(f"/machines/{PEER}/heartbeat")
 
     assert r.status_code == 401
-    assert await _last_seen(db) is None
+    assert await _last_seen(db) == before
+
+
+@pytest.mark.asyncio
+async def test_a_registering_agent_counts_as_seen(client, auth_client, db):
+    # The agent registers while running (also when it re-registers after the
+    # machine was removed), so the dashboard shows it online at once instead
+    # of after its next heartbeat.
+    key = await _key(auth_client)
+    await _register(client, key)
+
+    assert await _last_seen(db) is not None
+    listed = (await auth_client.get("/machines")).json()
+    assert [m["is_online"] for m in listed if m["peer_id"] == PEER] == [True]

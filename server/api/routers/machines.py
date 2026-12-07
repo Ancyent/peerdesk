@@ -194,6 +194,7 @@ async def register_machine_via_key(
         existing.api_key_id = api_key.id
         existing.name = body.name
         existing.uninstalled_at = None   # reinstalled
+        existing.last_seen_at = datetime.now(timezone.utc)   # the agent is running
         _apply_register_policy(existing, body)
         if body.os:
             existing.os = body.os
@@ -216,6 +217,8 @@ async def register_machine_via_key(
         created_by_id=api_key.created_by,
         api_key_id=api_key.id,
         approval_status=status,
+        # The agent registers while running: online now, not one heartbeat later.
+        last_seen_at=datetime.now(timezone.utc),
     )
     _apply_register_policy(machine, body)
     db.add(machine)
