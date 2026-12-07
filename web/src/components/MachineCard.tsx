@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Button, InlineError, Input, styleOnce, surfaceStyle } from '@pd/ui';
-import { api, type MachineOut } from '../api/client';
+import { api, ApiError, type MachineOut } from '../api/client';
 import { useAuth } from '../auth/useAuth';
 import { localizeError } from '../api/errors';
 import { pathFor, isPlainLeftClick } from '../routing/paths';
@@ -88,7 +88,10 @@ function UpdatePolicy({ machine }: { machine: MachineOut }) {
       setError('');
       return true;
     } catch (e) {
-      setError(localizeError(e));
+      // 422 = the server rejected the interval (its text is English-only).
+      setError(e instanceof ApiError && e.status === 422 && body.update_check_interval !== undefined
+        ? t('machines:card.update.invalid', { units })
+        : localizeError(e));
       return false;
     } finally {
       setBusy(false);

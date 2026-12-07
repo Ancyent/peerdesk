@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import '../i18n';
+import i18n from '../i18n';
 import { MachineCard } from './MachineCard';
 import { ApiError, type MachineOut } from '../api/client';
 
@@ -183,11 +183,27 @@ describe('MachineCard update policy', () => {
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('shows a server error inline', async () => {
+  it('shows a server rejection of the interval in the UI language, not the server English', async () => {
     setUpdatePolicy.mockRejectedValue(new ApiError(422, 'Value error, bad interval'));
     render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
     type(intervalInput()!, '30m');
+    const btn = saveBtn()!; // found by its English label
+    await act(async () => { await i18n.changeLanguage('ro'); });
+    try {
+      await act(async () => { btn.click(); });
+      const alert = document.querySelector('[role="alert"]')!.textContent!;
+      expect(alert).toContain('Interval invalid');
+      expect(alert).not.toContain('bad interval');
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
+  });
+
+  it('shows any other server error inline', async () => {
+    setUpdatePolicy.mockRejectedValue(new ApiError(403, 'Not allowed here'));
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);
+    type(intervalInput()!, '30m');
     await act(async () => { saveBtn()!.click(); });
-    expect(document.querySelector('[role="alert"]')!.textContent).toContain('bad interval');
+    expect(document.querySelector('[role="alert"]')!.textContent).toContain('Not allowed here');
   });
 });
