@@ -5,7 +5,8 @@ import type { SignalingMessage } from '../types/messages';
 
 export function useWebRTC(
   sendSignaling: (msg: SignalingMessage) => void,
-  onClipboardFromAgent?: (text: string) => void
+  /** Every message on the clipboard channel, as received (see @pd/clipboard). */
+  onClipboardFromAgent?: (raw: unknown) => void
 ) {
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const inputChRef = useRef<RTCDataChannel | null>(null);
@@ -51,7 +52,7 @@ export function useWebRTC(
     const clipboardCh = pc.createDataChannel('clipboard', { ordered: true });
     clipboardChRef.current = clipboardCh;
     clipboardCh.onmessage = (e) => {
-      onClipboardRef.current?.(e.data as string);
+      onClipboardRef.current?.(e.data);
     };
 
     const ftCh = pc.createDataChannel('filetransfer', { ordered: true });
@@ -103,9 +104,13 @@ export function useWebRTC(
     }
   }, []);
 
-  const sendClipboard = useCallback((text: string) => {
+  // Already-encoded clipboard messages (chunks of one text). False when the
+  // channel is not open, so the caller can tell the text did not leave.
+  const sendClipboard = useCallback((messages: string[]): boolean => {
     const ch = clipboardChRef.current;
-    if (ch?.readyState === 'open') ch.send(text);
+    if (ch?.readyState !== 'open') return false;
+    for (const m of messages) ch.send(m);
+    return true;
   }, []);
 
   const setQuality = useCallback((q: { bitrate_kbps: number; fps: number; max_height: number }) => {

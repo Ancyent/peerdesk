@@ -8,7 +8,6 @@ import { DEFAULT_TOOLBAR_POSITION, isVerticalToolbar, type ToolbarPosition } fro
 interface Props {
   peerId: string;
   onFullscreen: () => void;
-  onClipboardSync: () => void;
   onFiles: () => void;
   onQualityChange: (q: QualitySettings) => void;
   onToggleStats: () => void;
@@ -23,6 +22,13 @@ interface Props {
   position?: ToolbarPosition;
   /** The session is fullscreen; the fullscreen button then offers to leave it. */
   isFullscreen?: boolean;
+  /** The host announced clipboard sync. Only an explicit `true` shows the
+   *  control: agents older than the feature never synced the clipboard. */
+  canClipboard?: boolean;
+  onClipboard?: () => void;
+  clipboardOpen?: boolean;
+  /** Host text is waiting to be copied here (the local write was refused). */
+  clipboardPending?: boolean;
 }
 
 // The toolbar is a strip docked to one edge of the session, beside the remote
@@ -31,8 +37,9 @@ interface Props {
 // labelled buttons; down a side it is a narrow column of icon buttons, each
 // still named through its tooltip and aria-label.
 export function ViewerToolbar({
-  peerId, onFullscreen, onClipboardSync, onFiles, onQualityChange, onToggleStats, showCursor, onToggleCursor,
+  peerId, onFullscreen, onFiles, onQualityChange, onToggleStats, showCursor, onToggleCursor,
   onDisconnect, canFileTransfer, canInput, position = DEFAULT_TOOLBAR_POSITION, isFullscreen = false,
+  canClipboard, onClipboard, clipboardOpen = false, clipboardPending = false,
 }: Props) {
   const { t } = useTranslation('viewer');
   const [qOpen, setQOpen] = useState(false);
@@ -78,7 +85,23 @@ export function ViewerToolbar({
   const items: ReactNode = (
     <>
       {button('⛶', fullscreenLabel, fullscreenLabel, onFullscreen)}
-      {button('📋', t('viewer:toolbar.clipboard'), t('viewer:toolbar.clipboardTitle'), onClipboardSync)}
+      {canClipboard === true && onClipboard && (
+        <button
+          data-role="clipboard-button"
+          style={{ ...btn, position: 'relative', ...(clipboardOpen ? { color: '#26c6da' } : {}) }}
+          onClick={onClipboard}
+          title={clipboardPending ? t('viewer:clipboard.pendingTitle') : t('viewer:clipboard.buttonTitle')}
+          aria-label={vertical ? t('viewer:clipboard.button') : undefined}
+          aria-pressed={clipboardOpen}
+        >
+          {vertical ? '📋' : `📋 ${t('viewer:clipboard.button')}`}
+          {clipboardPending && (
+            <span data-role="clipboard-pending-dot" aria-hidden="true" style={{
+              position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: '#d29922',
+            }} />
+          )}
+        </button>
+      )}
       {canFileTransfer !== false && button('📁', t('viewer:toolbar.files'), t('viewer:toolbar.filesTitle'), onFiles)}
       <div style={{ position: 'relative' }}>
         {button('⚙', t('viewer:toolbar.quality'), t('viewer:toolbar.quality'), () => setQOpen(o => !o))}

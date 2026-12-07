@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useImperativeHandle, forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { normToPx } from '../lib/viewerGeom';
+import { KeyGate, isPasteShortcut } from '@pd/clipboard';
 
 interface Props {
   stream: MediaStream | null;
@@ -13,6 +14,12 @@ interface Props {
   onKeyUp: (key: string, code: string) => void;
   onScroll: (dx: number, dy: number) => void;
   cursor?: { x: number; y: number } | null;
+  /** Clipboard sync: run before a paste shortcut is forwarded, so the local
+   *  clipboard reaches the host before the keystroke that pastes it. */
+  onBeforePaste?: () => Promise<void>;
+  /** Clipboard sync: a click or key in the remote view is a user gesture,
+   *  which is what a browser wants before it lets us write the clipboard. */
+  onUserGesture?: () => void;
 }
 
 export interface ViewerHandle {
@@ -20,7 +27,7 @@ export interface ViewerHandle {
 }
 
 export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
-  { stream, audioStream, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, onScroll, cursor },
+  { stream, audioStream, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, onScroll, cursor, onBeforePaste, onUserGesture },
   ref
 ) {
   const { t } = useTranslation('viewer');
@@ -28,6 +35,7 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
   const audioRef = useRef<HTMLAudioElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [audioMuted, setAudioMuted] = useState(true);
+  const keyGate = useRef(new KeyGate()).current;
 
   useImperativeHandle(ref, () => ({ get videoElement() { return videoRef.current; } }));
 
@@ -76,10 +84,17 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
         <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', display: 'block', objectFit: 'contain', background: '#000' }} />
         <div tabIndex={0} style={{ position: 'absolute', inset: 0, outline: 'none', cursor: isViewOnly ? 'default' : 'none' }}
           onMouseMove={e => { if (isViewOnly) return; const p = relPos(e); if (p.inBounds) onMouseMove(p.x, p.y); }}
-          onMouseDown={e => { if (isViewOnly) return; e.preventDefault(); const p = relPos(e); if (p.inBounds) onMouseDown(e.button); }}
+          onMouseDown={e => { onUserGesture?.(); if (isViewOnly) return; e.preventDefault(); const p = relPos(e); if (p.inBounds) onMouseDown(e.button); }}
           onMouseUp={e => { if (isViewOnly) return; e.preventDefault(); const p = relPos(e); if (p.inBounds) onMouseUp(e.button); }}
-          onKeyDown={e => { if (isViewOnly) return; e.preventDefault(); onKeyDown(e.key, e.code); }}
-          onKeyUp={e => { if (isViewOnly) return; e.preventDefault(); onKeyUp(e.key, e.code); }}
+          onKeyDown={e => {
+            onUserGesture?.();
+            if (isViewOnly) return;
+            e.preventDefault();
+            const { key, code } = e;
+            if (onBeforePaste && isPasteShortcut(e)) keyGate.hold(onBeforePaste(), () => onKeyDown(key, code));
+            else keyGate.run(() => onKeyDown(key, code));
+          }}
+          onKeyUp={e => { if (isViewOnly) return; e.preventDefault(); const { key, code } = e; keyGate.run(() => onKeyUp(key, code)); }}
           onWheel={e => { if (isViewOnly) return; e.preventDefault(); onScroll(Math.round(e.deltaX), Math.round(e.deltaY)); }}
           onMouseEnter={e => { if (!isViewOnly) (e.currentTarget as HTMLDivElement).focus(); }}
           onContextMenu={e => e.preventDefault()}

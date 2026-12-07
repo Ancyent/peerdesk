@@ -57,18 +57,25 @@ pub enum SignalingMessage {
     /// peer connection exists — a capability list delivered over a data
     /// channel would arrive after the toolbar is already on screen.
     ///
-    /// Three booleans rather than a list of names: a viewer that does not
+    /// Booleans rather than a list of names: a viewer that does not
     /// recognise a name cannot tell "denied" from "this build is older than
     /// the name", and an unknown field is simply ignored.
     ///
     /// `profile` names the permission profile these booleans came from
     /// ("attended" or "unattended"), so a viewer can say *why* a control is
     /// missing. Viewers that predate it ignore it.
+    ///
+    /// `clipboard` is the one a viewer must read the other way round: agents
+    /// older than clipboard sync never send it, and they accept a clipboard
+    /// channel only to drop what arrives on it, so its absence means "no
+    /// clipboard", not "permitted".
     Capabilities {
         input: bool,
         file_transfer: bool,
         terminal: bool,
         profile: crate::config::PermissionProfile,
+        #[serde(default)]
+        clipboard: bool,
     },
 }
 
@@ -278,6 +285,7 @@ mod tests {
             file_transfer: false,
             terminal: true,
             profile: crate::config::PermissionProfile::Attended,
+            clipboard: false,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["type"], "capabilities");
@@ -285,6 +293,7 @@ mod tests {
         assert_eq!(v["file_transfer"], false);
         assert_eq!(v["terminal"], true);
         assert_eq!(v["profile"], "attended");
+        assert_eq!(v["clipboard"], false);
     }
 
     #[test]
@@ -294,8 +303,10 @@ mod tests {
             file_transfer: true,
             terminal: true,
             profile: crate::config::PermissionProfile::Unattended,
+            clipboard: true,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["profile"], "unattended");
+        assert_eq!(v["clipboard"], true);
     }
 }

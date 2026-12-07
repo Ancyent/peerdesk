@@ -147,7 +147,7 @@
     "accessModeNote": "Modul de acces de la Acces se aplică ambelor profiluri: Doar vizualizare / Cast dezactivează tastatura și mouse-ul în fiecare.",
     "items": {
       "keyboardMouse": { "label": "Control tastatură și mouse", "desc": "Necesită și modul de acces Complet" },
-      "clipboard": { "label": "Sincronizare clipboard" },
+      "clipboard": { "label": "Sincronizare clipboard", "desc": "Textul copiat pe oricare parte poate fi lipit pe cealaltă" },
       "fileTransfer": { "label": "Transfer de fișiere" },
       "audio": { "label": "Transmisie audio" },
       "terminal": { "label": "Acces terminal", "desc": "Se aplică gazdelor fără ecran de partajat" },

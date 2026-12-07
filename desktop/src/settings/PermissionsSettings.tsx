@@ -45,7 +45,7 @@ export function PermissionsSettings({ settings, updateSetting, managedByService 
   // settings files written by older builds still parse.
   const ROWS: Row[] = [
     { key: 'allow_keyboard_mouse', label: t('settings:permissions.items.keyboardMouse.label'), desc: t('settings:permissions.items.keyboardMouse.desc') },
-    { key: 'allow_clipboard', label: t('settings:permissions.items.clipboard.label'), pending: true },
+    { key: 'allow_clipboard', label: t('settings:permissions.items.clipboard.label'), desc: t('settings:permissions.items.clipboard.desc') },
     { key: 'allow_file_transfer', label: t('settings:permissions.items.fileTransfer.label') },
     { key: 'allow_audio', label: t('settings:permissions.items.audio.label'), pending: true },
     { key: 'allow_terminal', label: t('settings:permissions.items.terminal.label'), desc: t('settings:permissions.items.terminal.desc') },

@@ -4,6 +4,18 @@ All notable changes to PeerDesk are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Two-way clipboard sync (text).** Text copied on the host during a session
+  reaches the viewer, and text copied on the viewer's machine reaches the host
+  before a paste lands — in the web viewer and the desktop viewer, with the
+  agent on Linux (X11) and Windows (including service installs). The desktop
+  viewer syncs automatically through the system clipboard; a browser syncs
+  automatically once it is allowed to read the clipboard (Chromium), and
+  otherwise through a Clipboard panel in the session controls. Up to 1 MB of
+  text; images and files are not synced. The host's **Clipboard sync**
+  permission (on by default) is now enforced by the agent, and the viewers only
+  show clipboard controls when the host announces it.
+
 ### Changed
 - **Accounts replace single-user ownership (internal).** Resources now belong to
   an account rather than to one user, and every authorization check moved into a

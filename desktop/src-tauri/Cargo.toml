@@ -33,5 +33,8 @@ peerdesk-agent = { path = "../../agent" }
 tracing-appender = "0.2"
 dirs = "5"
 tauri-plugin-single-instance = "2"
+# The viewer's clipboard sync (src/clipboard.rs). Already in the tree through
+# peerdesk-agent; no Android backend, hence this table.
+arboard = "3"
 
 [workspace]

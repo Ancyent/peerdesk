@@ -26,7 +26,7 @@ import { useStats } from './hooks/useStats';
 import { PRESETS, type QualitySettings } from './quality';
 import { useSignaling } from './hooks/useSignaling';
 import { useWebRTC } from './hooks/useWebRTC';
-import { useClipboard } from './hooks/useClipboard';
+import { useClipboardSync, browserClipboard, ClipboardPanel } from '@pd/clipboard';
 import { useFileTransfer } from './hooks/useFileTransfer';
 import { getConfig } from './config';
 import type { SignalingMessage } from './types/messages';
@@ -69,11 +69,12 @@ export default function App() {
   const [currentDisplay, setCurrentDisplay] = useState(0);
   const [orgNode, setOrgNode] = useState<OrgNode>({ type: 'all' });
   const sendRef = useRef<((m: SignalingMessage) => void) | null>(null);
-  const clipboardReceiveRef = useRef<((text: string) => void) | null>(null);
+  const clipboardReceiveRef = useRef<((raw: unknown) => void) | null>(null);
   const viewerRef = useRef<ViewerHandle>(null);
   const fsRef = useRef<HTMLDivElement | null>(null);
   const [isViewOnly, setIsViewOnly] = useState(false);
   const [showFileTransfer, setShowFileTransfer] = useState(false);
+  const [showClipboard, setShowClipboard] = useState(false);
   const [latencyMs] = useState<number | null>(null);
   const [fps, setFps] = useState<number | null>(null);
   const [showStats, setShowStats] = useState(false);
@@ -81,7 +82,7 @@ export default function App() {
   const [targetKbps, setTargetKbps] = useState(PRESETS.balanced.bitrate_kbps);
   const [sessionMode, setSessionMode] = useState<'gui' | 'terminal'>('gui');
   const [capabilities, setCapabilities] = useState<
-    { input: boolean; file_transfer: boolean; terminal: boolean } | null
+    { input: boolean; file_transfer: boolean; terminal: boolean; clipboard: boolean } | null
   >(null);
 
   const navigate = useRoute((p, sub, params) => {
@@ -91,6 +92,7 @@ export default function App() {
       setViewerState('idle');
       setIsViewOnly(false);
       setShowFileTransfer(false);
+      setShowClipboard(false);
       setSessionMode('gui');
       setCapabilities(null);
     }
@@ -132,13 +134,23 @@ export default function App() {
 
   const webrtc = useWebRTC(
     useCallback((m: SignalingMessage) => { sendRef.current?.(m); }, []),
-    useCallback((text: string) => { clipboardReceiveRef.current?.(text); }, [])
+    useCallback((raw: unknown) => { clipboardReceiveRef.current?.(raw); }, [])
   );
 
   const liveStats = useStats(webrtc.getPc, showStats && viewerState === 'connected');
 
-  const { receiveFromAgent } = useClipboard(webrtc.stream ? webrtc.sendClipboard : null);
-  clipboardReceiveRef.current = receiveFromAgent;
+  // Two-way clipboard sync, only where the host announced it: an agent older
+  // than the feature never sends `clipboard`, and never synced.
+  const clipboardOn = viewerState === 'connected' && sessionMode === 'gui' && capabilities?.clipboard === true;
+  const clipboard = useClipboardSync({
+    enabled: clipboardOn,
+    send: webrtc.sendClipboard,
+    local: browserClipboard,
+    // Only takes effect once the browser grants clipboard-read (Chromium);
+    // elsewhere sync runs on paste, focus and the panel's buttons.
+    pollMs: 1000,
+  });
+  clipboardReceiveRef.current = clipboard.receive;
 
   const ftChannel = webrtc.getFtChannel?.() ?? null;
   const { transfer, sendFile, handleMessage: handleFtMessage } = useFileTransfer(ftChannel);
@@ -208,7 +220,7 @@ export default function App() {
     }
     else if (msg.type === 'denied')        { webrtc.disconnect(); setErrMsg(msg.reason ?? t('dashboard:viewer.errors.connectionDenied')); setViewerState('error'); setPage('connect'); setCapabilities(null); }
     else if (msg.type === 'session_mode')  { setSessionMode(msg.mode); }
-    else if (msg.type === 'capabilities')  { setCapabilities({ input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal }); }
+    else if (msg.type === 'capabilities')  { setCapabilities({ input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal, clipboard: msg.clipboard === true }); }
     else if (msg.type === 'display_list')  {
       setDisplays(msg.displays);
       // Always start a fresh connection on the default (primary) monitor, not
@@ -352,6 +364,8 @@ export default function App() {
               onKeyDown={(key, code) => webrtc.sendInput({ type: 'key_down', key, code })}
               onKeyUp={(key, code) => webrtc.sendInput({ type: 'key_up', key, code })}
               onScroll={(dx, dy) => webrtc.sendInput({ type: 'scroll', delta_x: dx, delta_y: dy })}
+              onBeforePaste={clipboardOn ? clipboard.beforePaste : undefined}
+              onUserGesture={clipboardOn ? clipboard.flushPending : undefined}
             />}
         <OverlayControls
           peerId={connectPeerId}
@@ -360,7 +374,7 @@ export default function App() {
           isViewOnly={isViewOnly || capabilities?.input === false}
           videoRef={{ current: viewerRef.current?.videoElement ?? null } as React.RefObject<HTMLVideoElement | null>}
           fullscreenTargetRef={fsRef}
-          onDisconnect={() => { webrtc.disconnect(); setViewerState('idle'); go('machines'); setIsViewOnly(false); setShowFileTransfer(false); setSessionMode('gui'); setCapabilities(null); }}
+          onDisconnect={() => { webrtc.disconnect(); setViewerState('idle'); go('machines'); setIsViewOnly(false); setShowFileTransfer(false); setShowClipboard(false); setSessionMode('gui'); setCapabilities(null); }}
           onCtrlAltDel={() => {
             webrtc.sendInput({ type: 'key_down', key: 'Control', code: 'ControlLeft' });
             webrtc.sendInput({ type: 'key_down', key: 'Alt', code: 'AltLeft' });
@@ -382,7 +396,25 @@ export default function App() {
           canFileTransfer={capabilities?.file_transfer}
           canInput={capabilities?.input}
           position={toolbarPosition}
+          canClipboard={clipboardOn}
+          onClipboard={() => setShowClipboard(v => !v)}
+          clipboardOpen={showClipboard}
+          clipboardPending={clipboard.pendingWrite}
         />
+        {clipboardOn && showClipboard && (
+          <ClipboardPanel
+            sync={clipboard}
+            t={t}
+            onClose={() => setShowClipboard(false)}
+            canReadOnRequest={typeof navigator.clipboard?.readText === 'function'}
+            // Opposite the side the controls dock to, so neither covers the other.
+            style={{
+              position: 'absolute',
+              ...(toolbarPosition === 'right' ? { left: 16 } : { right: 16 }),
+              ...(toolbarPosition === 'bottom' ? { bottom: 60 } : { top: 60 }),
+            }}
+          />
+        )}
         {(showFileTransfer || transfer) && (
           <FileTransferBar transfer={transfer} onSendFile={sendFile} edge={toolbarPosition === 'bottom' ? 'top' : 'bottom'} />
         )}

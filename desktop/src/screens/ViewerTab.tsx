@@ -1,7 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNotify } from '@pd/ui';
 import { useSignaling } from '../hooks/useSignaling';
 import { useWebRTC } from '../hooks/useWebRTC';
 import { ViewerToolbar } from '../components/ViewerToolbar';
@@ -16,6 +15,8 @@ import type { Session, SessionState } from '../types';
 import type { SignalingMessage } from '../types/messages';
 import { useAuth } from '../auth/AuthContext';
 import { sessionFlexDirection, toToolbarPosition } from '../lib/toolbarPosition';
+import { ClipboardPanel, KeyGate, isPasteShortcut, useClipboardSync } from '@pd/clipboard';
+import { desktopClipboard } from '../lib/desktopClipboard';
 
 const fmt = (id: string) => id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
 
@@ -54,7 +55,6 @@ interface Props {
 
 export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolbarPosition }: Props) {
   const { t } = useTranslation(['viewer', 'common']);
-  const { notify } = useNotify();
   const { user, accessToken, ensureFreshToken, connectTicket } = useAuth();
   // Read at send time (the challenge arrives later, via a stored callback), and
   // only when actually signed in: `accessToken` can be set while `user` is
@@ -73,41 +73,36 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
   const [displays, setDisplays] = useState<Array<{ index: number; width: number; height: number; is_primary: boolean }>>([]);
   const [currentDisplay, setCurrentDisplay] = useState(0);
   const [capabilities, setCapabilities] = useState<
-    { input: boolean; file_transfer: boolean; terminal: boolean } | null
+    { input: boolean; file_transfer: boolean; terminal: boolean; clipboard: boolean } | null
   >(null);
+  const [showClipboard, setShowClipboard] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   // The whole session (toolbar + remote screen): what fullscreen covers.
   const sessionRef = useRef<HTMLDivElement>(null);
   const sendRef = useRef<((m: SignalingMessage) => void) | null>(null);
   const iceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The agent pushes a clipboard update on every remote clipboard change (as
-  // often as every 500ms), with no user gesture behind it, so a failing
-  // writeText (e.g. "document not focused" in WebKitGTK) would otherwise
-  // stack a fresh permanent error toast per change. Report only the first
-  // failure since the last success, mirroring LogPanel's reportedRef guard.
-  // Unlike LogPanel (one poll loop, reset on unmount), this fires for the
-  // component's whole lifetime, so it resets on success instead: the user
-  // is told once per outage, and told again if sync recovers and then
-  // breaks a second time.
-  const clipboardErrorReportedRef = useRef(false);
+  const clipboardReceiveRef = useRef<((raw: unknown) => void) | null>(null);
+  const keyGate = useRef(new KeyGate()).current;
 
   const webrtc = useWebRTC(
     useCallback((m: SignalingMessage) => { sendRef.current?.(m); }, []),
-    // Writes the remote host's clipboard sync into the local clipboard. If this
-    // fails, the user pastes and silently gets stale content instead of what
-    // they just copied on the remote machine, so it's worth a toast.
-    useCallback((text: string) => {
-      navigator.clipboard.writeText(text)
-        .then(() => { clipboardErrorReportedRef.current = false; })
-        .catch(() => {
-          if (!clipboardErrorReportedRef.current) {
-            clipboardErrorReportedRef.current = true;
-            notify.error(t('notify:clipboardFailed'));
-          }
-        });
-    }, [notify, t]),
+    useCallback((raw: unknown) => { clipboardReceiveRef.current?.(raw); }, []),
   );
+
+  // Two-way clipboard sync through the system clipboard (no focus or prompt
+  // needed), only where the host announced it: an agent older than the
+  // feature never sends `clipboard`, and never synced. A write that still
+  // fails (Android's webview fallback) leaves the host text pending, shown on
+  // the toolbar button, instead of a toast per remote copy.
+  const clipboardOn = viewState === 'connected' && capabilities?.clipboard === true;
+  const clipboard = useClipboardSync({
+    enabled: clipboardOn,
+    send: webrtc.sendClipboard,
+    local: desktopClipboard,
+    pollMs: 1000,
+  });
+  clipboardReceiveRef.current = clipboard.receive;
 
   const liveStats = useStats(webrtc.getPc, showStats);
 
@@ -182,7 +177,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
       onStateChange(session.id, 'error', m);
       setCapabilities(null);
     } else if (msg.type === 'capabilities') {
-      setCapabilities({ input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal });
+      setCapabilities({ input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal, clipboard: msg.clipboard === true });
     }
   }, [webrtc, session.id, onStateChange, onClose, password, t]),
   useCallback(() => {
@@ -275,14 +270,6 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
     sendRef.current?.({ type: 'switch_display', index });
   };
 
-  const handleClipboardSync = () => {
-    // Explicit toolbar action: if this fails, the user believes the local
-    // clipboard reached the remote host when it never left this machine.
-    navigator.clipboard.readText()
-      .then(text => webrtc.sendClipboard(text))
-      .catch(() => notify.error(t('notify:clipboardFailed')));
-  };
-
   const center: CSSProperties = { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0d1117' };
   const card: CSSProperties = { background: '#161b22', border: '1px solid #21262d', borderRadius: 10, padding: 28, width: 280 };
   const inp: CSSProperties = { width: '100%', background: '#21262d', border: '1px solid #30363d', borderRadius: 6, padding: '9px 12px', fontSize: 12, color: '#e6ebf1', marginBottom: 10, boxSizing: 'border-box', outline: 'none' };
@@ -360,7 +347,6 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
       <ViewerToolbar
         peerId={fmt(session.id)}
         onFullscreen={handleFullscreen}
-        onClipboardSync={handleClipboardSync}
         onFiles={() => setShowFiles(true)}
         onQualityChange={(q: QualitySettings) => { webrtc.setQuality(q); setTargetKbps(q.bitrate_kbps); }}
         onToggleStats={() => setShowStats((s) => !s)}
@@ -371,6 +357,10 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
         canInput={capabilities?.input}
         position={position}
         isFullscreen={isFullscreen}
+        canClipboard={clipboardOn}
+        onClipboard={() => setShowClipboard(v => !v)}
+        clipboardOpen={showClipboard}
+        clipboardPending={clipboard.pendingWrite}
       />
       <div data-testid="viewer-stage" style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', background: '#000' }}>
         <DisplaySelector displays={displays} current={currentDisplay} onChange={handleDisplaySwitch} />
@@ -396,11 +386,23 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
             const lX = e.clientX - rect.left - oX, lY = e.clientY - rect.top - oY;
             webrtc.sendInput({ type: 'mouse_move', x: lX / rW, y: lY / rH });
           }}
-          onMouseDown={e => { if (!canInput) return; e.preventDefault(); e.currentTarget.focus(); webrtc.sendInput({ type: 'mouse_down', button: e.button }); }}
+          onMouseDown={e => { if (clipboardOn) clipboard.flushPending(); if (!canInput) return; e.preventDefault(); e.currentTarget.focus(); webrtc.sendInput({ type: 'mouse_down', button: e.button }); }}
           onMouseUp={e => { if (!canInput) return; e.preventDefault(); webrtc.sendInput({ type: 'mouse_up', button: e.button }); }}
           onContextMenu={e => e.preventDefault()}
-          onKeyDown={e => { if (!canInput) return; e.preventDefault(); webrtc.sendInput({ type: 'key_down', key: e.key, code: e.code }); }}
-          onKeyUp={e => { if (!canInput) return; e.preventDefault(); webrtc.sendInput({ type: 'key_up', key: e.key, code: e.code }); }}
+          onKeyDown={e => {
+            if (!canInput) return;
+            e.preventDefault();
+            const ev = { type: 'key_down', key: e.key, code: e.code };
+            // A paste waits until the local clipboard has reached the host.
+            if (clipboardOn && isPasteShortcut(e)) keyGate.hold(clipboard.beforePaste(), () => webrtc.sendInput(ev));
+            else keyGate.run(() => webrtc.sendInput(ev));
+          }}
+          onKeyUp={e => {
+            if (!canInput) return;
+            e.preventDefault();
+            const ev = { type: 'key_up', key: e.key, code: e.code };
+            keyGate.run(() => webrtc.sendInput(ev));
+          }}
           onWheel={e => { if (!canInput) return; e.preventDefault(); webrtc.sendInput({ type: 'scroll', delta_x: Math.round(e.deltaX), delta_y: Math.round(e.deltaY) }); }}
         />
         {showCursor && webrtc.cursor && videoRef.current && (() => {
@@ -419,6 +421,17 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
         })()}
         {/* In the stage, so it can never cover the docked toolbar. */}
         {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} corner={displays.length > 1 ? 'top-right' : 'top-left'} />}
+        {clipboardOn && showClipboard && (
+          <ClipboardPanel
+            sync={clipboard}
+            t={t}
+            onClose={() => setShowClipboard(false)}
+            // The backend reads the system clipboard; on Android the webview
+            // may, behind its own confirmation.
+            canReadOnRequest={clipboard.access === 'granted' || typeof navigator.clipboard?.readText === 'function'}
+            style={{ position: 'absolute', top: 12, right: 12 }}
+          />
+        )}
       </div>
       {showFiles && <FileTransferModal ftChannel={webrtc.getFtChannel()} onClose={() => setShowFiles(false)} />}
     </div>

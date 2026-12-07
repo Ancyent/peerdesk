@@ -27,6 +27,7 @@ pub(crate) fn label_allowed(label: &str, p: crate::permissions::Permissions) -> 
         "input" => p.input,
         "filetransfer" => p.file_transfer,
         "terminal" => p.terminal,
+        "clipboard" => p.clipboard,
         _ => true,
     }
 }
@@ -35,14 +36,16 @@ pub struct PeerConnection {
     pc: Arc<RTCPeerConnection>,
     pub to_signaling_tx: Sender<SignalingMessage>,
     pub from_signaling_rx: Option<Receiver<SignalingMessage>>,
-    pub clipboard_in_rx: Option<tokio::sync::mpsc::Receiver<String>>, // from viewer → agent writes to clipboard
-    pub clipboard_out_tx: tokio::sync::mpsc::Sender<String>, // from agent clipboard → viewer
     pub ft_in_tx: tokio::sync::mpsc::Sender<crate::file_transfer::FtMessage>,
     pub security_code: Arc<std::sync::Mutex<Option<String>>>,
     /// Set when the session ends (close or drop). Stops the file-transfer
     /// worker and its reply forwarder, which the `filetransfer` channel's own
     /// handlers would otherwise keep alive.
     session_end: Arc<tokio::sync::watch::Sender<bool>>,
+    /// Set when the session is over for clipboard sync: closed, dropped, or
+    /// the connection failed. Stops the clipboard worker, which otherwise
+    /// polls the host clipboard until the next viewer replaces this session.
+    clipboard_stop: Arc<std::sync::atomic::AtomicBool>,
     /// Aborts the per-session video encode/send task when this PeerConnection is
     /// dropped (on reconnect), so old encoders don't pile up.
     video_task: tokio::task::AbortHandle,
@@ -64,6 +67,7 @@ impl PeerConnection {
         permissions: crate::permissions::Permissions,
         host_mode: crate::HostMode,
         session_active: Arc<crate::session_gate::SessionGate>,
+        clipboard_backend: crate::clipboard::BackendFactory,
     ) -> Result<Self> {
         let mut media_engine = MediaEngine::default();
         media_engine.register_default_codecs()?;
@@ -111,11 +115,14 @@ impl PeerConnection {
         // Only this connection's own generation: a late end from a replaced
         // peer must not clear the session of the viewer that replaced it.
         let generation = session_active.begin();
+        let clipboard_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let clipboard_stop_state = Arc::clone(&clipboard_stop);
         pc.on_peer_connection_state_change(Box::new(move |state| {
             if state == webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState::Connected {
                 session_active.connected(generation);
             } else if ends_session(state) {
                 session_active.ended(generation);
+                clipboard_stop_state.store(true, std::sync::atomic::Ordering::Release);
             }
             if releases_input(state) {
                 request_release_all(&release_tx);
@@ -125,9 +132,10 @@ impl PeerConnection {
 
         // Handle incoming data channels from viewer (input events, clipboard, file transfer)
         let input_tx_clone = input_tx.clone();
-        let (clipboard_in_tx, clipboard_in_rx) = tokio::sync::mpsc::channel::<String>(16);
-        let (clipboard_out_tx, clipboard_out_rx) = tokio::sync::mpsc::channel::<String>(16);
-        let _ = clipboard_out_rx; // receiver wired in main.rs when needed
+        // Taken by the session's first clipboard channel: one worker per
+        // session, however many channels a viewer opens.
+        let clipboard_backend = Arc::new(std::sync::Mutex::new(Some(clipboard_backend)));
+        let clipboard_stop_dc = Arc::clone(&clipboard_stop);
         let (ft_in_tx, ft_in_rx) =
             tokio::sync::mpsc::channel::<crate::file_transfer::FtMessage>(32);
         let (ft_control_tx, ft_control_rx) = tokio::sync::mpsc::channel::<String>(32);
@@ -136,7 +144,6 @@ impl PeerConnection {
         let ft_control_rx = Arc::new(std::sync::Mutex::new(Some(ft_control_rx)));
         let (session_end, session_end_rx) = tokio::sync::watch::channel(false);
         let session_end = Arc::new(session_end);
-        let clipboard_in_tx_clone = clipboard_in_tx.clone();
         let ft_in_tx_clone = ft_in_tx.clone();
         let quality_tx_dc = quality_tx.clone();
         let cursor_tx_dc = cursor_tx.clone();
@@ -149,7 +156,8 @@ impl PeerConnection {
             let ft_control = Arc::clone(&ft_control_dc);
             let session_end = Arc::clone(&session_end_dc);
             let input_tx = input_tx_clone.clone();
-            let clipboard_tx = clipboard_in_tx_clone.clone();
+            let clipboard_backend = Arc::clone(&clipboard_backend);
+            let clipboard_stop = Arc::clone(&clipboard_stop_dc);
             let ft_tx = ft_in_tx_clone.clone();
             let quality_tx = quality_tx_dc.clone();
             let cursor_tx = cursor_tx_dc.clone();
@@ -202,15 +210,10 @@ impl PeerConnection {
                         }));
                     }
                     "clipboard" => {
-                        dc.on_message(Box::new(move |msg| {
-                            let tx = clipboard_tx.clone();
-                            let data = msg.data.to_vec();
-                            Box::pin(async move {
-                                if let Ok(text) = std::str::from_utf8(&data) {
-                                    let _ = tx.send(text.to_string()).await;
-                                }
-                            })
-                        }));
+                        let backend = clipboard_backend.lock().ok().and_then(|mut b| b.take());
+                        if let Some(backend) = backend {
+                            crate::clipboard::serve_channel(dc, backend, clipboard_stop);
+                        }
                     }
                     "filetransfer" => {
                         let replies = ft_control.lock().ok().and_then(|mut r| r.take());
@@ -379,11 +382,10 @@ impl PeerConnection {
             pc,
             to_signaling_tx: to_sig_tx,
             from_signaling_rx: Some(to_sig_rx), // receiver for ICE+Answer outbound to signaling
-            clipboard_in_rx: Some(clipboard_in_rx),
-            clipboard_out_tx,
             ft_in_tx,
             security_code: Arc::new(std::sync::Mutex::new(None)),
             session_end,
+            clipboard_stop,
             video_task,
         })
     }
@@ -423,6 +425,7 @@ impl PeerConnection {
     /// renegotiate DTLS with a reconnecting browser → no video).
     pub async fn close(&self) -> Result<()> {
         self.session_end.send_replace(true);
+        self.clipboard_stop.store(true, std::sync::atomic::Ordering::Release);
         self.pc.close().await?;
         Ok(())
     }
@@ -434,6 +437,7 @@ impl Drop for PeerConnection {
         // leave an orphan H.264 encoder running.
         self.video_task.abort();
         self.session_end.send_replace(true);
+        self.clipboard_stop.store(true, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -588,6 +592,7 @@ mod tests {
             crate::permissions::Permissions::default(),
             crate::HostMode::User,
             Arc::new(crate::session_gate::SessionGate::default()),
+            crate::clipboard::testing::FakeClipboard::default().factory(),
         )
         .await;
         assert!(
@@ -612,7 +617,7 @@ mod tests {
         let (ctx, _crx) = tokio::sync::watch::channel((0.5_f32, 0.5_f32));
         let (pty_out, _pty_out_rx) = tokio::sync::broadcast::channel::<Vec<u8>>(16);
         let (pty_in_tx, _pty_in_rx) = tokio::sync::mpsc::channel::<crate::terminal::ClientMsg>(16);
-        let permissions = Permissions { input: true, file_transfer, terminal: true };
+        let permissions = Permissions { input: true, file_transfer, terminal: true, clipboard: true };
         let pc = PeerConnection::new(
             crate::mode::SessionMode::Gui,
             frame_rx,
@@ -625,6 +630,7 @@ mod tests {
             permissions,
             crate::HostMode::User,
             Arc::new(crate::session_gate::SessionGate::default()),
+            crate::clipboard::testing::FakeClipboard::default().factory(),
         )
         .await
         .expect("PeerConnection should construct regardless of the file_transfer permission");
@@ -703,7 +709,7 @@ mod tests {
     #[test]
     fn input_denial_is_specific_to_input() {
         let only_input_denied =
-            Permissions { input: false, file_transfer: true, terminal: true };
+            Permissions { input: false, file_transfer: true, terminal: true, clipboard: true };
         assert!(!label_allowed("input", only_input_denied));
         assert!(label_allowed("filetransfer", only_input_denied));
         assert!(label_allowed("terminal", only_input_denied));
@@ -712,7 +718,7 @@ mod tests {
     #[test]
     fn file_transfer_denial_is_specific_to_file_transfer() {
         let only_file_transfer_denied =
-            Permissions { input: true, file_transfer: false, terminal: true };
+            Permissions { input: true, file_transfer: false, terminal: true, clipboard: true };
         assert!(label_allowed("input", only_file_transfer_denied));
         assert!(!label_allowed("filetransfer", only_file_transfer_denied));
         assert!(label_allowed("terminal", only_file_transfer_denied));
@@ -721,27 +727,40 @@ mod tests {
     #[test]
     fn terminal_denial_is_specific_to_terminal() {
         let only_terminal_denied =
-            Permissions { input: true, file_transfer: true, terminal: false };
+            Permissions { input: true, file_transfer: true, terminal: false, clipboard: true };
         assert!(label_allowed("input", only_terminal_denied));
         assert!(label_allowed("filetransfer", only_terminal_denied));
         assert!(!label_allowed("terminal", only_terminal_denied));
     }
 
     #[test]
+    fn clipboard_denial_is_specific_to_clipboard() {
+        let only_clipboard_denied =
+            Permissions { input: true, file_transfer: true, terminal: true, clipboard: false };
+        assert!(!label_allowed("clipboard", only_clipboard_denied));
+        assert!(label_allowed("input", only_clipboard_denied));
+        assert!(label_allowed("filetransfer", only_clipboard_denied));
+        assert!(label_allowed("terminal", only_clipboard_denied));
+        let only_input_denied =
+            Permissions { input: false, file_transfer: true, terminal: true, clipboard: true };
+        assert!(label_allowed("clipboard", only_input_denied));
+    }
+
+    #[test]
     fn ungated_labels_are_always_allowed() {
         // Quality control and the cursor feed are not permissions; denying
         // everything must not take them down too.
-        let nothing = Permissions { input: false, file_transfer: false, terminal: false };
+        let nothing =
+            Permissions { input: false, file_transfer: false, terminal: false, clipboard: false };
         assert!(label_allowed("control", nothing));
         assert!(label_allowed("cursor", nothing));
-        assert!(label_allowed("clipboard", nothing));
         assert!(label_allowed("something-new", nothing));
     }
 
     #[test]
     fn permitting_everything_allows_every_gated_label() {
-        let all = Permissions { input: true, file_transfer: true, terminal: true };
-        for label in ["input", "filetransfer", "terminal"] {
+        let all = Permissions { input: true, file_transfer: true, terminal: true, clipboard: true };
+        for label in ["input", "filetransfer", "terminal", "clipboard"] {
             assert!(label_allowed(label, all), "{label} should be allowed");
         }
     }
@@ -795,6 +814,29 @@ mod tests {
         Arc<webrtc::data_channel::RTCDataChannel>,
         tokio::sync::mpsc::Receiver<InputEvent>,
     ) {
+        open_viewer_channel_with_clipboard(
+            permissions,
+            mode,
+            host_mode,
+            label,
+            crate::clipboard::testing::FakeClipboard::default().factory(),
+        )
+        .await
+    }
+
+    /// `open_viewer_channel`, with the host clipboard the agent will use.
+    async fn open_viewer_channel_with_clipboard(
+        permissions: Permissions,
+        mode: crate::mode::SessionMode,
+        host_mode: crate::HostMode,
+        label: &str,
+        clipboard: crate::clipboard::BackendFactory,
+    ) -> (
+        Arc<RTCPeerConnection>,
+        Arc<PeerConnection>,
+        Arc<webrtc::data_channel::RTCDataChannel>,
+        tokio::sync::mpsc::Receiver<InputEvent>,
+    ) {
         let viewer_pc = new_viewer_peer_connection().await;
 
         let (_frame_tx, frame_rx) =
@@ -817,6 +859,7 @@ mod tests {
             permissions,
             host_mode,
             Arc::new(crate::session_gate::SessionGate::default()),
+            clipboard,
         )
         .await
         .expect("agent PeerConnection should construct");
@@ -922,6 +965,7 @@ mod tests {
             input: input_allowed,
             file_transfer: false,
             terminal: false,
+            clipboard: false,
         };
         let (_viewer_pc, _agent_pc, dc_viewer, mut input_rx) = open_viewer_channel(
             permissions,
@@ -971,6 +1015,7 @@ mod tests {
             input: false,
             file_transfer: true,
             terminal: false,
+            clipboard: false,
         };
         let (_viewer_pc, _agent_pc, dc_viewer, _input_rx) = open_viewer_channel(
             permissions,
@@ -1008,7 +1053,8 @@ mod tests {
     /// may keep the worker, the channel or its buffer alive.
     #[tokio::test]
     async fn ending_the_session_ends_the_file_transfer_worker() {
-        let permissions = Permissions { input: false, file_transfer: true, terminal: false };
+        let permissions =
+            Permissions { input: false, file_transfer: true, terminal: false, clipboard: false };
         let (viewer_pc, agent_pc, dc_viewer, _input_rx) = open_viewer_channel(
             permissions,
             crate::mode::SessionMode::Terminal,
@@ -1054,5 +1100,159 @@ mod tests {
             ended.is_ok(),
             "the file-transfer worker is still running after the session ended"
         );
+    }
+
+    // --- Clipboard sync over a real data channel ---
+
+    /// Waits up to `secs` for `cond`.
+    async fn eventually(secs: u64, mut cond: impl FnMut() -> bool) -> bool {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(secs);
+        while tokio::time::Instant::now() < deadline {
+            if cond() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        cond()
+    }
+
+    fn clipboard_only(clipboard: bool) -> Permissions {
+        Permissions { input: false, file_transfer: false, terminal: false, clipboard }
+    }
+
+    #[tokio::test]
+    async fn clipboard_text_from_the_viewer_lands_on_the_host_clipboard() {
+        let fake = crate::clipboard::testing::FakeClipboard::with_text("old");
+        let (_viewer_pc, _agent_pc, dc_viewer, _input_rx) = open_viewer_channel_with_clipboard(
+            clipboard_only(true),
+            crate::mode::SessionMode::Terminal,
+            crate::HostMode::User,
+            "clipboard",
+            fake.factory(),
+        )
+        .await;
+        // Long enough to need several chunks.
+        let text = "copied in the viewer ".repeat(2_000);
+        for m in crate::clipboard::protocol::encode_text(1, &text) {
+            dc_viewer.send_text(m).await.expect("send chunk");
+        }
+        assert!(
+            eventually(5, || fake.writes() == vec![text.clone()]).await,
+            "host clipboard writes: {:?}",
+            fake.writes().iter().map(|w| w.len()).collect::<Vec<_>>()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_host_clipboard_change_reaches_the_viewer() {
+        let fake = crate::clipboard::testing::FakeClipboard::with_text("before the session");
+        let (_viewer_pc, _agent_pc, dc_viewer, _input_rx) = open_viewer_channel_with_clipboard(
+            clipboard_only(true),
+            crate::mode::SessionMode::Terminal,
+            crate::HostMode::User,
+            "clipboard",
+            fake.factory(),
+        )
+        .await;
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(16);
+        dc_viewer.on_message(Box::new(move |msg| {
+            let tx = tx.clone();
+            let text = String::from_utf8_lossy(&msg.data).to_string();
+            Box::pin(async move {
+                let _ = tx.send(text).await;
+            })
+        }));
+        assert!(eventually(5, || fake.opened() == 1).await, "the worker never started");
+        fake.set("copied on the host");
+
+        let mut r = crate::clipboard::protocol::Reassembler::default();
+        let got = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let m = rx.recv().await.expect("viewer channel closed");
+                if let crate::clipboard::protocol::Received::Text(t) = r.push(&m) {
+                    return t;
+                }
+            }
+        })
+        .await
+        .expect("the host's copy never reached the viewer");
+        assert_eq!(got, "copied on the host", "and the pre-session text was never sent");
+    }
+
+    #[tokio::test]
+    async fn a_denied_clipboard_channel_never_touches_the_host_clipboard() {
+        let fake = crate::clipboard::testing::FakeClipboard::with_text("host secret");
+        let (_viewer_pc, _agent_pc, dc_viewer, _input_rx) = open_viewer_channel_with_clipboard(
+            clipboard_only(false),
+            crate::mode::SessionMode::Terminal,
+            crate::HostMode::User,
+            "clipboard",
+            fake.factory(),
+        )
+        .await;
+        let (closed_tx, closed_rx) = tokio::sync::oneshot::channel::<()>();
+        let closed_tx = std::sync::Mutex::new(Some(closed_tx));
+        dc_viewer.on_close(Box::new(move || {
+            if let Some(tx) = closed_tx.lock().unwrap().take() {
+                let _ = tx.send(());
+            }
+            Box::pin(async {})
+        }));
+        for m in crate::clipboard::protocol::encode_text(1, "from the viewer") {
+            let _ = dc_viewer.send_text(m).await;
+        }
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(5), closed_rx).await.is_ok(),
+            "the agent did not close the denied clipboard channel"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(fake.opened(), 0, "a denied session opened the host clipboard");
+        assert!(fake.writes().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ending_the_session_stops_the_clipboard_worker() {
+        let fake = crate::clipboard::testing::FakeClipboard::with_text("old");
+        let (viewer_pc, agent_pc, _dc_viewer, _input_rx) = open_viewer_channel_with_clipboard(
+            clipboard_only(true),
+            crate::mode::SessionMode::Terminal,
+            crate::HostMode::User,
+            "clipboard",
+            fake.factory(),
+        )
+        .await;
+        assert!(eventually(5, || fake.opened() == 1).await, "the worker never started");
+        agent_pc.close().await.expect("agent close");
+        drop(agent_pc);
+        let _ = viewer_pc.close().await;
+        assert!(
+            eventually(5, || fake.closed() == 1).await,
+            "the clipboard worker is still polling after the session ended"
+        );
+    }
+
+    #[tokio::test]
+    async fn one_worker_per_session_however_many_clipboard_channels() {
+        let fake = crate::clipboard::testing::FakeClipboard::with_text("old");
+        let (viewer_pc, _agent_pc, _dc_viewer, _input_rx) = open_viewer_channel_with_clipboard(
+            clipboard_only(true),
+            crate::mode::SessionMode::Terminal,
+            crate::HostMode::User,
+            "clipboard",
+            fake.factory(),
+        )
+        .await;
+        let second = viewer_pc.create_data_channel("clipboard", None).await.unwrap();
+        let (open_tx, open_rx) = tokio::sync::oneshot::channel::<()>();
+        let open_tx = std::sync::Mutex::new(Some(open_tx));
+        second.on_open(Box::new(move || {
+            if let Some(tx) = open_tx.lock().unwrap().take() {
+                let _ = tx.send(());
+            }
+            Box::pin(async {})
+        }));
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), open_rx).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(fake.opened(), 1);
     }
 }

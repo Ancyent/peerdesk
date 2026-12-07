@@ -66,9 +66,9 @@ describe('PermissionsSettings', () => {
     expect(findByText('settings:permissions.items.blockUserInput.label')).toBeNull();
   });
 
-  it('keeps the three that are enforced, each with a switch per profile', () => {
+  it('keeps the four that are enforced, each with a switch per profile', () => {
     render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} />);
-    for (const key of ['keyboardMouse', 'fileTransfer', 'terminal']) {
+    for (const key of ['keyboardMouse', 'clipboard', 'fileTransfer', 'terminal']) {
       expect(findByText(`settings:permissions.items.${key}.label`)).not.toBeNull();
       expect(toggle(key, 'attended')).toBeTruthy();
       expect(toggle(key, 'unattended')).toBeTruthy();
@@ -137,18 +137,28 @@ describe('PermissionsSettings', () => {
     });
   });
 
-  it('shows clipboard and audio, but marks them not yet enforced', () => {
+  it('marks only audio as not yet enforced', () => {
     render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} />);
-    expect(findByText('settings:permissions.items.clipboard.label')).not.toBeNull();
     expect(findByText('settings:permissions.items.audio.label')).not.toBeNull();
-    expect(findAllByText('settings:permissions.notYetActive')).toHaveLength(2);
+    expect(findAllByText('settings:permissions.notYetActive')).toHaveLength(1);
+    expect(findByText('settings:permissions.items.clipboard.desc')).not.toBeNull();
+  });
+
+  it('lets the host turn clipboard sync off in either profile, now that the agent enforces it', () => {
+    const updateSetting = vi.fn();
+    render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={updateSetting} />);
+    click(toggle('clipboard', 'unattended'));
+    expect(updateSetting).toHaveBeenCalledWith('allow_clipboard', false);
+    click(toggle('clipboard', 'attended'));
+    expect(updateSetting).toHaveBeenCalledWith('attended_permissions', {
+      ...DEFAULT_SETTINGS.attended_permissions,
+      allow_clipboard: !DEFAULT_SETTINGS.attended_permissions.allow_clipboard,
+    });
   });
 
   it('does not fire updateSetting when a pending toggle is clicked, in either profile', () => {
     const updateSetting = vi.fn();
     render(<PermissionsSettings settings={DEFAULT_SETTINGS} updateSetting={updateSetting} />);
-    click(toggle('clipboard', 'attended'));
-    click(toggle('clipboard', 'unattended'));
     click(toggle('audio', 'attended'));
     click(toggle('audio', 'unattended'));
     expect(updateSetting).not.toHaveBeenCalled();

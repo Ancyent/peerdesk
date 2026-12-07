@@ -52,5 +52,32 @@
   "terminal": {
     "disabledTitle": "Terminal access is turned off",
     "disabledBody": "The host has disabled terminal access on this machine, so there is no shell to show. Ask them to allow it in PeerDesk settings."
+  },
+  "clipboard": {
+    "button": "Clipboard",
+    "buttonTitle": "Clipboard sync with the remote machine",
+    "pendingTitle": "Text copied on the remote machine is waiting: open to copy it here",
+    "title": "Clipboard",
+    "close": "Close",
+    "autoOn": "Automatic sync is on: copy on one machine, paste on the other.",
+    "autoPrompt": "Allow clipboard access so copied text syncs automatically.",
+    "allow": "Allow",
+    "autoUnsupported": "This browser cannot sync the clipboard automatically. Text copied on the remote machine still appears below; use the box to send text to it.",
+    "autoDenied": "Clipboard access is blocked for this site. Allow it in the browser's site settings, or use the boxes below.",
+    "fromRemote": "From the remote machine",
+    "nothingYet": "Nothing copied on the remote machine yet.",
+    "chars": "Characters: {{count}}",
+    "copy": "Copy here",
+    "copied": "Copied",
+    "copyFailed": "Could not write to this computer's clipboard.",
+    "pending": "Not on this computer's clipboard yet: click Copy here.",
+    "toRemote": "To the remote machine",
+    "placeholder": "Paste or type text to send",
+    "send": "Send",
+    "sendClipboard": "Send my clipboard",
+    "sent": "Sent",
+    "readFailed": "Could not read this computer's clipboard.",
+    "remoteTooLarge": "The remote clipboard is too large to sync ({{size}}; the limit is {{limit}}).",
+    "localTooLarge": "That text is too large to send ({{size}}; the limit is {{limit}})."
   }
 }

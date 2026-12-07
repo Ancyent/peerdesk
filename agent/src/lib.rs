@@ -1,11 +1,10 @@
 pub mod api_client;
-// Audio (cpal/ALSA) and clipboard (arboard/X11) are GUI-host capabilities; gate
-// them out of the headless build so it links no ALSA/X11 libs. Neither is called
-// by the CLI agent's run loop — the desktop host (default features) keeps them.
+// Audio (cpal/ALSA) is a GUI-host capability; gate it out of the headless build
+// so it links no ALSA libs. The clipboard module stays: its protocol and sync
+// logic are plain Rust, and only its arboard backend is feature-gated.
 #[cfg(feature = "gui-capture")]
 pub mod audio;
 pub mod capture;
-#[cfg(feature = "gui-capture")]
 pub mod clipboard;
 pub mod config;
 pub mod cursor;
@@ -143,6 +142,7 @@ fn session_announcements(
             file_transfer: permissions.file_transfer,
             terminal: permissions.terminal,
             profile,
+            clipboard: permissions.clipboard,
         },
     ]
 }
@@ -158,6 +158,22 @@ fn session_grant(
 ) -> (crate::config::PermissionProfile, crate::permissions::Permissions) {
     let profile = crate::permissions::select_profile(password);
     (profile, profiles.get(profile))
+}
+
+/// The host's permissions narrowed to what this session can actually serve.
+///
+/// Clipboard sync needs a clipboard, which only a GUI session has: a terminal
+/// session (headless host, or the headless build) has no display to own one.
+/// Narrowing here — once, before anything is announced or wired — keeps the
+/// announcement, the data-channel gate and the worker in agreement.
+fn session_permissions(
+    session_mode: crate::mode::SessionMode,
+    host: crate::permissions::Permissions,
+) -> crate::permissions::Permissions {
+    crate::permissions::Permissions {
+        clipboard: host.clipboard && session_mode == crate::mode::SessionMode::Gui,
+        ..host
+    }
 }
 
 /// Write the public status file and re-open it to Users (the tmp+rename in
@@ -807,14 +823,16 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 // itself even if the host flips a toggle while it is being set up.
                 // The profile is the one this run's password selects; every
                 // gate below (data-channel labels, the shell, the announcement)
-                // takes this one value.
-                let (session_profile, session_permissions) =
+                // takes this one value, narrowed to what this session can serve.
+                let (session_profile, granted) =
                     session_grant(&permissions_rx.borrow(), agent_cfg.password_kind);
+                let session_permissions = session_permissions(session_mode, granted);
                 info!(
                     profile = ?session_profile,
                     input = session_permissions.input,
                     file_transfer = session_permissions.file_transfer,
                     terminal = session_permissions.terminal,
+                    clipboard = session_permissions.clipboard,
                     "session permissions"
                 );
                 // Announce the session mode so the viewer renders the right surface
@@ -898,6 +916,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     session_permissions,
                     agent_cfg.host_mode,
                     std::sync::Arc::clone(&session_active),
+                    crate::clipboard::system_backend(),
                 )
                 .await
                 {
@@ -987,16 +1006,17 @@ mod announcement_tests {
 
     const U: PermissionProfile = PermissionProfile::Unattended;
 
-    fn capabilities_in(msgs: &[SignalingMessage]) -> (bool, bool, bool) {
+    fn capabilities_in(msgs: &[SignalingMessage]) -> (bool, bool, bool, bool) {
         for m in msgs {
             if let SignalingMessage::Capabilities {
                 input,
                 file_transfer,
                 terminal,
+                clipboard,
                 ..
             } = m
             {
-                return (*input, *file_transfer, *terminal);
+                return (*input, *file_transfer, *terminal, *clipboard);
             }
         }
         panic!(
@@ -1041,14 +1061,14 @@ mod announcement_tests {
     #[test]
     fn a_session_admitted_with_the_generated_password_gets_the_attended_profile() {
         let msgs = announce(PasswordKind::Generated);
-        assert_eq!(capabilities_in(&msgs), (false, false, false));
+        assert_eq!(capabilities_in(&msgs), (false, false, false, false));
         assert_eq!(profile_in(&msgs), PermissionProfile::Attended);
     }
 
     #[test]
     fn a_session_admitted_with_a_permanent_password_gets_the_unattended_profile() {
         let msgs = announce(PasswordKind::Permanent);
-        assert_eq!(capabilities_in(&msgs), (true, true, true));
+        assert_eq!(capabilities_in(&msgs), (true, true, true, true));
         assert_eq!(profile_in(&msgs), PermissionProfile::Unattended);
     }
 
@@ -1062,6 +1082,10 @@ mod announcement_tests {
         tx.send(changed).unwrap();
         let (_, p) = session_grant(&rx.borrow(), PasswordKind::Generated);
         assert!(p.file_transfer);
+    }
+
+    fn only(input: bool, file_transfer: bool, terminal: bool, clipboard: bool) -> Permissions {
+        Permissions { input, file_transfer, terminal, clipboard }
     }
 
     #[test]
@@ -1086,44 +1110,54 @@ mod announcement_tests {
     #[test]
     fn each_capability_is_announced_under_its_own_name() {
         // Guards against a TRANSPOSITION, which is silent: the viewer gets
-        // three plausible booleans attached to the wrong three capabilities,
-        // hides the control the host allowed and offers the one it denied.
+        // plausible booleans attached to the wrong capabilities, hides the
+        // control the host allowed and offers the one it denied.
         //
-        // Three booleans cannot all differ, so no single case can catch every
+        // The booleans cannot all differ, so no single case can catch every
         // swap. One-hot per capability can: swapping any two fields moves the
-        // single `true` in at least one of these three cases.
-        let only_input = Permissions {
-            input: true,
-            file_transfer: false,
-            terminal: false,
-        };
+        // single `true` in at least one of these cases.
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only_input, U)),
-            (true, false, false),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(true, false, false, false), U)),
+            (true, false, false, false),
             "input announced as something else"
         );
-
-        let only_files = Permissions {
-            input: false,
-            file_transfer: true,
-            terminal: false,
-        };
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only_files, U)),
-            (false, true, false),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, true, false, false), U)),
+            (false, true, false, false),
             "file transfer announced as something else"
         );
-
-        let only_terminal = Permissions {
-            input: false,
-            file_transfer: false,
-            terminal: true,
-        };
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Terminal, only_terminal, U)),
-            (false, false, true),
+            capabilities_in(&session_announcements(
+                SessionMode::Terminal,
+                only(false, false, true, false),
+                U
+            )),
+            (false, false, true, false),
             "the terminal announced as something else"
         );
+        assert_eq!(
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, true), U)),
+            (false, false, false, true),
+            "the clipboard announced as something else"
+        );
+    }
+
+    #[test]
+    fn a_gui_session_keeps_the_hosts_clipboard_permission() {
+        let on = super::session_permissions(SessionMode::Gui, Permissions::default());
+        assert!(on.clipboard);
+        let off = super::session_permissions(SessionMode::Gui, only(true, true, true, false));
+        assert!(!off.clipboard);
+    }
+
+    #[test]
+    fn a_terminal_session_never_offers_the_clipboard() {
+        // No display, no clipboard: announcing it would draw a control whose
+        // worker can only fail.
+        let p = super::session_permissions(SessionMode::Terminal, Permissions::default());
+        assert!(!p.clipboard);
+        assert!(p.input && p.file_transfer && p.terminal, "nothing else is narrowed");
+        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U)).3);
     }
 
     #[test]
@@ -1160,6 +1194,7 @@ mod agent_cfg_tests {
         assert!(p.input);
         assert!(p.file_transfer);
         assert!(p.terminal);
+        assert!(p.clipboard);
     }
 
     #[test]
@@ -1168,6 +1203,7 @@ mod agent_cfg_tests {
             input: false,
             file_transfer: false,
             terminal: false,
+            clipboard: false,
         };
         let (tx, rx) = tokio::sync::watch::channel(crate::permissions::Profiles::default());
         let cfg = AgentConfig { permissions: rx, ..AgentConfig::default() };

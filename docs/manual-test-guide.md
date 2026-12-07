@@ -172,6 +172,14 @@ Click once on the video for focus, then:
 
 ## Section 6 — Clipboard (Bidirectional Copy-Paste)
 
+Clipboard sync covers **text only** (up to 1 MB). Images and files on the
+clipboard are not synced — use File transfer for files. The host can turn it
+off in the desktop app under **Settings → Permissions → Clipboard sync**; the
+viewer then shows no clipboard button.
+
+Text the host had copied *before* you connected is never sent to you; only
+what is copied during the session.
+
 ### 6.1 Local → Remote
 
 1. Copy some text on your local machine (`Ctrl+C`)
@@ -179,11 +187,36 @@ Click once on the video for focus, then:
 3. `Ctrl+V` into a text field on the remote
 4. ✅ The text appears on the remote screen
 
+In the **desktop viewer** this works automatically. In a **browser**:
+- Chrome / Edge: the first `Ctrl+V` makes the browser ask to see your
+  clipboard — allow it (or click **Clipboard → Allow** in the session
+  controls). From then on sync is automatic. The very first paste may still
+  paste the remote's old clipboard; press `Ctrl+V` again.
+- Firefox / Safari: the browser does not let the page read the clipboard on
+  its own. Open **Clipboard** in the session controls, paste your text into
+  the box (or click **Send my clipboard**) and press **Send**, then `Ctrl+V`
+  on the remote.
+
 ### 6.2 Remote → Local
 
 1. On the remote screen, select and copy text (`Ctrl+C`)
 2. On your machine, `Ctrl+V` into a text field
 3. ✅ The text from the remote appears locally
+
+If the browser refused to write the clipboard (it can require a click first),
+the **Clipboard** button shows a yellow dot: click anywhere in the remote
+screen, or open the panel and press **Copy here**.
+
+### 6.3 Host notes
+
+- **Windows service install:** sync uses the clipboard of the user signed in
+  at the console. It pauses while the lock, sign-in or UAC screen is shown.
+- **Linux:** sync uses the X11 clipboard. On a Wayland session it goes
+  through XWayland: copies made in X11 apps always sync; copies made in
+  native Wayland apps sync only if the compositor shares them with XWayland
+  (GNOME and KDE normally do).
+- A clipboard larger than 1 MB is not synced; the viewer's Clipboard panel
+  says so.
 
 ---
 
