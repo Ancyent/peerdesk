@@ -469,6 +469,13 @@ pub struct AppSettings {
     /// the shared struct only so the desktop can persist it via save_settings.
     #[serde(default)]
     pub language: String,
+    /// Where the desktop viewer docks its in-session toolbar: "top", "left",
+    /// "bottom" or "right". Like `language`, a desktop-only preference that
+    /// rides on the shared struct so `save_settings` keeps it; the agent never
+    /// reads it. A file written before this field existed loads as "top", the
+    /// toolbar's position until then.
+    #[serde(default = "default_toolbar_position")]
+    pub toolbar_position: String,
 }
 
 fn default_true() -> bool {
@@ -482,6 +489,9 @@ fn default_codec() -> String {
 }
 fn default_view() -> String {
     "fit".into()
+}
+fn default_toolbar_position() -> String {
+    "top".into()
 }
 
 impl Default for AppSettings {
@@ -508,6 +518,7 @@ impl Default for AppSettings {
             minimize_to_tray: true,
             auto_update: true,
             language: String::new(),
+            toolbar_position: default_toolbar_position(),
         }
     }
 }
@@ -1051,6 +1062,30 @@ mod tests {
         let loaded = AppSettings::load(&path).unwrap();
         assert!(!loaded.allow_file_transfer);
         assert!(!loaded.allow_terminal);
+    }
+
+    #[test]
+    fn toolbar_position_defaults_to_top_for_an_older_file() {
+        // Written before the setting existed: the desktop toolbar was always
+        // docked to the top, and loading must keep it there.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("peerdesk-settings.json");
+        std::fs::write(&path, r#"{ "settings_version": 1, "language": "ro" }"#).unwrap();
+        let loaded = AppSettings::load(&path).unwrap();
+        assert_eq!(loaded.toolbar_position, "top");
+        assert_eq!(AppSettings::default().toolbar_position, "top");
+    }
+
+    #[test]
+    fn toolbar_position_survives_a_save_and_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("peerdesk-settings.json");
+        let s = AppSettings {
+            toolbar_position: "right".into(),
+            ..AppSettings::default()
+        };
+        s.save(&path).unwrap();
+        assert_eq!(AppSettings::load(&path).unwrap().toolbar_position, "right");
     }
 
     #[test]
