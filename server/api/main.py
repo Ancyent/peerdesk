@@ -1,13 +1,15 @@
 import asyncio
 import contextlib
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import release_cache
+import theme_store
 from routers import (
     auth, machines, users, turn, totp, branding, companies, locations, groups,
-    tokens, api_keys, releases, team, account_settings,
+    tokens, api_keys, releases, team, account_settings, themes,
 )
 
 
@@ -18,6 +20,14 @@ async def lifespan(app: FastAPI):
     # With a local builder owning the cache there is nothing to mirror, and a
     # loop that woke up hourly would eventually overwrite the operator's own
     # artifacts with the project's.
+    # A crash mid-upload can leave a staging directory or an incoming archive
+    # on the theme volume; clear the stale ones. Best effort: a missing or
+    # unreadable volume must not stop the API from starting.
+    try:
+        await asyncio.to_thread(theme_store.sweep)
+    except OSError:
+        logging.getLogger(__name__).exception("theme volume sweep failed")
+
     task = None
     if release_cache.mirrors_github():
         task = asyncio.create_task(release_cache.refresh_loop(), name="release-refresh")
@@ -52,6 +62,7 @@ app.include_router(api_keys.router)
 app.include_router(releases.router)
 app.include_router(team.router)
 app.include_router(account_settings.router)
+app.include_router(themes.router)
 
 
 @app.get("/health")
