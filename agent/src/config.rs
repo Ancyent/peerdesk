@@ -238,10 +238,15 @@ impl Config {
                 }
             }
         }
-        // Populate hmac_key if missing (upgrade path for existing configs).
-        // Skip when password is empty (e.g. the Tauri desktop passes ""), so we
-        // never overwrite an existing key with one derived from "".
-        if cfg.hmac_key.is_none() && !password.is_empty() {
+        // Populate hmac_key if missing (upgrade path for existing configs), but
+        // only from the password the config actually holds. Callers pass a
+        // freshly generated candidate for the new-config case (the desktop app
+        // passes a new one on every start), and an HMAC derived from that
+        // would never match what viewers type: they know the bcrypt'd one.
+        if cfg.hmac_key.is_none()
+            && !password.is_empty()
+            && bcrypt::verify(password, &cfg.password_hash).unwrap_or(false)
+        {
             cfg.hmac_key = Some(derive_hmac_key(password));
         }
 
@@ -879,6 +884,44 @@ mod tests {
             Some("https://api.example.com")
         );
         assert_eq!(loaded.api_key.as_deref(), Some("tok123"));
+    }
+
+    /// A config written before HMAC keys existed: a bcrypt hash and no key.
+    fn pre_hmac_config(path: &Path, real_password: &str) {
+        Config {
+            peer_id: "123456789".into(),
+            password_hash: bcrypt::hash(real_password, 4).unwrap(),
+            server_url: None,
+            api_key: None,
+            pending_token: None,
+            hmac_key: None,
+            auto_update: None,
+            update_check_interval: None,
+            update_policy_explicit: false,
+        }
+        .save(path)
+        .unwrap();
+    }
+
+    #[test]
+    fn a_missing_hmac_key_is_not_derived_from_a_password_the_config_does_not_hold() {
+        // The desktop app passes a freshly generated candidate on every start.
+        // A key derived from it would never match the password viewers know.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        pre_hmac_config(&path, "the real one");
+        let cfg = Config::load_or_create(&path, "fresh-candidate", None, None).unwrap();
+        assert_eq!(cfg.hmac_key, None);
+        assert_eq!(Config::load(&path).unwrap().hmac_key, None);
+    }
+
+    #[test]
+    fn a_missing_hmac_key_is_derived_from_the_config_s_own_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        pre_hmac_config(&path, "the real one");
+        let cfg = Config::load_or_create(&path, "the real one", None, None).unwrap();
+        assert_eq!(cfg.hmac_key, Some(derive_hmac_key("the real one")));
     }
 
     #[test]

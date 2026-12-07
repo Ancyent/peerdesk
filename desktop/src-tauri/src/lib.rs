@@ -557,9 +557,17 @@ async fn start_embedded(
 
     let was_new = !config_path.exists();
     let generated = generate_simple_password();
+    // For an existing config the password argument is only used to fill in a
+    // missing HMAC key, and only if it is the config's real password: the one
+    // on screen is the best candidate, a fresh one never matches.
+    let candidate = if was_new {
+        generated.clone()
+    } else {
+        read_visible_password().unwrap_or_else(|| generated.clone())
+    };
     let cfg = match Config::load_or_create(
         &config_path,
-        &generated,
+        &candidate,
         std::env::var("PEERDESK_SERVER").ok().as_deref(),
         std::env::var("API_KEY")
             .ok()
