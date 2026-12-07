@@ -57,3 +57,34 @@ and present that to signaling instead, so the access token never leaves the API
 connection. That was considered and set aside as more moving parts than the risk
 warranted; it remains the upgrade path if signaling ever runs somewhere less
 trusted than the API.
+
+## Connect tickets: what signaling can and cannot be trusted with
+
+**Status:** accepted, 2026-12-07 (team access, enforcement at connect).
+
+The API signs a 60-second, single-use connect ticket, bound to the user, the
+account and the target peer, only when that user's grants allow the machine.
+Signaling verifies it with `CONNECT_TICKET_SECRET`, a secret separate from
+`JWT_SECRET`. Whoever holds that secret can mint tickets, so a compromise of the
+signaling service bypasses grants. It cannot bypass the machine password, which
+is still checked first and still travels to the agent, and it cannot forge
+access tokens. Rotating the secret means setting a new value on both services
+and recreating them; tickets in flight simply fail and are fetched again.
+
+Signaling asks the API, for a join that arrives without a ticket, whether the
+peer is an enrolled machine (`GET /internal/peers/{peer_id}`). That call is
+authenticated with a key derived from the secret, never the secret itself, and
+answers 404 to anything else; nginx does not route `/api/internal/` at all. With
+the docker-compose.no-nginx.yml layout the API port is public, so the derived
+key is the only guard there.
+
+Two properties are deliberate. Refusals happen after the password check, so a
+`ticket_required` answer never tells someone without the password that a peer
+belongs to an account. And while enforcement is on, a ticketless join whose
+target cannot be classified (API down) is refused rather than admitted: an
+outage must not switch enforcement off.
+
+Accepted gaps: revoking a grant ends new connections within one ticket lifetime
+(60 seconds) and does not cut a session already open; a standalone host that no
+account has enrolled is outside the scheme by design and remains protected by
+its password alone.
