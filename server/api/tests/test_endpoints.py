@@ -154,7 +154,9 @@ async def test_get_branding_public(client):
     assert r.status_code == 200
     data = r.json()
     assert data["brand_name"] == "PeerDesk"
-    assert data["accent_color"] == "#2563eb"
+    # The built-in theme's accent: nothing overrides it on a fresh install.
+    assert data["accent_color"] == "#22c5b0"
+    assert data["overrides"] == {"brand_name": None, "logo_data_url": None, "accent_color": None}
     assert "logo_data_url" in data
 
 

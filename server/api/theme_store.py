@@ -183,6 +183,18 @@ def file_path(account_id: str, storage_key: str, name: str) -> Path | None:
     return account_dir.joinpath(storage_key, FILES_DIR, *name.split("/"))
 
 
+def source_path(account_id: str, storage_key: str) -> Path | None:
+    """Where a theme's retained source archive lives, or None if a segment is
+    not a safe path segment. Never served; read only to validate it again."""
+    try:
+        account_dir = _account_dir(account_id)
+    except ValueError:
+        return None
+    if not isinstance(storage_key, str) or not STORAGE_KEY_RE.fullmatch(storage_key):
+        return None
+    return account_dir / storage_key / SOURCE_ARCHIVE
+
+
 # --- writing ----------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -376,3 +388,62 @@ def sweep(now: float | None = None) -> None:
         for entry in account_dir.iterdir():
             if entry.name.startswith((STAGING_PREFIX, TRASH_PREFIX)) and stale(entry):
                 shutil.rmtree(entry, ignore_errors=True)
+
+
+def sweep_orphans(known: set[tuple[str, str]], now: float | None = None) -> list[str]:
+    """Remove theme directories no database row points at.
+
+    `known` is every (account_id, storage_key) pair the themes table holds.
+    A directory is an orphan when its name is a storage key and the pair is
+    not known: a crash between the rename into place and the commit, an old
+    directory whose removal failed after a replace, or the files of an account
+    that was deleted (the rows cascade, the volume does not).
+
+    Deliberately narrow, because this deletes user content:
+      - only names matching the server's own patterns are considered
+        (ACCOUNT_ID_RE for the account level, STORAGE_KEY_RE below it);
+        anything else on the volume is left alone;
+      - only directories older than STALE_AFTER_SECONDS, so an upload that
+        has renamed its directory into place but not yet committed its row is
+        never touched;
+      - removal goes through remove(), which renames aside first.
+    An account directory this emptied is removed too.
+
+    Returns the removed directories as "<account_id>/<storage_key>".
+    """
+    root = themes_root()
+    if not root.is_dir():
+        return []
+    cutoff = (time.time() if now is None else now) - STALE_AFTER_SECONDS
+    removed: list[str] = []
+
+    for account_dir in sorted(root.iterdir()):
+        account_id = account_dir.name
+        if not ACCOUNT_ID_RE.fullmatch(account_id):
+            continue
+        try:
+            if not stat.S_ISDIR(os.lstat(account_dir).st_mode):
+                continue
+        except FileNotFoundError:
+            continue
+        removed_here = False
+        for entry in sorted(account_dir.iterdir()):
+            key = entry.name
+            if not STORAGE_KEY_RE.fullmatch(key) or (account_id, key) in known:
+                continue
+            try:
+                info = os.lstat(entry)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(info.st_mode) or info.st_mtime >= cutoff:
+                continue
+            remove(account_id, key)
+            removed.append(f"{account_id}/{key}")
+            removed_here = True
+        if removed_here:
+            try:
+                # Succeeds only when nothing at all is left inside.
+                account_dir.rmdir()
+            except OSError:
+                pass
+    return removed
