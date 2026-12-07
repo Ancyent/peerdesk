@@ -2,7 +2,7 @@
   "thisDevice": {
     "title": "Acest dispozitiv",
     "password": "Parolă",
-    "passwordHidden": "•••••• — resetează pentru a seta o parolă vizibilă",
+    "passwordHidden": "•••••• — parolă permanentă (nu se afișează)",
     "show": "Arată",
     "hide": "Ascunde",
     "copyPassword": "Copiază parola",

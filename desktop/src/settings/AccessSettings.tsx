@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { AgentStatus, AppSettings } from '../types';
 import { Toggle } from '../components/Toggle';
+import { PermanentPassword } from './PermanentPassword';
 
 interface Props {
   settings: AppSettings;
@@ -8,13 +9,20 @@ interface Props {
   /** Set when the Windows service hosts this machine: it does not read these
    *  per-user settings, so none are offered. */
   managedByService?: AgentStatus['managed_by_service'];
+  /** Generated password shown on the home screen, if that one is in use. */
+  password?: AgentStatus['password'];
+  passwordSet?: AgentStatus['password_set'];
+  /** Called after a new permanent password was applied. */
+  onPasswordChanged?: () => void;
 }
 
 const SectionTitle = ({ children }: { children: string }) => (
   <div style={{ fontSize: 10, color: '#b3bdca', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid #21262d', textTransform: 'uppercase' }}>{children}</div>
 );
 
-export function AccessSettings({ settings, updateSetting, managedByService = null }: Props) {
+export function AccessSettings({
+  settings, updateSetting, managedByService = null, password = null, passwordSet = null, onPasswordChanged,
+}: Props) {
   const { t } = useTranslation('settings');
 
   const MODES = [
@@ -25,11 +33,24 @@ export function AccessSettings({ settings, updateSetting, managedByService = nul
 
   const title = <div style={{ fontSize: 15, fontWeight: 600, color: '#e6edf3', marginBottom: 20 }}>{t('settings:access.title')}</div>;
 
+  const unattended = (
+    <div>
+      <SectionTitle>{t('settings:access.sectionUnattendedAccess')}</SectionTitle>
+      <PermanentPassword
+        visiblePassword={password}
+        passwordSet={passwordSet}
+        managedByService={managedByService}
+        onChanged={onPasswordChanged}
+      />
+    </div>
+  );
+
   if (managedByService) {
     return (
       <div style={{ padding: '20px 24px' }}>
         {title}
-        <div style={{ fontSize: 12, color: '#b3bdca', padding: '10px 0' }}>{t('home:serviceManaged')}</div>
+        <div style={{ fontSize: 12, color: '#b3bdca', padding: '10px 0', marginBottom: 10 }}>{t('home:serviceManaged')}</div>
+        {unattended}
       </div>
     );
   }
@@ -81,20 +102,7 @@ export function AccessSettings({ settings, updateSetting, managedByService = nul
         </div>
       </div>
 
-      <div>
-        <SectionTitle>{t('settings:access.sectionUnattendedAccess')}</SectionTitle>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-          <div style={{ fontSize: 10, color: '#93a0b2' }}>{t('settings:access.permanentPasswordLabel')}</div>
-          <span style={{ fontSize: 9, fontWeight: 600, color: '#b3bdca', background: '#21262d', border: '1px solid #30363d', borderRadius: 10, padding: '1px 7px' }}>{t('common:comingSoon')}</span>
-        </div>
-        <input
-          type="password"
-          disabled
-          placeholder={t('settings:access.permanentPasswordPlaceholder')}
-          style={{ width: '100%', background: '#1a1f25', border: '1px solid #30363d', borderRadius: 6, padding: '8px 12px', fontSize: 12, color: '#93a0b2', boxSizing: 'border-box', cursor: 'not-allowed' }}
-        />
-        <div style={{ fontSize: 10, color: '#93a0b2', marginTop: 4 }}>{t('settings:access.permanentPasswordNote')}</div>
-      </div>
+      {unattended}
     </div>
   );
 }

@@ -14,7 +14,7 @@ interface Props { onBack: () => void; }
 export function SettingsScreen({ onBack }: Props) {
   const [active, setActive] = useState<Page>('access');
   const { settings, loaded, updateSetting } = useSettingsContext();
-  const { status } = useAgentContext();
+  const { status, refresh } = useAgentContext();
   const { t } = useTranslation(['settings', 'common']);
 
   if (!loaded) return null;
@@ -39,7 +39,7 @@ export function SettingsScreen({ onBack }: Props) {
 
   const content = () => {
     switch (active) {
-      case 'access': return <AccessSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} />;
+      case 'access': return <AccessSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} password={status.password} passwordSet={status.password_set} onPasswordChanged={refresh} />;
       case 'network': return <NetworkSettings />;
       case 'permissions': return <PermissionsSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} />;
       case 'display': return <DisplaySettings settings={settings} updateSetting={updateSetting} />;
