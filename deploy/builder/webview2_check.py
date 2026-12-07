@@ -53,7 +53,33 @@ The comparison is deliberately behavioural, not textual:
 
 What this does NOT check: the `Property` table, where a Property-sourced
 custom action's executable path lives. A defect there has passed this check
-before. Passing is necessary, not sufficient.
+before. Passing is necessary, not sufficient. (`upgrade_differences` reads
+ProductVersion and UpgradeCode from that table, but as the values to check
+the Upgrade rows against, not as something being verified: they only echo
+the `wixl -D` flags.)
+
+Also checked, because it is what makes a failed download safe on an upgrade:
+RemoveExistingProducts must be sequenced at exactly 1501, the number the
+reference installer uses, just inside the install transaction that
+InstallInitialize (1500) opens. There a failure at the download action rolls
+the removal of the previous version back too, which docs/RUNBOOK.md promises
+operators. wixl's default is 1401, outside the transaction, and the .wxs line
+that overrides it can be deleted with every other check here still passing.
+
+`platform_differences` checks the summary information marks the package
+x64. wixl marks it "Intel" unless run with `-a x64`, and an Intel package
+puts the 64-bit viewer under "Program Files (x86)"; the first real install
+on Windows did exactly that while every table check here passed.
+
+`payload_differences` checks the File table carries WebView2Loader.dll,
+which the windows-gnu viewer imports and cannot start without.
+
+`upgrade_differences` checks the other half of an upgrade, the Upgrade and
+LaunchCondition tables: that an install finds every older or same-version
+copy carrying our UpgradeCode and replaces it, and that it refuses to run
+over a newer one. It is separate from `differences` because the reference
+installer allows downgrades and ours does not, so there is no reference to
+compare against; the rules are stated in the function itself.
 """
 
 from __future__ import annotations
@@ -101,6 +127,10 @@ EXPECTED_SEARCHES = (
     (1, _KEY_HKCU, "pv", 18),
 )
 
+# Where the reference installer runs RemoveExistingProducts: InstallInitialize
+# (1500) plus one, inside the install transaction. See differences().
+EXPECTED_REMOVE_EXISTING_PRODUCTS = 1501
+
 _IGNORE_RETURN_BIT = 64
 _ASYNC_BIT = 128
 _DEFERRED_BIT = 1024
@@ -112,6 +142,10 @@ class Facts:
     appsearch: list[dict[str, str]] = field(default_factory=list)
     customaction: list[dict[str, str]] = field(default_factory=list)
     sequence: list[dict[str, str]] = field(default_factory=list)
+    upgrade: list[dict[str, str]] = field(default_factory=list)
+    launchcondition: list[dict[str, str]] = field(default_factory=list)
+    property: list[dict[str, str]] = field(default_factory=list)
+    file: list[dict[str, str]] = field(default_factory=list)
 
 
 def _parse_table(text: str) -> list[dict[str, str]]:
@@ -143,6 +177,10 @@ def parse(dumps: dict[str, str]) -> Facts:
         appsearch=_parse_table(dumps.get("AppSearch", "")),
         customaction=_parse_table(dumps.get("CustomAction", "")),
         sequence=_parse_table(dumps.get("InstallExecuteSequence", "")),
+        upgrade=_parse_table(dumps.get("Upgrade", "")),
+        launchcondition=_parse_table(dumps.get("LaunchCondition", "")),
+        property=_parse_table(dumps.get("Property", "")),
+        file=_parse_table(dumps.get("File", "")),
     )
 
 
@@ -218,6 +256,23 @@ def differences(facts: Facts) -> list[str]:
             f"not sequenced, so the registry searches never run and "
             f"{EXPECTED_PROPERTY!r} is never set; the bootstrapper would then run "
             f"on every install, including on machines that already have the runtime"
+        )
+
+    # What makes a failed download safe on an upgrade. At 1501 the removal of
+    # the previous version is part of the same transaction as the download
+    # action at 6599, so a failure there rolls the removal back and the
+    # previous version survives; at wixl's default of 1401 the removal is
+    # committed before the transaction starts, and the same failure leaves the
+    # machine with neither version. Deleting the override from the .wxs
+    # changes nothing else that is checked here, so the number itself is.
+    rep_seq = _sequence_number(facts.sequence, "RemoveExistingProducts")
+    if rep_seq != EXPECTED_REMOVE_EXISTING_PRODUCTS:
+        where = "not sequenced at all" if rep_seq is None else f"sequenced at {rep_seq}"
+        diffs.append(
+            f"InstallExecuteSequence: RemoveExistingProducts is {where}, expected "
+            f"{EXPECTED_REMOVE_EXISTING_PRODUCTS} (inside the install transaction, as "
+            f"the reference installer has it); anywhere else a failed WebView2 step "
+            f"during an upgrade no longer restores the previous version"
         )
 
     action = _find_download_action(facts.customaction)
@@ -318,6 +373,190 @@ def differences(facts: Facts) -> list[str]:
     return diffs
 
 
+_UPGRADE_ONLY_DETECT = 2
+_UPGRADE_MIN_INCLUSIVE = 256
+_UPGRADE_MAX_INCLUSIVE = 512
+
+Version = tuple[int, int, int]
+
+
+def _version(value: str | None) -> Version | None:
+    """An MSI version as Windows Installer compares it: the first three fields
+    only. A missing or malformed value is None."""
+    if not value:
+        return None
+    try:
+        numbers = [int(p) for p in value.split(".")[:3]]
+    except ValueError:
+        return None
+    numbers += [0] * (3 - len(numbers))
+    return (numbers[0], numbers[1], numbers[2])
+
+
+def _previous(version: Version) -> Version | None:
+    """The highest version below `version` (MSI fields cap at 255.255.65535)."""
+    major, minor, build = version
+    if build:
+        return (major, minor, build - 1)
+    if minor:
+        return (major, minor - 1, 65535)
+    if major:
+        return (major - 1, 255, 65535)
+    return None
+
+
+def _guid(value: str | None) -> str:
+    return (value or "").strip().strip("{}").upper()
+
+
+def _row_matches(row: dict[str, str], version: Version) -> bool:
+    """Whether FindRelatedProducts would match an installed `version` against
+    this Upgrade row. Language is not considered: we never set it."""
+    attributes = _as_int(row.get("Attributes")) or 0
+    low = _version(row.get("VersionMin"))
+    high = _version(row.get("VersionMax"))
+    if low is not None and (
+        version < low or (version == low and not attributes & _UPGRADE_MIN_INCLUSIVE)
+    ):
+        return False
+    if high is not None and (
+        version > high or (version == high and not attributes & _UPGRADE_MAX_INCLUSIVE)
+    ):
+        return False
+    return True
+
+
+def upgrade_differences(facts: Facts) -> list[str]:
+    """Check that a major upgrade does what the .wxs intends.
+
+    Given this MSI's own ProductVersion V and UpgradeCode:
+    - some Upgrade row on that UpgradeCode that is not detect-only must match
+      both an installed V and the version just below it, so RemoveExistingProducts
+      removes either rather than leaving it beside the new copy. Matching V
+      itself is the same-version upgrade that MajorUpgrade's
+      AllowSameVersionUpgrades was meant to give us and that wixl ignored:
+      Product/@Id is "*", so two builds of one version have different
+      ProductCodes and would otherwise install side by side;
+    - some detect-only row on that UpgradeCode must match the version just
+      above V and not V itself, and a LaunchCondition must refuse the install
+      when its property is set. The removal row in our .wxs has no upper bound
+      (wixl cannot emit the bit that would make V an inclusive maximum), so
+      without this guard an older MSI would silently remove a newer install.
+    """
+    props = {row.get("Property"): row.get("Value") for row in facts.property}
+    version = _version(props.get("ProductVersion"))
+    upgrade_code = _guid(props.get("UpgradeCode"))
+    if version is None or not upgrade_code:
+        return [
+            "Property: ProductVersion and/or UpgradeCode is missing, so the "
+            "Upgrade table cannot be checked against them"
+        ]
+
+    shown = ".".join(str(n) for n in version)
+    ours = [
+        row for row in facts.upgrade
+        if _guid(row.get("UpgradeCode")) == upgrade_code and row.get("ActionProperty")
+    ]
+    removing = [
+        row for row in ours
+        if not (_as_int(row.get("Attributes")) or 0) & _UPGRADE_ONLY_DETECT
+    ]
+    detecting = [
+        row for row in ours
+        if (_as_int(row.get("Attributes")) or 0) & _UPGRADE_ONLY_DETECT
+    ]
+
+    diffs: list[str] = []
+    previous = _previous(version)
+    if previous is not None and not any(_row_matches(r, previous) for r in removing):
+        diffs.append(
+            f"Upgrade: no row on UpgradeCode {{{upgrade_code}}} removes an older "
+            f"installed version, so an upgrade to {shown} would install beside it"
+        )
+    if not any(_row_matches(r, version) for r in removing):
+        diffs.append(
+            f"Upgrade: no row on UpgradeCode {{{upgrade_code}}} removes an installed "
+            f"{shown}, so a second build of the same version would install beside "
+            f"the first as a duplicate Programs and Features entry"
+        )
+
+    newer = (version[0], version[1], version[2] + 1)
+    conditions = {
+        row.get("Condition", "").replace(" ", "").upper() for row in facts.launchcondition
+    }
+    guarded = [
+        row for row in detecting
+        if _row_matches(row, newer)
+        and not _row_matches(row, version)
+        and (
+            f"NOT{row['ActionProperty']}".upper() in conditions
+            or f"NOT({row['ActionProperty']})".upper() in conditions
+        )
+    ]
+    if not guarded:
+        diffs.append(
+            f"Upgrade/LaunchCondition: nothing refuses to install {shown} over a "
+            f"newer version (expected a detect-only Upgrade row above {shown} and a "
+            f"LaunchCondition 'NOT <its property>'); without it an older MSI "
+            f"removes a newer install"
+        )
+    return diffs
+
+
+REQUIRED_FILES = ("WebView2Loader.dll",)
+
+
+def payload_differences(facts: Facts) -> list[str]:
+    """Check the File table carries what the windows-gnu viewer needs beside it.
+
+    The viewer imports WebView2Loader.dll (an MSVC build links the loader
+    statically, which is why the reference installer has no such row), and
+    exits with 0xC0000135 before opening a window when it is missing. The
+    File table's FileName column is "short|long" when wixl generates a short
+    name, so only the long half is compared.
+    """
+    names = {row.get("FileName", "").split("|")[-1].lower() for row in facts.file}
+    diffs = [
+        f"File: no {required} in the package; the viewer cannot start without it"
+        for required in REQUIRED_FILES
+        if required.lower() not in names
+    ]
+    # wixl leaves File.Version empty; stamp_file_versions.py fills it in from
+    # each binary. Left empty, a major upgrade finds the installed (versioned)
+    # copy "higher", skips the component, removes the old version and ends
+    # with exit code 0 and no files on disk.
+    for row in facts.file:
+        name = row.get("FileName", "").split("|")[-1]
+        if name.lower().endswith((".exe", ".dll")) and not row.get("Version"):
+            diffs.append(
+                f"File: {name} has no Version (stamp_file_versions.py did not run); "
+                f"a major upgrade would skip it as older than the installed copy "
+                f"and then remove that copy, leaving no file at all"
+            )
+    return diffs
+
+
+def platform_differences(suminfo: str) -> list[str]:
+    """Check the package is marked x64, from `msiinfo suminfo` output.
+
+    wixl marks a package "Intel" unless it is run with `-a x64`, and ignores
+    Package/@Platform in the .wxs. An Intel package installs the 64-bit viewer
+    under "Program Files (x86)", because Windows Installer redirects
+    ProgramFiles64Folder for a 32-bit package; nothing in the tables shows it.
+    """
+    for line in suminfo.splitlines():
+        if line.startswith("Template:"):
+            platform = line.split(":", 1)[1].strip().split(";", 1)[0]
+            if platform == "x64":
+                return []
+            return [
+                f"Summary information: the package platform is {platform!r}, "
+                f"not 'x64' (wixl needs `-a x64`); Windows Installer would put the "
+                f"64-bit viewer under 'Program Files (x86)'"
+            ]
+    return ["Summary information: no Template line, so the package platform is unknown"]
+
+
 def _msiinfo_export(msi_path: str, table: str) -> str:
     """Run `msiinfo export` for one table, the same way build.sh's callers do.
 
@@ -343,9 +582,27 @@ def main(argv: list[str]) -> int:
     msi_path = argv[1]
     dumps = {
         table: _msiinfo_export(msi_path, table)
-        for table in ("RegLocator", "AppSearch", "CustomAction", "InstallExecuteSequence")
+        for table in (
+            "RegLocator",
+            "AppSearch",
+            "CustomAction",
+            "InstallExecuteSequence",
+            "Upgrade",
+            "LaunchCondition",
+            "Property",
+            "File",
+        )
     }
-    diffs = differences(parse(dumps))
+    facts = parse(dumps)
+    suminfo = subprocess.run(
+        ["msiinfo", "suminfo", msi_path], capture_output=True, text=True
+    ).stdout
+    diffs = (
+        differences(facts)
+        + upgrade_differences(facts)
+        + payload_differences(facts)
+        + platform_differences(suminfo)
+    )
     for line in diffs:
         print(line, file=sys.stderr)
     return 1 if diffs else 0
