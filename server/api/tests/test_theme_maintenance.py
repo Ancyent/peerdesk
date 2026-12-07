@@ -234,13 +234,45 @@ def _theme_dir(root, account=ACCOUNT, key="a" * 32, age=OLD):
     return path
 
 
-def test_sweep_removes_a_stale_directory_no_row_points_at(themes_dir):
+def _quarantined(themes_dir) -> list:
+    q = themes_dir / theme_store.ORPHANED_DIR
+    return sorted(q.iterdir()) if q.exists() else []
+
+
+def test_sweep_quarantines_a_stale_directory_no_row_points_at(themes_dir):
     orphan = _theme_dir(themes_dir)
-    removed = theme_store.sweep_orphans(known=set())
-    assert removed == [f"{ACCOUNT}/{'a' * 32}"]
+    moved = theme_store.sweep_orphans(known=set())
+    assert moved == [f"{ACCOUNT}/{'a' * 32}"]
     assert not orphan.exists()
     # The account directory it emptied goes too.
     assert not (themes_dir / ACCOUNT).exists()
+    # Not deleted: kept aside, intact, and recoverable by moving it back.
+    [kept] = _quarantined(themes_dir)
+    assert kept.name.startswith(f"{ACCOUNT}--{'a' * 32}--")
+    assert (kept / theme_store.FILES_DIR / "theme.json").read_text() == "{}"
+
+
+def test_quarantine_is_purged_only_after_the_retention_period(themes_dir):
+    _theme_dir(themes_dir)
+    theme_store.sweep_orphans(known=set())
+    assert len(_quarantined(themes_dir)) == 1
+
+    # A sweep within the retention period keeps it, whatever its old mtime was.
+    theme_store.sweep_orphans(known=set(), now=time.time() + 3600)
+    assert len(_quarantined(themes_dir)) == 1
+
+    later = time.time() + theme_store.ORPHAN_RETENTION_SECONDS + 60
+    theme_store.sweep_orphans(known=set(), now=later)
+    assert _quarantined(themes_dir) == []
+
+
+def test_a_wrong_database_does_not_destroy_a_restored_volume(themes_dir):
+    # The restore-gone-wrong case: every theme looks orphaned to an empty
+    # database. The sweep must leave all of them recoverable.
+    for key in ("1" * 32, "2" * 32):
+        _theme_dir(themes_dir, key=key)
+    theme_store.sweep_orphans(known=set())
+    assert len(_quarantined(themes_dir)) == 2
 
 
 def test_sweep_keeps_a_directory_a_row_points_at(themes_dir):

@@ -13,7 +13,8 @@ answers a request:
   upload a fixed version, which clears the flag.
 
 * The orphan sweep. A directory on the theme volume that no row points at is
-  removed, through theme_store.sweep_orphans and its own safety rules.
+  moved to quarantine (.orphaned/) and deleted a week later, through
+  theme_store.sweep_orphans and its own safety rules.
 
 These are maintenance queries over every account, not requests made on
 someone's behalf, which is why they are here rather than in access.py.
@@ -151,13 +152,13 @@ async def revalidate_installed_themes(db: AsyncSession) -> RevalidationReport:
 
 
 async def sweep_orphan_theme_dirs(db: AsyncSession) -> list[str]:
-    """Remove theme directories no row of the themes table points at."""
+    """Quarantine theme directories no row of the themes table points at."""
     rows = (await db.execute(select(Theme.account_id, Theme.storage_key))).all()
     await db.rollback()
     known = {(account_id, storage_key) for account_id, storage_key in rows}
     removed = await asyncio.to_thread(theme_store.sweep_orphans, known)
     for path in removed:
-        logger.info("removed orphan theme directory %s", path)
+        logger.warning("moved orphan theme directory %s to %s/", path, theme_store.ORPHANED_DIR)
     return removed
 
 

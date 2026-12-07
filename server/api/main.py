@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
         logging.getLogger(__name__).exception("theme volume sweep failed")
     # Validate installed themes again if the theme surface changed since they
     # were installed (a flagged theme is deactivated, never served broken),
-    # and remove theme directories no row points at. Logs and carries on if
+    # and quarantine theme directories no row points at. Logs and carries on if
     # the database or the volume is unavailable.
     await theme_maintenance.run_startup_maintenance(AsyncSessionLocal)
 

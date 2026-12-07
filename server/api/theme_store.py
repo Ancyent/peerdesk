@@ -42,6 +42,10 @@ FILES_DIR = "files"
 INCOMING_DIR = ".incoming"
 STAGING_PREFIX = ".staging-"
 TRASH_PREFIX = ".trash-"
+# Where sweep_orphans moves theme directories no row points at, and how long
+# they stay there before being deleted.
+ORPHANED_DIR = ".orphaned"
+ORPHAN_RETENTION_SECONDS = 7 * 24 * 3600
 
 # Leftovers older than this are a crashed upload, not one in progress.
 STALE_AFTER_SECONDS = 3600
@@ -391,7 +395,8 @@ def sweep(now: float | None = None) -> None:
 
 
 def sweep_orphans(known: set[tuple[str, str]], now: float | None = None) -> list[str]:
-    """Remove theme directories no database row points at.
+    """Move theme directories no database row points at into quarantine, and
+    purge quarantined ones older than ORPHAN_RETENTION_SECONDS.
 
     `known` is every (account_id, storage_key) pair the themes table holds.
     A directory is an orphan when its name is a storage key and the pair is
@@ -399,23 +404,31 @@ def sweep_orphans(known: set[tuple[str, str]], now: float | None = None) -> list
     directory whose removal failed after a replace, or the files of an account
     that was deleted (the rows cascade, the volume does not).
 
-    Deliberately narrow, because this deletes user content:
+    Deliberately cautious, because this touches user content:
       - only names matching the server's own patterns are considered
         (ACCOUNT_ID_RE for the account level, STORAGE_KEY_RE below it);
-        anything else on the volume is left alone;
+        anything else on the volume is left alone, and symlinks are never
+        followed;
       - only directories older than STALE_AFTER_SECONDS, so an upload that
         has renamed its directory into place but not yet committed its row is
         never touched;
-      - removal goes through remove(), which renames aside first.
+      - an orphan is not deleted but moved to ORPHANED_DIR and deleted only
+        after ORPHAN_RETENTION_SECONDS. The case this exists for is a restore
+        gone wrong: the API started against a database that does not (yet)
+        hold the restored volume's themes. Every theme then looks orphaned,
+        and an immediate delete would destroy the backup being restored.
+        Moving a directory back from quarantine undoes the sweep.
     An account directory this emptied is removed too.
 
-    Returns the removed directories as "<account_id>/<storage_key>".
+    Returns the quarantined directories as "<account_id>/<storage_key>".
     """
     root = themes_root()
     if not root.is_dir():
         return []
-    cutoff = (time.time() if now is None else now) - STALE_AFTER_SECONDS
-    removed: list[str] = []
+    current = time.time() if now is None else now
+    cutoff = current - STALE_AFTER_SECONDS
+    quarantine = root / ORPHANED_DIR
+    moved: list[str] = []
 
     for account_dir in sorted(root.iterdir()):
         account_id = account_dir.name
@@ -426,7 +439,7 @@ def sweep_orphans(known: set[tuple[str, str]], now: float | None = None) -> list
                 continue
         except FileNotFoundError:
             continue
-        removed_here = False
+        moved_here = False
         for entry in sorted(account_dir.iterdir()):
             key = entry.name
             if not STORAGE_KEY_RE.fullmatch(key) or (account_id, key) in known:
@@ -437,13 +450,34 @@ def sweep_orphans(known: set[tuple[str, str]], now: float | None = None) -> list
                 continue
             if not stat.S_ISDIR(info.st_mode) or info.st_mtime >= cutoff:
                 continue
-            remove(account_id, key)
-            removed.append(f"{account_id}/{key}")
-            removed_here = True
-        if removed_here:
+            quarantine.mkdir(mode=0o750, exist_ok=True)
+            destination = quarantine / f"{account_id}--{key}--{uuid.uuid4().hex[:8]}"
+            try:
+                os.rename(entry, destination)
+            except FileNotFoundError:
+                continue
+            # The retention clock starts now: a rename keeps the old mtime.
+            os.utime(destination, (current, current), follow_symlinks=False)
+            moved.append(f"{account_id}/{key}")
+            moved_here = True
+        if moved_here:
             try:
                 # Succeeds only when nothing at all is left inside.
                 account_dir.rmdir()
             except OSError:
                 pass
-    return removed
+
+    purge_before = current - ORPHAN_RETENTION_SECONDS
+    if quarantine.is_dir() and not quarantine.is_symlink():
+        for entry in quarantine.iterdir():
+            try:
+                info = os.lstat(entry)
+            except FileNotFoundError:
+                continue
+            if info.st_mtime >= purge_before:
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                entry.unlink(missing_ok=True)
+    return moved
