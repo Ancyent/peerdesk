@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn chunks_never_split_a_multibyte_char() {
         // 3-byte chars do not divide CHUNK_BYTES evenly.
-        let text = "ăîșțâ€".repeat(5_000);
+        let text = "\u{103}\u{ee}\u{219}\u{21b}\u{e2}\u{20ac}".repeat(5_000);
         let msgs = encode_text(2, &text);
         assert!(msgs.len() > 1);
         assert_eq!(reassemble(&msgs), Received::Text(text));
