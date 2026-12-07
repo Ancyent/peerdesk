@@ -158,6 +158,7 @@ async def register_machine_via_key(
 
         existing.api_key_id = api_key.id
         existing.name = body.name
+        existing.uninstalled_at = None   # reinstalled
         _apply_register_policy(existing, body)
         if body.os:
             existing.os = body.os
@@ -377,6 +378,29 @@ async def get_saved_password(
     return SavedPasswordOut(password=password)
 
 
+@router.post("/{peer_id}/uninstalled", status_code=204, response_model=None)
+async def machine_uninstalled(
+    peer_id: str,
+    db: AsyncSession = Depends(get_db),
+    api_key: ApiKey = Depends(get_api_key),
+):
+    """The agent's `--uninstall-service` reports that the service is gone, so
+    the dashboard can list the machine under Uninstalled. Only a key of the
+    machine's own account may say so."""
+    caller_account = api_key.account_id or await _account_id_for_creator(db, api_key.created_by)
+    machine = (
+        await db.execute(select(Machine).where(Machine.peer_id == peer_id))
+    ).scalar_one_or_none()
+    if not machine:
+        raise HTTPException(404, "Machine not found")
+    if not access.machine_belongs_to_account(machine, caller_account):
+        raise HTTPException(403, "Not this account's machine")
+    machine.uninstalled_at = datetime.now(timezone.utc)
+    machine.is_online = False
+    await db.commit()
+    return Response(status_code=204)
+
+
 @router.patch("/{peer_id}/heartbeat", status_code=204, response_model=None)
 async def machine_heartbeat(
     peer_id: str,
@@ -407,6 +431,8 @@ async def machine_heartbeat(
     if machine:
         machine.is_online = online
         machine.last_seen_at = datetime.now(timezone.utc)
+        if online:
+            machine.uninstalled_at = None   # running again
         if version and x_api_key is not None:
             # Truncated, never refused: a 422 would leave the machine offline.
             machine.agent_version = version[:AGENT_VERSION_MAX]

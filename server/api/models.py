@@ -2,7 +2,7 @@ import uuid
 import secrets
 import string
 from datetime import datetime, timezone
-from sqlalchemy import String, Boolean, ForeignKey, DateTime, Text, UniqueConstraint, CheckConstraint
+from sqlalchemy import String, Boolean, ForeignKey, DateTime, Text, UniqueConstraint, CheckConstraint, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
 
@@ -46,6 +46,8 @@ class Account(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Days offline before a machine shows under Inactive; NULL = default (30).
+    inactive_after_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     def __init__(self, **kwargs):
         if "id" not in kwargs:
@@ -103,6 +105,8 @@ class Machine(Base):
     auto_update: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     update_check_interval: Mapped[str | None] = mapped_column(String(8), nullable=True)
     agent_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Set when the agent reports `--uninstall-service`; cleared when it comes back.
+    uninstalled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     api_key_rel: Mapped["ApiKey | None"] = relationship("ApiKey", back_populates="machines")
 

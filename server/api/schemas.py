@@ -63,6 +63,7 @@ class MachineOut(BaseModel):
     auto_update: bool = True
     update_check_interval: str = "24h"
     agent_version: Optional[str] = None
+    uninstalled_at: Optional[datetime] = None
     model_config = {"from_attributes": True}
 
     @field_validator("auto_update", mode="before")
