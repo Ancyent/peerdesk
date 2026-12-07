@@ -10,6 +10,7 @@ import redis.asyncio as aioredis
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from identity import resolve_viewer
+import ticket as connect_ticket
 from session import (
     ConnectionState,
     forward_to_peer,
@@ -75,6 +76,7 @@ redis_client: Optional[aioredis.Redis] = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global redis_client
+    connect_ticket.check_configuration()
     redis_client = aioredis.from_url(os.getenv("REDIS_URL", "redis://localhost:6379"))
     yield
     await redis_client.aclose()
@@ -155,6 +157,14 @@ async def websocket_endpoint(ws: WebSocket):
                         audit_log("connection_attempt", peer_id_req, viewer_ip, "hmac_not_configured", method="hmac")
                         await ws.send_json({"type": "error", "code": "hmac_not_configured"})
                     elif verify_challenge_response(nonce_str, response, stored_key):
+                        # Team access: the password is right; now the grant.
+                        decision = await connect_ticket.gate(
+                            redis_client, peer_id_req, data.get("ticket"), viewer_ip
+                        )
+                        if not decision.admit:
+                            audit_log("connection_attempt", peer_id_req, viewer_ip, decision.code, method="hmac")
+                            await ws.send_json({"type": "error", "code": decision.code})
+                            continue
                         audit_log("connection_attempt", peer_id_req, viewer_ip, "approved", method="hmac")
                         # Optional: names the viewer to the host. A missing or bad token
                         # resolves to None (never raises) and the viewer stays anonymous.
@@ -172,6 +182,7 @@ async def websocket_endpoint(ws: WebSocket):
                     viewer_id = await handle_join(
                         state, redis_client, data["peer_id"], data["password"], ws, viewer_ip,
                         token=data.get("token"),
+                        ticket=data.get("ticket"),
                     )
                     if viewer_id:
                         viewer_ids.add(viewer_id)

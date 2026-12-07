@@ -10,6 +10,7 @@ import redis.asyncio as aioredis
 import bcrypt
 
 from identity import ViewerIdentity, resolve_viewer
+import ticket as connect_ticket
 
 
 def compute_hmac_key(password: str) -> str:
@@ -158,6 +159,7 @@ async def handle_join(
     viewer_ws: WebSocket,
     remote_ip: str = "unknown",
     token: Optional[str] = None,
+    ticket: Optional[str] = None,
 ) -> Optional[str]:
     """Returns viewer_session_id on success, None on failure."""
     agent_data = await redis.hgetall(f"agent:{peer_id}")
@@ -172,6 +174,13 @@ async def handle_join(
     stored_hash = raw.decode() if isinstance(raw, bytes) else raw
     if not bcrypt.checkpw(password.encode(), stored_hash.encode()):
         await viewer_ws.send_text(json.dumps({"type": "error", "code": "unauthorized"}))
+        return None
+
+    # After the password, never before: a refusal here must not tell someone
+    # who lacks the password whether this peer belongs to an account.
+    decision = await connect_ticket.gate(redis, peer_id, ticket, remote_ip)
+    if not decision.admit:
+        await viewer_ws.send_text(json.dumps({"type": "error", "code": decision.code}))
         return None
 
     identity = await resolve_viewer(token)
