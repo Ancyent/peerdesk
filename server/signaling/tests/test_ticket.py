@@ -309,6 +309,18 @@ async def test_lookup_sends_the_derived_key_never_the_secret(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_lookup_cannot_be_steered_by_the_peer_id(monkeypatch):
+    monkeypatch.setenv("API_URL", "http://api:8000")
+    ctx, client = _client_yielding(_response(200, {"managed": False}))
+    with patch.object(ticket.httpx, "AsyncClient", return_value=ctx):
+        await ticket.peer_is_enrolled("../../users/me?x=1", SECRET)
+    url = client.get.await_args.args[0]
+    assert url.startswith("http://api:8000/internal/peers/")
+    assert "/" not in url[len("http://api:8000/internal/peers/"):]
+    assert "?" not in url
+
+
+@pytest.mark.asyncio
 async def test_lookup_reports_a_standalone_host(monkeypatch):
     ctx, _ = _client_yielding(_response(200, {"managed": False}))
     with patch.object(ticket.httpx, "AsyncClient", return_value=ctx):

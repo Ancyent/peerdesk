@@ -37,6 +37,7 @@ import os
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
+from urllib.parse import quote
 
 import httpx
 
@@ -136,7 +137,9 @@ async def peer_is_enrolled(peer_id: str, secret: str) -> Optional[bool]:
     try:
         async with httpx.AsyncClient(timeout=LOOKUP_TIMEOUT) as client:
             response = await client.get(
-                f"{api_url()}/internal/peers/{peer_id}",
+                # Quoted: a peer id is whatever an agent registered with,
+                # and must not be able to steer this request elsewhere.
+                f"{api_url()}/internal/peers/{quote(str(peer_id), safe='')}",
                 headers={"X-Internal-Key": peer_lookup_key(secret)},
             )
         if response.status_code != 200:
