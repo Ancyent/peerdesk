@@ -28,8 +28,6 @@
   "toolbar": {
     "fullscreen": "Ecran complet",
     "exitFullscreen": "Ieși din ecran complet",
-    "clipboard": "Clipboard",
-    "clipboardTitle": "Sincronizează clipboard-ul local cu dispozitivul de la distanță",
     "files": "Fișiere",
     "filesTitle": "Transfer de fișiere",
     "quality": "Calitate",
@@ -92,5 +90,32 @@
   "log": {
     "title": "Jurnal de activitate",
     "empty": "Nicio activitate încă."
+  },
+  "clipboard": {
+    "button": "Clipboard",
+    "buttonTitle": "Sincronizarea clipboard-ului cu mașina la distanță",
+    "pendingTitle": "Textul copiat pe mașina la distanță așteaptă: deschide pentru a-l copia aici",
+    "title": "Clipboard",
+    "close": "Închide",
+    "autoOn": "Sincronizarea automată este activă: copiezi pe o mașină, lipești pe cealaltă.",
+    "autoPrompt": "Permite accesul la clipboard pentru ca textul copiat să se sincronizeze automat.",
+    "allow": "Permite",
+    "autoUnsupported": "Sincronizarea automată a clipboard-ului nu este disponibilă pe acest dispozitiv. Textul copiat pe mașina la distanță apare în continuare mai jos; folosește caseta pentru a-i trimite text.",
+    "autoDenied": "Accesul la clipboard este blocat pe acest dispozitiv. Folosește casetele de mai jos.",
+    "fromRemote": "De pe mașina la distanță",
+    "nothingYet": "Încă nu s-a copiat nimic pe mașina la distanță.",
+    "chars": "Caractere: {{count}}",
+    "copy": "Copiază aici",
+    "copied": "Copiat",
+    "copyFailed": "Nu s-a putut scrie în clipboard-ul acestui computer.",
+    "pending": "Nu este încă în clipboard-ul acestui computer: apasă Copiază aici.",
+    "toRemote": "Către mașina la distanță",
+    "placeholder": "Lipește sau scrie textul de trimis",
+    "send": "Trimite",
+    "sendClipboard": "Trimite clipboard-ul meu",
+    "sent": "Trimis",
+    "readFailed": "Nu s-a putut citi clipboard-ul acestui computer.",
+    "remoteTooLarge": "Clipboard-ul de la distanță este prea mare pentru sincronizare ({{size}}; limita este {{limit}}).",
+    "localTooLarge": "Textul este prea mare pentru a fi trimis ({{size}}; limita este {{limit}})."
   }
 }

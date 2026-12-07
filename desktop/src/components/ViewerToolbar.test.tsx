@@ -33,7 +33,6 @@ function props(overrides: Partial<React.ComponentProps<typeof ViewerToolbar>> = 
   return {
     peerId: '123456789',
     onFullscreen: () => {},
-    onClipboardSync: () => {},
     onFiles: () => {},
     onQualityChange: () => {},
     onToggleStats: () => {},
@@ -147,5 +146,35 @@ describe('ViewerToolbar position', () => {
     render(<ViewerToolbar {...props({ isFullscreen: true })} />);
     expect(document.querySelector('button[title="viewer:toolbar.exitFullscreen"]')).not.toBeNull();
     expect(document.querySelector('button[title="viewer:toolbar.fullscreen"]')).toBeNull();
+  });
+});
+
+describe('ViewerToolbar clipboard', () => {
+  const clipboardButton = () => document.querySelector<HTMLButtonElement>('[data-role="clipboard-button"]');
+
+  it('offers the clipboard when the host announced clipboard sync', () => {
+    const onClipboard = vi.fn();
+    render(<ViewerToolbar {...props({ canClipboard: true, onClipboard })} />);
+    act(() => { clipboardButton()!.click(); });
+    expect(onClipboard).toHaveBeenCalledTimes(1);
+    expect(clipboardButton()!.title).toBe('viewer:clipboard.buttonTitle');
+  });
+
+  it('hides it when the host denied it, and when an older host said nothing', () => {
+    render(<ViewerToolbar {...props({ canClipboard: false, onClipboard: () => {} })} />);
+    expect(clipboardButton()).toBeNull();
+    act(() => { root!.render(<ViewerToolbar {...props({ onClipboard: () => {} })} />); });
+    expect(clipboardButton()).toBeNull();
+  });
+
+  it('marks host text that is waiting to be copied here', () => {
+    render(<ViewerToolbar {...props({ canClipboard: true, onClipboard: () => {}, clipboardPending: true })} />);
+    expect(clipboardButton()!.title).toBe('viewer:clipboard.pendingTitle');
+    expect(document.querySelector('[data-role="clipboard-pending-dot"]')).not.toBeNull();
+  });
+
+  it('keeps an icon-only button with an accessible name down a side', () => {
+    render(<ViewerToolbar {...props({ canClipboard: true, onClipboard: () => {}, position: 'left' })} />);
+    expect(clipboardButton()!.getAttribute('aria-label')).toBe('viewer:clipboard.button');
   });
 });

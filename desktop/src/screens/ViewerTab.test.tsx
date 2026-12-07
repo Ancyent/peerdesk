@@ -17,7 +17,8 @@ import type { Session } from '../types';
 // RTCDataChannel or RTCPeerConnection (unavailable in happy-dom anyway).
 // A hoisted ref-object is required because vi.mock factories are hoisted
 // above ordinary `let`/`const` declarations.
-const capturedOnClipboard = vi.hoisted(() => ({ current: undefined as ((text: string) => void) | undefined }));
+const capturedOnClipboard = vi.hoisted(() => ({ current: undefined as ((raw: unknown) => void) | undefined }));
+const sendClipboard = vi.hoisted(() => ({ current: [] as string[] }));
 // Reaching the connected view needs a stream from useWebRTC and a
 // `capabilities` message from signaling, so both ends are captured here too.
 const fakeStream = vi.hoisted(() => ({ current: null as MediaStream | null }));
@@ -25,7 +26,7 @@ const sendInput = vi.hoisted(() => ({ current: vi.fn() }));
 const capturedOnSignal = vi.hoisted(() => ({ current: undefined as ((m: unknown) => void) | undefined }));
 
 vi.mock('../hooks/useWebRTC', () => ({
-  useWebRTC: (_send: unknown, onClipboardFromAgent?: (text: string) => void) => {
+  useWebRTC: (_send: unknown, onClipboardFromAgent?: (raw: unknown) => void) => {
     capturedOnClipboard.current = onClipboardFromAgent;
     return {
       startOffer: vi.fn(),
@@ -34,12 +35,30 @@ vi.mock('../hooks/useWebRTC', () => ({
       handleAnswer: vi.fn(),
       handleIceCandidate: vi.fn(),
       sendInput: sendInput.current,
-      sendClipboard: vi.fn(),
+      sendClipboard: (msgs: string[]) => { sendClipboard.current.push(...msgs); return true; },
       setQuality: vi.fn(),
       getPc: () => null,
       disconnect: vi.fn(),
       getFtChannel: () => null,
     };
+  },
+}));
+
+// The system clipboard, as the desktop backend would serve it.
+const fakeLocal = vi.hoisted(() => ({
+  text: '',
+  failWrites: false,
+  writes: [] as string[],
+}));
+vi.mock('../lib/desktopClipboard', () => ({
+  desktopClipboard: {
+    readText: async () => fakeLocal.text,
+    writeText: async (t: string) => {
+      if (fakeLocal.failWrites) throw new Error('refused');
+      fakeLocal.text = t;
+      fakeLocal.writes.push(t);
+    },
+    readAccess: async () => 'granted',
   },
 }));
 
@@ -112,6 +131,10 @@ afterEach(() => {
   fakeStream.current = null;
   sendInput.current = vi.fn();
   sentSignals.current = [];
+  sendClipboard.current = [];
+  fakeLocal.text = '';
+  fakeLocal.failWrites = false;
+  fakeLocal.writes = [];
   authState.current = { user: null, accessToken: null };
   vi.restoreAllMocks();
 });
@@ -291,67 +314,86 @@ describe('ViewerTab toolbar position', () => {
   });
 });
 
-describe('ViewerTab remote clipboard-write failures', () => {
-  it('reports only the first failure, not every repeated one', async () => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: vi.fn(() => Promise.reject(new Error('document not focused'))) },
-      configurable: true,
-    });
-
+describe('ViewerTab clipboard sync', () => {
+  async function mountConnected(caps: Record<string, boolean>) {
     mount();
-    expect(capturedOnClipboard.current).toBeTypeOf('function');
-
-    // First remote clipboard push: the write fails, this should be reported.
-    act(() => { capturedOnClipboard.current!('first'); });
-    await flush();
-    expect(toasts()).toHaveLength(1);
-    expect(document.body.textContent).toContain('Could not copy to the clipboard');
-
-    // The agent polls and pushes again well outside the 3s toast dedup
-    // window (shared/ui/toastStore.ts DEDUP_WINDOW_MS), the way it does in
-    // production every ~500ms driven entirely by the remote side. Without a
-    // one-shot guard this creates a second, undeduped, permanent error toast.
-    // (4500ms, not just over 3000ms, to leave headroom against real-timer
-    // jitter in the interval that ages toasts — see NotifyProvider's 250ms
-    // tick in shared/ui/NotifyProvider.tsx.)
-    await flush(4500);
-    act(() => { capturedOnClipboard.current!('second'); });
-    await flush();
-
-    expect(toasts()).toHaveLength(1);
-  }, 20000);
-
-  it('reports again after a success resets the guard', async () => {
-    let shouldFail = true;
-    Object.defineProperty(navigator, 'clipboard', {
-      value: {
-        writeText: vi.fn(() => (shouldFail ? Promise.reject(new Error('document not focused')) : Promise.resolve())),
-      },
-      configurable: true,
+    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
+    fakeStream.current = new MediaStream();
+    await act(async () => {
+      await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true, ...caps });
     });
-
-    mount();
-
-    act(() => { capturedOnClipboard.current!('first'); });
     await flush();
-    expect(toasts()).toHaveLength(1);
+    return container!.querySelector('video')!;
+  }
+  const clipboardButton = () => container!.querySelector<HTMLButtonElement>('[data-role="clipboard-button"]');
+  const sentTexts = () => sendClipboard.current
+    .map(m => JSON.parse(m))
+    .filter(m => m.type === 'text')
+    .map(m => m.data);
+  const remote = (text: string) => JSON.stringify({ type: 'text', id: 1, seq: 0, total: 1, data: text });
 
-    // Sync recovers: a successful write should clear the guard.
-    shouldFail = false;
-    act(() => { capturedOnClipboard.current!('recovered'); });
+  it('offers no clipboard when the host denied it, or said nothing (an older agent)', async () => {
+    await mountConnected({ clipboard: false });
+    expect(clipboardButton()).toBeNull();
+    act(() => { root?.unmount(); });
+    root = null;
+    await mountConnected({});
+    expect(clipboardButton()).toBeNull();
+    // ...and nothing crosses: the local clipboard is never read or sent.
+    fakeLocal.text = 'local secret';
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
     await flush();
-    expect(toasts()).toHaveLength(1); // success itself never toasts
+    expect(sendClipboard.current).toEqual([]);
+  });
 
-    // Sync breaks again, well outside the dedup window: the user should be
-    // told a second time, since this is a new outage, not a repeat of the
-    // first one.
-    shouldFail = true;
-    await flush(4500);
-    act(() => { capturedOnClipboard.current!('third'); });
+  it('syncs both ways when the host allows it', async () => {
+    fakeLocal.text = 'copied here before connecting';
+    await mountConnected({ clipboard: true });
+    expect(clipboardButton()).not.toBeNull();
+    // Local -> host, on connect.
+    expect(sentTexts()).toEqual(['copied here before connecting']);
+
+    // Host -> local, written straight to the system clipboard...
+    act(() => { capturedOnClipboard.current!(remote('copied on the host')); });
     await flush();
+    expect(fakeLocal.writes).toEqual(['copied on the host']);
+    // ...and not echoed back.
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await flush();
+    expect(sentTexts()).toEqual(['copied here before connecting']);
+  });
 
-    expect(toasts()).toHaveLength(2);
-  }, 20000);
+  it('flags refused host text on the button instead of toasting each copy', async () => {
+    await mountConnected({ clipboard: true });
+    fakeLocal.failWrites = true;
+    act(() => { capturedOnClipboard.current!(remote('one')); });
+    act(() => { capturedOnClipboard.current!(remote('two')); });
+    await flush();
+    expect(document.querySelectorAll('[data-testid="toast"]')).toHaveLength(0);
+    expect(clipboardButton()!.title).toBe('Text copied on the remote machine is waiting: open to copy it here');
+    expect(container!.querySelector('[data-role="clipboard-pending-dot"]')).not.toBeNull();
+  });
+
+  it('opens the panel with the last host text', async () => {
+    await mountConnected({ clipboard: true });
+    act(() => { capturedOnClipboard.current!(remote('shown in the panel')); });
+    await flush();
+    act(() => { clipboardButton()!.click(); });
+    expect(container!.querySelector('[data-testid="clipboard-panel"]')).not.toBeNull();
+    expect(container!.querySelector('[data-role="clipboard-remote"]')!.textContent).toBe('shown in the panel');
+  });
+
+  it('holds Ctrl+V until the local clipboard has been sent', async () => {
+    const video = await mountConnected({ clipboard: true });
+    fakeLocal.text = 'paste me';
+    act(() => {
+      video.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'v', code: 'KeyV', ctrlKey: true }));
+    });
+    expect(sendInput.current).not.toHaveBeenCalledWith({ type: 'key_down', key: 'v', code: 'KeyV' });
+    await flush(100);
+    expect(sentTexts()).toContain('paste me');
+    expect(sendInput.current).toHaveBeenCalledWith({ type: 'key_down', key: 'v', code: 'KeyV' });
+  });
 });
 
 describe('ViewerTab identifies the viewer on the HMAC auth_response', () => {

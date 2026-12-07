@@ -134,7 +134,7 @@
     "notYetActive": "Not enforced yet",
     "items": {
       "keyboardMouse": { "label": "Keyboard & Mouse control", "desc": "Also requires access mode to be Full" },
-      "clipboard": { "label": "Clipboard sync" },
+      "clipboard": { "label": "Clipboard sync", "desc": "Text copied on either side can be pasted on the other" },
       "fileTransfer": { "label": "File transfer" },
       "audio": { "label": "Audio transmission" },
       "terminal": { "label": "Terminal access", "desc": "Applies to hosts with no screen to share" },

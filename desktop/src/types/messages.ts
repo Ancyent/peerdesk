@@ -17,4 +17,6 @@ export type SignalingMessage =
   | { type: 'request_challenge'; peer_id: string }
   | { type: 'challenge'; nonce: string }
   | { type: 'auth_response'; peer_id: string; response: string; token?: string }
-  | { type: 'capabilities'; input: boolean; file_transfer: boolean; terminal: boolean };
+  // `clipboard` is absent from agents older than clipboard sync, which never
+  // synced: read absence as "no clipboard", unlike the other three.
+  | { type: 'capabilities'; input: boolean; file_transfer: boolean; terminal: boolean; clipboard?: boolean };
