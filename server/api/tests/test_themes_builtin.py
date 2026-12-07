@@ -20,6 +20,23 @@ def test_the_builtin_theme_declares_every_target(tmp_path):
     assert set(result.manifest.themes) == {"dark", "light"}
 
 
+def test_surface_was_bumped_for_state_pseudo_classes_and_font_face():
+    # Surface 1 published three bare selectors. :hover, :focus-visible,
+    # :active, :disabled and @font-face widened the grammar, which makes a new
+    # surface; it had to be bumped before uploads opened.
+    from themes import surface
+    assert surface.SURFACE_VERSION == 2
+    assert "hover" in surface.STATE_PSEUDO_CLASSES
+
+
+def test_the_builtin_theme_targets_the_current_surface(tmp_path):
+    # The built-in theme is the template authors start from, so it advertises
+    # the surface this server actually provides.
+    from themes import surface
+    result = validate_archive(pack_builtin(tmp_path))
+    assert result.manifest.surface_version == surface.SURFACE_VERSION
+
+
 def test_packing_twice_produces_a_readable_archive_each_time(tmp_path):
     first = pack_builtin(tmp_path / "a")
     second = pack_builtin(tmp_path / "b")

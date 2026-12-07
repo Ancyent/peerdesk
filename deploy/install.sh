@@ -252,6 +252,17 @@ server {
         proxy_send_timeout 3600s;
     }
 
+    # Theme upload: up to 20 MB plus the multipart envelope (the API enforces
+    # the exact cap). Exact match, so only this endpoint gets the larger body.
+    location = /api/themes {
+        client_max_body_size 21m;
+        rewrite ^/api/(.*) /$1 break;
+        proxy_pass http://api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
     # For the signaling server only, over the internal network.
     location /api/internal/ {
         return 404;

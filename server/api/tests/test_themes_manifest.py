@@ -193,3 +193,16 @@ def test_accepts_the_fields_at_exactly_their_caps():
         preview=[{"src": "images/01.png", "caption": "c" * limits.MAX_CAPTION_LENGTH}],
     ))
     assert len(m.name) == limits.MAX_NAME_LENGTH
+
+
+def test_bounds_version_and_created_at_which_stage_2_stores():
+    # version lands in a database column and created_at in the stored
+    # manifest; both were unbounded author text until stage 2 gave them a home.
+    from themes import limits
+    for field in ("version", "created_at"):
+        with pytest.raises(ThemeRejected) as e:
+            parse_manifest(_raw(**{field: "9" * (limits.MAX_VERSION_LENGTH + 1)}))
+        issue = next(i for i in e.value.issues if i.code == "field_too_long")
+        assert issue.message.startswith(field), (field, issue.message)
+    m = parse_manifest(_raw(version="1" * limits.MAX_VERSION_LENGTH))
+    assert len(m.version) == limits.MAX_VERSION_LENGTH

@@ -90,6 +90,25 @@ async def get_current_membership(
     return membership
 
 
+async def get_current_membership_optional(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_optional),
+    db: AsyncSession = Depends(get_db),
+) -> Membership | None:
+    """The caller's membership, or None for an anonymous caller.
+
+    Unlike get_current_user_optional this never raises: it guards reads that
+    are also served to anonymous callers (a theme asset), where a stale or
+    broken token should be treated exactly like no token rather than turned
+    into an error the anonymous path would not have produced.
+    """
+    if credentials is None:
+        return None
+    try:
+        return await get_current_membership(credentials, db)
+    except HTTPException:
+        return None
+
+
 async def get_api_key(
     x_api_key: str = Header(..., alias="X-API-Key"),
     db: AsyncSession = Depends(get_db),

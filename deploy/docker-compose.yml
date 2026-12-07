@@ -100,11 +100,20 @@ services:
       # Signaling enforces this; the API only reports it, so the access
       # editor can say whether a grant also gates connecting.
       REQUIRE_CONNECT_TICKET: ${REQUIRE_CONNECT_TICKET:-0}
+      # Where uploaded theme packages are stored, inside the container. The
+      # default is the mount point of the `themes` volume below; change both
+      # together or themes land in the container's own filesystem and vanish
+      # on the next rebuild.
+      THEMES_DIR: ${THEMES_DIR:-/var/lib/peerdesk/themes}
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - release_cache:/var/lib/peerdesk/releases
+      # User-uploaded theme files. Back this up alongside postgres_data: the
+      # themes table points into it, and a restore of one without the other
+      # leaves themes that 404 or files nothing references.
+      - ${THEMES_VOLUME:-themes}:${THEMES_DIR:-/var/lib/peerdesk/themes}
     networks:
       - internal
 
@@ -206,6 +215,7 @@ volumes:
   postgres_data:
   release_cache:
   agent_signing_key:
+  themes:
 
 networks:
   internal:

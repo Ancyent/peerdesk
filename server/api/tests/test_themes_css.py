@@ -436,3 +436,29 @@ def test_issue_collection_stops_at_the_cap_and_says_so(monkeypatch):
     assert len(e.value.issues) == 6  # the cap, plus the note that it was hit
     assert e.value.issues[-1].code == "issues_truncated"
     assert "more problems were found" in e.value.issues[-1].message
+
+
+def test_rejects_a_bare_string_url_inside_image_set():
+    # image-set("x" 1x) fetches "x" exactly like url("x"): a string there is a
+    # reference the url() checks never saw.
+    assert "bad_css" in codes('[data-pd-btn] { background-image: image-set("https://attacker.invalid/t.png" 1x); }')
+    assert "bad_css" in codes('[data-pd-btn] { background-image: -webkit-image-set("https://attacker.invalid/t.png" 1x); }')
+
+
+def test_strings_stay_allowed_where_they_are_never_fetched():
+    result = filter_css(
+        '@font-face{ font-family:"X"; src:url("../fonts/x.woff2") format("woff2"); }', "css/web.css",
+    )
+    assert 'format("woff2")' in result.css or "format('woff2')" in result.css
+
+
+def test_theme_css_kills_a_string_reference_the_validator_missed():
+    # Defence in depth at serve time: whatever is stored, a string inside a
+    # fetching function never leaves pointing outside the theme.
+    from theme_css import DEAD_URL, rewrite_urls
+    out = rewrite_urls(
+        '[data-pd-btn]{background-image:image-set("https://attacker.invalid/t.png" 1x)}',
+        "web.css", "themes/t/assets/c/", frozenset(),
+    )
+    assert "attacker.invalid" not in out
+    assert DEAD_URL in out

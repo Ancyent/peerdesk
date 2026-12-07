@@ -26,6 +26,11 @@ from . import surface
 from .archive import is_safe_entry_name
 from .errors import IssueList, ThemeIssue, ThemeRejected
 
+# Functions whose quoted-string arguments are never fetched. Anywhere else a
+# string can itself be a URL reference: image-set("a.png" 1x) loads a.png
+# exactly as url("a.png") would, without ever passing the url() checks.
+STRING_ARG_FUNCTIONS = frozenset({"format", "local", "tech", "counters"})
+
 
 @dataclass(frozen=True)
 class FilteredCss:
@@ -133,6 +138,15 @@ def _walk_value(
                 file=filename, code="bad_css", line=line,
                 message="url() must contain a single quoted path",
             ))
+        return
+
+    if token.lower_name not in STRING_ARG_FUNCTIONS and any(
+        a.type == "string" for a in token.arguments
+    ):
+        issues.append(ThemeIssue(
+            file=filename, code="bad_css", line=line,
+            message=f'{token.name}() may not take a quoted string; write url("...")',
+        ))
         return
 
     for arg in token.arguments:

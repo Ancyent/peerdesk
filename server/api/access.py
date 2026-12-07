@@ -7,11 +7,11 @@ Stage 2 adds per-member grants by changing this module alone.
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import BigInteger, Select, Update, and_, cast, func, or_, select, update
 
 from models import (
-    AccessGrant, ApiKey, Branding, Company, Group, Invitation, Location, Machine, Membership,
-    RegistrationToken, SavedConnectPassword, User,
+    AccessGrant, Account, ApiKey, Branding, Company, Group, Invitation, Location, Machine, Membership,
+    RegistrationToken, SavedConnectPassword, Theme, User,
 )
 
 
@@ -483,3 +483,89 @@ async def peer_is_enrolled(db, peer_id: str) -> bool:
     """
     result = await db.execute(select(Machine.id).where(Machine.peer_id == peer_id).limit(1))
     return result.first() is not None
+
+
+# --- Themes ---------------------------------------------------------------
+# Managing themes is admin-only (routers/themes.py calls assert_admin first),
+# so like visible_api_keys there is no member case. Reading an asset is the
+# exception, decided by can_read_theme below.
+
+def visible_themes(membership: Membership) -> Select:
+    """Every theme installed in the caller's account."""
+    return select(Theme).where(Theme.account_id == membership.account_id)
+
+
+def theme_with_key(membership: Membership, theme_key: str) -> Select:
+    """The caller's account's theme with this manifest id, if any. Two accounts
+    may both install "ocean"; they never see each other's."""
+    return visible_themes(membership).where(Theme.theme_key == theme_key)
+
+
+async def get_theme_in_account(db, membership: Membership, theme_id: str) -> Theme:
+    """404 (not 403) for a theme of another account, like every other lookup
+    here: an admin must not learn that another account's theme exists."""
+    result = await db.execute(visible_themes(membership).where(Theme.id == theme_id))
+    theme = result.scalar_one_or_none()
+    if theme is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Theme not found")
+    return theme
+
+
+def theme_usage(membership: Membership) -> Select:
+    """(count, total bytes) of the caller's account's themes, for the quota.
+
+    The sum is cast back to BIGINT: Postgres widens SUM(bigint) to numeric,
+    which would reach Python as a Decimal.
+    """
+    return select(
+        func.count(Theme.id),
+        cast(func.coalesce(func.sum(Theme.total_bytes), 0), BigInteger),
+    ).where(Theme.account_id == membership.account_id)
+
+
+def deactivate_account_themes(membership: Membership) -> Update:
+    """Clear the active flag on every theme of the caller's account."""
+    return (
+        update(Theme)
+        .where(Theme.account_id == membership.account_id, Theme.is_active.is_(True))
+        .values(is_active=False)
+    )
+
+
+async def lock_account_for_themes(db, membership: Membership) -> None:
+    """Serialise theme writes within one account.
+
+    The quota check and the write it guards must not interleave with another
+    upload to the same account, or two uploads that each fit would together
+    exceed it. A row lock on the account (SELECT ... FOR UPDATE) makes the
+    second wait for the first to commit. A no-op on SQLite, like count_admins.
+    """
+    await db.execute(
+        select(Account.id).where(Account.id == membership.account_id).with_for_update()
+    )
+
+
+def oldest_account_id() -> Select:
+    """The account a public, unscoped read falls back to — the same fallback
+    GET /branding uses for the login page."""
+    return select(Account.id).order_by(Account.created_at).limit(1)
+
+
+def active_theme_for_account(account_id: str) -> Select:
+    """The one active theme of an account, for the public theme.css."""
+    return select(Theme).where(Theme.account_id == account_id, Theme.is_active.is_(True))
+
+
+def theme_by_id(theme_id: str) -> Select:
+    """A theme by id, unscoped. Only for the asset route, which then decides
+    with can_read_theme; never return its result without that check."""
+    return select(Theme).where(Theme.id == theme_id)
+
+
+def can_read_theme(theme: Theme, membership: Membership | None) -> bool:
+    """The active theme is public: the login page needs it before anyone is
+    signed in, as it needs GET /branding. Any other theme is readable only by
+    a member of its own account."""
+    if theme.is_active:
+        return True
+    return membership is not None and membership.account_id == theme.account_id

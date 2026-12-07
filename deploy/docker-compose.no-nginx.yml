@@ -71,9 +71,13 @@ services:
       # Signaling enforces this; the API only reports it, so the access
       # editor can say whether a grant also gates connecting.
       REQUIRE_CONNECT_TICKET: ${REQUIRE_CONNECT_TICKET:-0}
+      THEMES_DIR: ${THEMES_DIR:-/var/lib/peerdesk/themes}
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      # Uploaded theme packages; see docker-compose.yml.
+      - ${THEMES_VOLUME:-themes}:${THEMES_DIR:-/var/lib/peerdesk/themes}
     networks:
       - internal
 
@@ -117,6 +121,7 @@ services:
 
 volumes:
   postgres_data:
+  themes:
 
 networks:
   internal:

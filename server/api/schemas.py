@@ -390,3 +390,53 @@ class MachineCleanupIn(BaseModel):
 
 class MachineCleanupOut(BaseModel):
     deleted: list[str]
+
+
+class ThemeOut(BaseModel):
+    id: str
+    theme_key: str
+    name: str
+    version: str
+    author_name: str
+    schema_version: int
+    surface_version: int
+    validated_surface: int
+    checksum: str
+    total_bytes: int
+    archive_bytes: int
+    is_active: bool
+    created_by_id: Optional[str]
+    created_at: datetime
+    updated_at: datetime
+    # The manifest as validated (description, previews, brand, targets...).
+    manifest: dict
+    # Where this theme's assets are served, relative to the API root:
+    # append an archive path such as "images/logo.svg".
+    asset_base: str
+
+
+class ThemeUploadOut(BaseModel):
+    theme: ThemeOut
+    # Archive entries that were not part of the theme and were not written.
+    ignored: list[str]
+    # True when an existing theme with the same manifest id was replaced.
+    replaced: bool
+
+
+class ThemeUsage(BaseModel):
+    count: int
+    bytes: int
+
+
+class ThemeLimits(BaseModel):
+    max_themes: int
+    max_bytes: int
+    max_archive_bytes: int
+
+
+class ThemeListOut(BaseModel):
+    themes: list[ThemeOut]
+    usage: ThemeUsage
+    limits: ThemeLimits
+    # The theme surface this server provides.
+    surface: int
