@@ -64,6 +64,10 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-peerdesk}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-peerdesk}
       JWT_SECRET: ${JWT_SECRET}
       HEARTBEAT_REQUIRE_API_KEY: ${HEARTBEAT_REQUIRE_API_KEY:-1}
+      # Team access: signs connect tickets (POST /connect-tickets). The same
+      # value must be set on signaling, which verifies them. Empty = no tickets
+      # are minted, and clients connect without one.
+      CONNECT_TICKET_SECRET: ${CONNECT_TICKET_SECRET:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -78,6 +82,14 @@ services:
       - "8001:8001"
     environment:
       REDIS_URL: redis://redis:6379
+      # Signaling asks the API who a viewer is and whether a peer is enrolled.
+      API_URL: ${API_URL:-http://api:8000}
+      # Team access enforcement at connect. Off by default: every join is
+      # admitted and the would-be decision is logged (event "connect_ticket").
+      # Turn on only after web + desktop/Android clients that send tickets are
+      # out; see deploy/.env.example. Needs CONNECT_TICKET_SECRET.
+      CONNECT_TICKET_SECRET: ${CONNECT_TICKET_SECRET:-}
+      REQUIRE_CONNECT_TICKET: ${REQUIRE_CONNECT_TICKET:-0}
     depends_on:
       redis:
         condition: service_healthy

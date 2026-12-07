@@ -155,6 +155,7 @@ Fill in:
 POSTGRES_PASSWORD=<strong-password>
 JWT_SECRET=<openssl rand -hex 32>
 TURN_SECRET=<openssl rand -hex 24>
+CONNECT_TICKET_SECRET=<openssl rand -hex 32>
 ```
 
 Generate secrets:
@@ -162,6 +163,7 @@ Generate secrets:
 ```bash
 echo "JWT_SECRET=$(openssl rand -hex 32)"
 echo "TURN_SECRET=$(openssl rand -hex 24)"
+echo "CONNECT_TICKET_SECRET=$(openssl rand -hex 32)"
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
 ```
 
@@ -224,6 +226,35 @@ sudo systemctl status peerdesk-agent
 - [ ] Agent started on at least one test machine
 - [ ] Connection test from a browser at `https://domain.com`
 - [ ] Automatic renewal: `certbot renew --dry-run`
+
+### 3.6.1 Enforcing team access when connecting
+
+Grants on the Team page decide which machines a member **sees**. To make them
+also decide which machines a member can **connect to**, signaling has to check
+a connect ticket that the API signs for each connection. This is off by
+default so that it can be turned on only once every viewer sends tickets.
+
+1. Set `CONNECT_TICKET_SECRET` in `.env` (the installer generates one) and
+   rebuild `api` and `signaling` (then restart `nginx`).
+2. Make sure everyone connects with a client that sends tickets: the web app
+   always does once deployed; the desktop and Android apps need the release
+   that added connect tickets.
+3. Watch the signaling log for a while. Every join writes a `connect_ticket`
+   event; `"would_refuse": true` marks a join that enforcement would block:
+
+   ```bash
+   docker compose logs signaling | grep '"connect_ticket"' | grep '"would_refuse": true'
+   ```
+
+4. When nothing you want to keep shows up there, set `REQUIRE_CONNECT_TICKET=1`
+   in `.env` and recreate `signaling` (then restart `nginx`).
+
+With enforcement on, a machine enrolled in an account can be reached only by a
+signed-in user whose grants include it. A standalone host that belongs to no
+account (for example the desktop app hosting without an API key) is still
+reached with its password alone. Revoking a grant stops new connections within
+60 seconds; a session already open runs to its end. To turn enforcement off
+again, set `REQUIRE_CONNECT_TICKET=0` and recreate `signaling`.
 
 ### 3.7 Publishing through an external proxy (Nginx Proxy Manager, Traefik, etc.)
 
