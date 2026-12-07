@@ -35,7 +35,15 @@ from . import limits
 from .builtin import BUILTIN_DIR
 
 SCHEMA_VERSION = 1
-SURFACE_VERSION = 1
+
+# History, so a stored theme's surface can be read against what it meant:
+#   1 — the three bare published selectors.
+#   2 — the state pseudo-classes in STATE_PSEUDO_CLASSES on those selectors,
+#       and @font-face. Bumped before uploads opened, since a theme written for
+#       2 is not one a surface-1 server would have accepted.
+# Stage 2 stores, per installed theme, the surface it was validated against,
+# so a later bump can tell which installed themes predate it.
+SURFACE_VERSION = 2
 
 # Built from the cap rather than repeating it, so limits.py stays the one place
 # a number lives.

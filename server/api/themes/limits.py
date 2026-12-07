@@ -46,6 +46,9 @@ MAX_NAME_LENGTH = 80
 MAX_DESCRIPTION_LENGTH = 500
 MAX_CAPTION_LENGTH = 120
 MAX_URL_LENGTH = 300
+# version and created_at: short strings an author writes by hand ("1.0.0",
+# "2026-08-01"). Bounded for the same reason as the fields above.
+MAX_VERSION_LENGTH = 40
 
 # How far into a file the SVG sniffer looks for the root element. A file with
 # <svg> buried past this is not an SVG worth accepting.

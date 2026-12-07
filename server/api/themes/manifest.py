@@ -195,6 +195,8 @@ def parse_manifest(raw: bytes) -> Manifest:
     _check_length(manifest.author.name, "author.name", limits.MAX_NAME_LENGTH, issues)
     _check_length(manifest.brand.name, "brand.name", limits.MAX_NAME_LENGTH, issues)
     _check_length(manifest.description, "description", limits.MAX_DESCRIPTION_LENGTH, issues)
+    _check_length(manifest.version, "version", limits.MAX_VERSION_LENGTH, issues)
+    _check_length(manifest.created_at, "created_at", limits.MAX_VERSION_LENGTH, issues)
     for index, preview in enumerate(manifest.preview):
         _check_length(
             preview.caption, f"preview[{index}].caption",
