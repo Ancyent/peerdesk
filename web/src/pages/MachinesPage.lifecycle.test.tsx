@@ -95,6 +95,17 @@ describe('MachinesPage lifecycle tabs', () => {
     expect(cleanup).toHaveBeenCalledWith('test-token', 'inactive', ['i2']);
   });
 
+  it('Delete all says how many machines the server skipped', async () => {
+    list.mockResolvedValue([OLD1, OLD2]);
+    cleanup.mockResolvedValue({ deleted: ['i1'] });   // i2 came back meanwhile
+    await render();
+    await click(btn(/^Inactive/));
+    await click(btn(/Delete all \(2\)/));
+    await click(btn(/^Delete$/));
+    expect(document.body.textContent).toContain('1 machine deleted');
+    expect(document.body.textContent).toContain('1 skipped: it came back online or was reinstalled');
+  });
+
   it('an empty Active tab does not claim there are no machines', async () => {
     list.mockResolvedValue([OLD1]);
     await render();

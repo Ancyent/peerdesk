@@ -14,7 +14,10 @@
     "denyFailed": "Mașina nu a putut fi refuzată",
     "deletedMany_one": "{{count}} mașină ștearsă",
     "deletedMany_few": "{{count}} mașini șterse",
-    "deletedMany_other": "{{count}} de mașini șterse"
+    "deletedMany_other": "{{count}} de mașini șterse",
+    "skippedMany_one": "{{count}} mașină sărită: a revenit online sau a fost reinstalată între timp",
+    "skippedMany_few": "{{count}} mașini sărite: au revenit online sau au fost reinstalate între timp",
+    "skippedMany_other": "{{count}} de mașini sărite: au revenit online sau au fost reinstalate între timp"
   },
   "apiKeys": {
     "created": "Cheie API creată",

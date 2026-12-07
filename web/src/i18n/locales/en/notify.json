@@ -14,7 +14,10 @@
     "denyFailed": "Could not deny the machine",
     "deletedMany_one": "{{count}} machine deleted",
     "deletedMany_other": "{{count}} machines deleted",
-    "deletedMany_few": "{{count}} machines deleted"
+    "deletedMany_few": "{{count}} machines deleted",
+    "skippedMany_one": "{{count}} skipped: it came back online or was reinstalled since the list loaded",
+    "skippedMany_other": "{{count}} skipped: they came back online or were reinstalled since the list loaded",
+    "skippedMany_few": "{{count}} skipped: they came back online or were reinstalled since the list loaded"
   },
   "apiKeys": {
     "created": "API key created",

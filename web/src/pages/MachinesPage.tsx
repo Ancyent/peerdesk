@@ -174,7 +174,12 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
     if (!ok) return;
     try {
       const out = await api.machines.cleanup(accessToken, cleanupTab, cleanupShown.map(m => m.id));
-      notify.success(t('notify:machines.deletedMany', { count: out.deleted.length }));
+      // The server re-checks each machine; one that came back since the list
+      // loaded is left alone, and the admin should know why it is still there.
+      const skipped = cleanupShown.length - out.deleted.length;
+      notify.success(t('notify:machines.deletedMany', { count: out.deleted.length }), {
+        detail: skipped > 0 ? t('notify:machines.skippedMany', { count: skipped }) : undefined,
+      });
     } catch (e) {
       notify.error(t('notify:machines.deleteFailed'), { detail: localizeError(e) });
     }
