@@ -48,5 +48,11 @@ export function TerminalView({ channel }: Props) {
     };
   }, [channel]);
 
-  return <div ref={hostRef} style={{ width: '100%', height: '100%', background: '#0d1117' }} />;
+  // The padding sits on a wrapper: the fit addon sizes the terminal from its
+  // direct parent, so padding there would be counted as usable width.
+  return (
+    <div style={{ width: '100%', height: '100%', boxSizing: 'border-box', padding: '0 10px', background: '#0d1117' }}>
+      <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
+    </div>
+  );
 }
