@@ -36,7 +36,13 @@ def _apply_online(machines):
         seen = m.last_seen_at
         if seen is not None and seen.tzinfo is None:   # SQLite hands back naive UTC
             seen = seen.replace(tzinfo=timezone.utc)
-        m.is_online = seen is not None and (now - seen) < ONLINE_STALE_AFTER
+        # An uninstall report outranks the freshness window: the service beat
+        # seconds before it stopped, but it is gone.
+        m.is_online = (
+            m.uninstalled_at is None
+            and seen is not None
+            and (now - seen) < ONLINE_STALE_AFTER
+        )
     return machines
 
 

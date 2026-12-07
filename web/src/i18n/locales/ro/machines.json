@@ -22,11 +22,14 @@
     "deleteConfirm": "Ștergi mașina {{name}} ({{peerId}})? Va trebui reînregistrată.",
     "deleteAll": "Șterge toate ({{count}})",
     "deleteAllTitle": "Ștergi aceste mașini?",
-    "deleteAllConfirm_one": "Ștergi {{count}} mașină? Dispare din listă; o reinstalare o înregistrează din nou.",
-    "deleteAllConfirm_few": "Ștergi {{count}} mașini? Dispar din listă; o reinstalare le înregistrează din nou.",
-    "deleteAllConfirm_other": "Ștergi {{count}} de mașini? Dispar din listă; o reinstalare le înregistrează din nou.",
-    "noInactive": "Nicio mașină nu e offline de mai mult de {{days}} de zile.",
-    "noUninstalled": "Nicio mașină dezinstalată."
+    "deleteAllConfirm_one": "Ștergi {{count}} mașină? Dispare din listă și revine când agentul ei pornește din nou.",
+    "deleteAllConfirm_few": "Ștergi {{count}} mașini? Dispar din listă și revin când agentul lor pornește din nou.",
+    "deleteAllConfirm_other": "Ștergi {{count}} de mașini? Dispar din listă și revin când agentul lor pornește din nou.",
+    "noUninstalled": "Nicio mașină dezinstalată.",
+    "noInactive_one": "Nicio mașină nu e offline de mai mult de {{count}} zi.",
+    "noInactive_few": "Nicio mașină nu e offline de mai mult de {{count}} zile.",
+    "noInactive_other": "Nicio mașină nu e offline de mai mult de {{count}} de zile.",
+    "emptyActive": "Nicio mașină activă. Vezi tab-urile Inactive și Dezinstalate."
   },
   "card": {
     "online": "Online",

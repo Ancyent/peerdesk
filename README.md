@@ -495,6 +495,12 @@ curl -sSL https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy
 Without `--purge` / `-Purge` the peer ID is kept, so a reinstall comes back as the same machine.
 `peerdesk-agent --uninstall-service` on its own removes only the service registration (and update leftovers), not the binary.
 
+**Uninstalled and inactive machines.** On uninstall the agent (v0.6.12 and later) tells your
+server, and the dashboard lists the machine under **Uninstalled**. Machines offline for longer
+than a threshold (default 30 days; admins change it under **Settings** in the sidebar) are listed
+under **Inactive**. Admins can remove them one by one or with **Delete all**; a machine that comes
+back online returns to **Active** on its own and is never deleted by **Delete all**.
+
 ### Automatic updates
 The agent updates itself by default: it checks your server for a new signed
 release, installs it only when no viewer session is active, and restarts.

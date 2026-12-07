@@ -22,11 +22,14 @@
     "deleteConfirm": "Delete machine {{name}} ({{peerId}})? It will need to be re-registered.",
     "deleteAll": "Delete all ({{count}})",
     "deleteAllTitle": "Delete these machines?",
-    "deleteAllConfirm_one": "Delete {{count}} machine? It is removed from the list; a reinstall registers it again.",
-    "deleteAllConfirm_other": "Delete {{count}} machines? They are removed from the list; a reinstall registers them again.",
-    "noInactive": "No machine has been offline for more than {{days}} days.",
+    "deleteAllConfirm_one": "Delete {{count}} machine? It is removed from the list and comes back when its agent starts again.",
+    "deleteAllConfirm_other": "Delete {{count}} machines? They are removed from the list and come back when their agent starts again.",
     "noUninstalled": "No uninstalled machines.",
-    "deleteAllConfirm_few": "Delete {{count}} machines? They are removed from the list; a reinstall registers them again."
+    "deleteAllConfirm_few": "Delete {{count}} machines? They are removed from the list and come back when their agent starts again.",
+    "noInactive_one": "No machine has been offline for more than {{count}} day.",
+    "noInactive_few": "No machine has been offline for more than {{count}} days.",
+    "noInactive_other": "No machine has been offline for more than {{count}} days.",
+    "emptyActive": "No active machines. Check the Inactive and Uninstalled tabs."
   },
   "card": {
     "online": "Online",

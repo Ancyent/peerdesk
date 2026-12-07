@@ -51,6 +51,19 @@ async def test_deletes_uninstalled_but_skips_one_that_came_back(client, auth_cli
 
 
 @pytest.mark.asyncio
+async def test_a_just_uninstalled_machine_can_be_deleted_at_once(client, auth_client, db):
+    key = await _key(auth_client)
+    await _register(client, key, peer="777777777")
+    await client.patch("/machines/777777777/heartbeat", headers={"X-API-Key": key})
+    await client.post("/machines/777777777/uninstalled", headers={"X-API-Key": key})
+    mid = (await _ids(auth_client))["777777777"]
+
+    r = await auth_client.post("/machines/cleanup", json={"category": "uninstalled", "ids": [mid]})
+
+    assert r.json()["deleted"] == [mid]
+
+
+@pytest.mark.asyncio
 async def test_another_accounts_machine_is_untouched(client, auth_client, db):
     theirs = await _other_accounts_key(client)
     await _register(client, theirs, peer="444444444")

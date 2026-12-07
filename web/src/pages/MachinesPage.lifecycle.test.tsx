@@ -95,6 +95,20 @@ describe('MachinesPage lifecycle tabs', () => {
     expect(cleanup).toHaveBeenCalledWith('test-token', 'inactive', ['i2']);
   });
 
+  it('an empty Active tab does not claim there are no machines', async () => {
+    list.mockResolvedValue([OLD1]);
+    await render();
+    expect(document.body.textContent).not.toContain('No machine registered');
+    expect(document.body.textContent).toContain('No active machines');
+  });
+
+  it('Romanian empty state uses the right plural for a small threshold', async () => {
+    const i18n = (await import('../i18n')).default;
+    expect(i18n.t('machines:page.noInactive', { lng: 'ro', count: 7 })).toContain('7 zile');
+    expect(i18n.t('machines:page.noInactive', { lng: 'ro', count: 30 })).toContain('30 de zile');
+    expect(i18n.t('machines:page.noInactive', { lng: 'ro', count: 1 })).toContain('1 zi');
+  });
+
   it('a member sees the tabs but no delete buttons', async () => {
     role = 'member';
     list.mockResolvedValue([GONE, OLD1]);

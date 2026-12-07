@@ -237,7 +237,11 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
           )}
           {filtered.length === 0 && (
             <div style={{ padding: 32, border: '1px dashed var(--border)', borderRadius: 8, textAlign: 'center', color: 'var(--text-3)' }}>
-              {search ? t('machines:page.emptySearch') : t('machines:page.emptyNone')}
+              {search
+                ? t('machines:page.emptySearch')
+                : byCategory.inactive.length + byCategory.uninstalled.length > 0
+                  ? t('machines:page.emptyActive')
+                  : t('machines:page.emptyNone')}
             </div>
           )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(265px, 1fr))', gap: 14 }}>
@@ -258,7 +262,7 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
           )}
           {cleanupShown.length === 0 && (
             <div style={{ padding: 32, border: '1px dashed var(--border)', borderRadius: 8, textAlign: 'center', color: 'var(--text-3)' }}>
-              {search ? t('machines:page.emptySearch') : t(cleanupTab === 'inactive' ? 'machines:page.noInactive' : 'machines:page.noUninstalled', { days: inactiveAfterDays })}
+              {search ? t('machines:page.emptySearch') : (cleanupTab === 'inactive' ? t('machines:page.noInactive', { count: inactiveAfterDays }) : t('machines:page.noUninstalled'))}
             </div>
           )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(265px, 1fr))', gap: 14 }}>

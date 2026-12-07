@@ -42,6 +42,21 @@ async def test_uninstall_report_marks_the_machine(client, auth_client, db):
 
 
 @pytest.mark.asyncio
+async def test_uninstalled_machine_is_not_listed_online_right_after_its_last_heartbeat(client, auth_client):
+    # The service beat seconds before it stopped; the listing must not call it
+    # online (and keep it in Active) until the 90 s freshness window runs out.
+    key = await _key(auth_client)
+    await _register(client, key)
+    await client.patch(f"/machines/{PEER}/heartbeat", headers={"X-API-Key": key})
+    await _report(client, key)
+
+    listed = (await auth_client.get("/machines")).json()[0]
+
+    assert listed["is_online"] is False
+    assert listed["uninstalled_at"] is not None
+
+
+@pytest.mark.asyncio
 async def test_uninstall_report_needs_a_key(client, auth_client, db):
     key = await _key(auth_client)
     await _register(client, key)
