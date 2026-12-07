@@ -206,13 +206,31 @@ pub fn parse_policy_response(status: u16, body: &str) -> Option<UpdatePolicy> {
     Some(UpdatePolicy { auto_update: r.auto_update, interval })
 }
 
-/// Returns the server's update policy for this machine, when it sent one.
+/// What a heartbeat told the agent.
+#[derive(Debug, PartialEq)]
+pub enum HeartbeatAnswer {
+    /// The server knows this machine; carries its update policy when it sent one.
+    Known(Option<UpdatePolicy>),
+    /// 204: the server has no such machine — it was removed from the dashboard
+    /// while the agent kept running.
+    Unknown,
+}
+
+/// Classify a successful heartbeat answer. A keyed heartbeat gets 200 with the
+/// policy when the machine exists and an empty 204 when it does not.
+pub fn classify_heartbeat(status: u16, body: &str) -> HeartbeatAnswer {
+    if status == 204 {
+        return HeartbeatAnswer::Unknown;
+    }
+    HeartbeatAnswer::Known(parse_policy_response(status, body))
+}
+
 pub async fn send_heartbeat(
     api_url: &str,
     api_key: &str,
     peer_id: &str,
     online: bool,
-) -> Result<Option<UpdatePolicy>> {
+) -> Result<HeartbeatAnswer> {
     let client = reqwest::Client::new();
     let res = heartbeat_request(&client, api_url, api_key, peer_id, online)
         .send()
@@ -220,10 +238,10 @@ pub async fn send_heartbeat(
     let status = res.status();
     if !status.is_success() {
         tracing::warn!("Heartbeat failed for peer_id={}: {}", peer_id, status);
-        return Ok(None);
+        return Ok(HeartbeatAnswer::Known(None));
     }
     let body = res.text().await.unwrap_or_default();
-    Ok(parse_policy_response(status.as_u16(), &body))
+    Ok(classify_heartbeat(status.as_u16(), &body))
 }
 
 /// Tell the server this machine's service was uninstalled, so the dashboard
@@ -350,6 +368,16 @@ mod tests {
         assert_eq!(parse_policy_response(500, r#"{"auto_update": true, "update_check_interval": "7d"}"#), None);
         assert_eq!(parse_policy_response(200, r#"{"auto_update": true, "update_check_interval": "4m"}"#), None);
         assert_eq!(parse_policy_response(200, "garbage"), None);
+    }
+
+    #[test]
+    fn heartbeat_classification() {
+        assert_eq!(classify_heartbeat(204, ""), HeartbeatAnswer::Unknown);
+        assert_eq!(
+            classify_heartbeat(200, r#"{"auto_update": true, "update_check_interval": "24h"}"#),
+            HeartbeatAnswer::Known(Some(UpdatePolicy { auto_update: true, interval: "24h".into() }))
+        );
+        assert_eq!(classify_heartbeat(200, "garbage"), HeartbeatAnswer::Known(None));
     }
 
     #[test]

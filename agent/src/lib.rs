@@ -20,6 +20,7 @@ pub mod machine;
 pub mod mode;
 pub mod quality;
 pub mod service;
+pub mod session_gate;
 pub mod signaling;
 pub mod terminal;
 pub mod update;
@@ -165,10 +166,10 @@ impl Drop for AbortOnDrop {
 /// Clears the viewer-session flag when dropped. A peer connection dropped
 /// without `close()` never reports Closed, and a stale `true` would hold the
 /// updater back for good.
-struct SessionFlagReset(std::sync::Arc<std::sync::atomic::AtomicBool>);
+struct SessionFlagReset(std::sync::Arc<session_gate::SessionGate>);
 impl Drop for SessionFlagReset {
     fn drop(&mut self) {
-        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+        self.0.clear();
     }
 }
 
@@ -212,7 +213,7 @@ fn confirm_or_roll_back() -> Result<Option<tokio::task::AbortHandle>> {
 fn spawn_update_loop(
     cfg: &Config,
     policy: tokio::sync::watch::Receiver<crate::update::UpdatePolicy>,
-    session_active: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    session_active: std::sync::Arc<session_gate::SessionGate>,
     task_handles: &mut Vec<tokio::task::AbortHandle>,
 ) -> Option<(std::path::PathBuf, tokio::sync::oneshot::Receiver<String>)> {
     let Some(server_base) = cfg.server_base() else {
@@ -233,7 +234,7 @@ fn spawn_update_loop(
     };
     let h = tokio::spawn(async move {
         let staged = crate::update::runner::run_update_loop(policy, stager, move || {
-            session_active.load(std::sync::atomic::Ordering::SeqCst)
+            session_active.is_active()
         })
         .await;
         let _ = done_tx.send(staged.version);
@@ -402,7 +403,25 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         let hb = tokio::spawn(async move {
             loop {
                 match api_client::send_heartbeat(&url, &hb_key, &hb_peer, true).await {
-                    Ok(server) => {
+                    Ok(api_client::HeartbeatAnswer::Unknown) => {
+                        // Removed from the dashboard while running: register again
+                        // now so the machine reappears, instead of at the next restart.
+                        let explicit = hb_explicit.load(std::sync::atomic::Ordering::SeqCst);
+                        let policy = update_policy_tx.borrow().clone();
+                        match api_client::register_machine(&url, &hb_key, &hb_peer, &policy, explicit).await {
+                            Ok(m) => {
+                                info!(
+                                    "Machine was removed on the server; registered again (status={})",
+                                    m.approval_status
+                                );
+                                if explicit && register_confirms_policy(&m) {
+                                    confirm_explicit_policy(&hb_explicit, &hb_cfg_path);
+                                }
+                            }
+                            Err(e) => tracing::warn!("Re-register after removal failed: {}", e),
+                        }
+                    }
+                    Ok(api_client::HeartbeatAnswer::Known(server)) => {
                         let pending = hb_explicit.load(std::sync::atomic::Ordering::SeqCst);
                         let current = update_policy_tx.borrow().clone();
                         if let Some(policy) = heartbeat_policy_update(pending, server, &current) {
@@ -590,7 +609,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
 
     // True while a viewer's peer connection is up (set by every session's
     // PeerConnection). The updater never swaps the binary while it is set.
-    let session_active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let session_active = std::sync::Arc::new(session_gate::SessionGate::default());
     // Whatever way this run ends, no session outlives it.
     let _session_reset = SessionFlagReset(std::sync::Arc::clone(&session_active));
 
@@ -642,12 +661,12 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                         info!("signaling {}", if up { "connected" } else { "disconnected" });
                     }
                     _ = tick.tick() => {
-                        if viewer_flag.load(std::sync::atomic::Ordering::SeqCst) == viewer {
+                        if viewer_flag.is_active() == viewer {
                             continue;
                         }
                     }
                 }
-                viewer = viewer_flag.load(std::sync::atomic::Ordering::SeqCst);
+                viewer = viewer_flag.is_active();
                 publish_status(&dir, &status_cfg, up, viewer);
             }
             // Signaling ended (its sender is gone): never leave `connected:true`.
@@ -780,7 +799,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 if let Some(old) = peer.take() {
                     let _ = old.close().await;
                     // A failed close() may never report Closed.
-                    session_active.store(false, std::sync::atomic::Ordering::SeqCst);
+                    session_active.clear();
                 }
                 if let Some(h) = fwd_abort.take() {
                     h.abort();
@@ -901,7 +920,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         publish_status(dir, status_cfg, false, false);
     }
     // The peer (if any) is dropped without close(): clear its session now.
-    session_active.store(false, std::sync::atomic::Ordering::SeqCst);
+    session_active.clear();
 
     if let (Some(version), Some(exe)) = (updated_to, update_exe) {
         info!("updated to v{version}, restarting");
@@ -1165,19 +1184,21 @@ mod explicit_policy_tests {
 #[cfg(test)]
 mod session_flag_tests {
     use super::SessionFlagReset;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use crate::session_gate::SessionGate;
     use std::sync::Arc;
 
     #[test]
     fn dropping_the_guard_clears_a_stale_session_flag() {
         // A peer dropped without close() never reports Closed: the flag would
         // stay true and block the updater forever.
-        let flag = Arc::new(AtomicBool::new(false));
+        let gate = Arc::new(SessionGate::default());
         {
-            let _g = SessionFlagReset(Arc::clone(&flag));
-            flag.store(true, Ordering::SeqCst);
+            let _g = SessionFlagReset(Arc::clone(&gate));
+            let generation = gate.begin();
+            gate.connected(generation);
+            assert!(gate.is_active());
         }
-        assert!(!flag.load(Ordering::SeqCst));
+        assert!(!gate.is_active());
     }
 
     #[test]

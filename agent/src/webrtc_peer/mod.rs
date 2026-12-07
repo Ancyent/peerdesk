@@ -63,7 +63,7 @@ impl PeerConnection {
         pty_input_tx: tokio::sync::mpsc::Sender<crate::terminal::ClientMsg>,
         permissions: crate::permissions::Permissions,
         host_mode: crate::HostMode,
-        session_active: Arc<std::sync::atomic::AtomicBool>,
+        session_active: Arc<crate::session_gate::SessionGate>,
     ) -> Result<Self> {
         let mut media_engine = MediaEngine::default();
         media_engine.register_default_codecs()?;
@@ -108,11 +108,14 @@ impl PeerConnection {
         // one end. The same transitions mark the viewer session active/over
         // for the updater, which must not swap the binary mid-session.
         let release_tx = input_tx.clone();
+        // Only this connection's own generation: a late end from a replaced
+        // peer must not clear the session of the viewer that replaced it.
+        let generation = session_active.begin();
         pc.on_peer_connection_state_change(Box::new(move |state| {
             if state == webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState::Connected {
-                session_active.store(true, std::sync::atomic::Ordering::SeqCst);
+                session_active.connected(generation);
             } else if ends_session(state) {
-                session_active.store(false, std::sync::atomic::Ordering::SeqCst);
+                session_active.ended(generation);
             }
             if releases_input(state) {
                 request_release_all(&release_tx);
@@ -584,7 +587,7 @@ mod tests {
             pty_in_tx,
             crate::permissions::Permissions::default(),
             crate::HostMode::User,
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Arc::new(crate::session_gate::SessionGate::default()),
         )
         .await;
         assert!(
@@ -621,7 +624,7 @@ mod tests {
             pty_in_tx,
             permissions,
             crate::HostMode::User,
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Arc::new(crate::session_gate::SessionGate::default()),
         )
         .await
         .expect("PeerConnection should construct regardless of the file_transfer permission");
@@ -813,7 +816,7 @@ mod tests {
             pty_in_tx,
             permissions,
             host_mode,
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Arc::new(crate::session_gate::SessionGate::default()),
         )
         .await
         .expect("agent PeerConnection should construct");
