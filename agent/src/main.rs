@@ -265,10 +265,9 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         if let Some(w) = update_flags_warning(update_flags_given, true, false) {
             eprintln!("Warning: {w}");
         }
-        let was_installed = service::service_state() != service::ServiceState::NotInstalled;
-        service::uninstall_service()?;
-        // After the service stopped: its last heartbeat would clear the mark.
-        if was_installed {
+        // Reported after the service stopped (its last heartbeat would clear
+        // the mark), and for a legacy `--silent` registration too.
+        if service::uninstall_service()? {
             report_uninstall().await;
         }
         return Ok(());

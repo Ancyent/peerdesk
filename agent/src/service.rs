@@ -20,9 +20,10 @@ pub fn install_service() -> Result<()> {
     bail!("Service install is only supported on Linux and Windows.")
 }
 
-/// Remove the system service.
+/// Remove the system service. `Ok(true)` when a registration was removed
+/// (a legacy `--silent` one included), `Ok(false)` when none was there.
 #[allow(unreachable_code)]
-pub fn uninstall_service() -> Result<()> {
+pub fn uninstall_service() -> Result<bool> {
     #[cfg(target_os = "linux")]
     return uninstall_systemd();
 
@@ -96,12 +97,7 @@ pub fn service_state() -> ServiceState {
     #[cfg(target_os = "linux")]
     {
         let unit = std::path::Path::new(SYSTEMD_UNIT_PATH).exists();
-        let active = unit
-            && std::process::Command::new("systemctl")
-                .args(["is-active", "--quiet", SERVICE_NAME])
-                .status()
-                .is_ok_and(|s| s.success());
-        systemd_state(unit, active)
+        systemd_state(unit, unit && systemd_is_active())
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
@@ -243,10 +239,16 @@ fn remove_update_leftovers(exe: &std::path::Path) {
 }
 
 #[cfg(target_os = "linux")]
-fn uninstall_systemd() -> Result<()> {
-    run_cmd("systemctl", &["stop", SERVICE_NAME]).ok();
-    run_cmd("systemctl", &["disable", SERVICE_NAME]).ok();
+fn uninstall_systemd() -> Result<bool> {
     let unit_path = SYSTEMD_UNIT_PATH;
+    let had_unit = std::path::Path::new(unit_path).exists();
+    run_cmd("systemctl", &["stop", SERVICE_NAME]).ok();
+    // A service still running would keep sending heartbeats and undo the
+    // "uninstalled" mark reported next, so refuse like Windows does.
+    if systemd_is_active() {
+        bail!("Service '{SERVICE_NAME}' did not stop — run as root");
+    }
+    run_cmd("systemctl", &["disable", SERVICE_NAME]).ok();
     // The binary the unit starts (else this one): its update leftovers go too.
     let exe = std::fs::read_to_string(unit_path)
         .ok()
@@ -261,7 +263,15 @@ fn uninstall_systemd() -> Result<()> {
     }
     run_cmd("systemctl", &["daemon-reload"])?;
     println!("Service '{SERVICE_NAME}' removed.");
-    Ok(())
+    Ok(had_unit)
+}
+
+#[cfg(target_os = "linux")]
+fn systemd_is_active() -> bool {
+    std::process::Command::new("systemctl")
+        .args(["is-active", "--quiet", SERVICE_NAME])
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 // ── Windows (sc.exe) ──────────────────────────────────────────────────────────
@@ -333,11 +343,11 @@ fn install_windows_service(exe_path: &str) -> Result<()> {
 }
 
 #[cfg(target_os = "windows")]
-fn uninstall_windows_service() -> Result<()> {
+fn uninstall_windows_service() -> Result<bool> {
     // Also removes a legacy `--silent` registration.
     if registered_state() == ServiceState::NotInstalled {
         println!("Service '{SERVICE_NAME}' is not installed.");
-        return Ok(());
+        return Ok(false);
     }
     run_cmd("sc", &["stop", SERVICE_NAME]).ok();
     if !wait_for_stopped(UNINSTALL_STOP_TIMEOUT) {
@@ -351,7 +361,7 @@ fn uninstall_windows_service() -> Result<()> {
         remove_update_leftovers(&exe);
     }
     println!("Service '{SERVICE_NAME}' removed.");
-    Ok(())
+    Ok(true)
 }
 
 /// Poll `service_state()` every 250 ms until `done` holds or `timeout` passes.
