@@ -11,6 +11,15 @@
     "title": "Limbă",
     "label": "Limba interfeței"
   },
+  "toolbar": {
+    "title": "Bara din sesiune",
+    "label": "Poziția barei în timpul unei sesiuni la distanță",
+    "top": "Sus",
+    "left": "Stânga",
+    "bottom": "Jos",
+    "right": "Dreapta",
+    "help": "Se salvează în contul tău, deci se aplică în orice browser în care te conectezi."
+  },
   "profile": {
     "title": "Profil",
     "name": "Nume",

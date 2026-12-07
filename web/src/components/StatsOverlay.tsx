@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import type { LiveStats } from '../lib/stats';
+import { cornerStyle, type Corner } from '../lib/toolbarPosition';
 
-export function StatsOverlay({ stats, targetKbps }: { stats: LiveStats | null; targetKbps: number }) {
+export function StatsOverlay({ stats, targetKbps, corner = 'top-left' }: { stats: LiveStats | null; targetKbps: number; corner?: Corner }) {
   const { t } = useTranslation('viewer');
   const row = (label: string, value: string) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
@@ -10,7 +11,7 @@ export function StatsOverlay({ stats, targetKbps }: { stats: LiveStats | null; t
   );
   const v = (n: number | null | undefined, suffix = '') => (n == null ? '—' : `${n}${suffix}`);
   return (
-    <div style={{ position: 'absolute', top: 8, left: 8, background: 'rgba(0,0,0,0.6)', color: '#fff',
+    <div data-testid="stats-overlay" style={{ position: 'absolute', ...cornerStyle(corner), background: 'rgba(0,0,0,0.6)', color: '#fff',
       font: '11px/1.5 monospace', padding: '8px 10px', borderRadius: 6, pointerEvents: 'none', zIndex: 10 }}>
       {row('FPS', v(stats?.fps))}
       {row(t('viewer:stats.speed'), v(stats?.bitrateKbps, ' kbps'))}

@@ -11,7 +11,7 @@ import { TitleBar } from './components/TitleBar';
 import { ApprovalDialog } from './components/ApprovalDialog';
 import { UpdateDialog } from './components/UpdateDialog';
 import { UpdateBadge } from './components/UpdateBadge';
-import { AppProvider, useAgentContext } from './context/AppContext';
+import { AppProvider, useAgentContext, useSettingsContext } from './context/AppContext';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { LoginModal } from './auth/LoginModal';
 import { useConnectGate } from './auth/useConnectGate';
@@ -29,6 +29,7 @@ interface AppInnerProps {
 function AppInner({ sessions, setSessions }: AppInnerProps) {
   const [activeTab, setActiveTab] = useState<'home' | 'settings' | string>('home');
   const { status, start } = useAgentContext();
+  const { settings } = useSettingsContext();
   const { user, signIn } = useAuth();
 
   const signalingUrl = useMemo(() =>
@@ -103,6 +104,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
               signalingUrl={signalingUrl}
               onStateChange={handleStateChange}
               onClose={() => handleCloseSession(session.id)}
+              toolbarPosition={settings.toolbar_position}
             />
           </div>
         ))}

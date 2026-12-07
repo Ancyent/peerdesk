@@ -166,6 +166,13 @@
       "original": "Original size",
       "stretch": "Stretch"
     },
+    "toolbarPosition": {
+      "label": "Session Toolbar Position",
+      "top": "Top",
+      "left": "Left",
+      "bottom": "Bottom",
+      "right": "Right"
+    },
     "showRemoteCursor": "Show my cursor to the viewer",
     "hardwareAcceleration": "Hardware acceleration"
   },

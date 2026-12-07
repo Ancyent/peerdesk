@@ -35,6 +35,7 @@ import { viewerErrorKey, isWrongPasswordKey } from './lib/viewerErrors';
 import { useRoute } from './routing/useRoute';
 import { useViewerDeepLink } from './routing/useViewerDeepLink';
 import { coerceOs, type OsId } from './pages/downloads/osData';
+import { toToolbarPosition, statsCornerFor } from './lib/toolbarPosition';
 
 type FullPage = AppPage | 'login' | 'register' | 'connect' | 'viewer' | 'invite';
 
@@ -286,6 +287,8 @@ export default function App() {
   if (effectivePage === 'invite') return <InvitePage token={inviteToken ?? ''} />;
 
   if (effectivePage === 'viewer') {
+    // Per-user, from the server (users.toolbar_position); null -> the default.
+    const toolbarPosition = toToolbarPosition(user.toolbar_position);
     if (viewerState === 'connecting' || (viewerState === 'idle' && viewerMachineId)) return (
       <div style={{
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -310,7 +313,7 @@ export default function App() {
     );
     if (viewerState === 'connected') return (
       <div ref={fsRef} style={{ width: '100vw', height: '100vh', background: '#000', position: 'relative', overflow: 'hidden' }}>
-        {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} />}
+        {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} corner={statsCornerFor(toolbarPosition)} />}
         {sessionMode === 'terminal'
           ? (capabilities?.terminal === false
               // A terminal session with the terminal denied has nothing to
@@ -368,9 +371,10 @@ export default function App() {
           onDisplayChange={handleDisplaySwitch}
           canFileTransfer={capabilities?.file_transfer}
           canInput={capabilities?.input}
+          position={toolbarPosition}
         />
         {(showFileTransfer || transfer) && (
-          <FileTransferBar transfer={transfer} onSendFile={sendFile} />
+          <FileTransferBar transfer={transfer} onSendFile={sendFile} edge={toolbarPosition === 'bottom' ? 'top' : 'bottom'} />
         )}
       </div>
     );

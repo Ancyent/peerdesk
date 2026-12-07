@@ -5,16 +5,19 @@ import type { TransferState } from '../hooks/useFileTransfer';
 interface Props {
   transfer: TransferState | null;
   onSendFile: (file: File) => void;
+  /** Screen edge to span. The viewer moves it to the top while the session
+   *  controls are docked to the bottom, so the two do not cover each other. */
+  edge?: 'top' | 'bottom';
 }
 
-export function FileTransferBar({ transfer, onSendFile }: Props) {
+export function FileTransferBar({ transfer, onSendFile, edge = 'bottom' }: Props) {
   const { t } = useTranslation('viewer');
   const inputRef = useRef<HTMLInputElement>(null);
   const pct = transfer ? Math.round((transfer.sent / transfer.size) * 100) : 0;
 
   return (
-    <div style={{
-      position: 'fixed', bottom: 0, left: 0, right: 0,
+    <div data-testid="file-transfer-bar" style={{
+      position: 'fixed', [edge]: 0, left: 0, right: 0,
       background: 'rgba(0,0,0,0.85)', color: '#fff',
       padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 12,
       fontFamily: 'system-ui, sans-serif', fontSize: 13, zIndex: 20,

@@ -85,6 +85,8 @@ export interface UserOut {
   name: string;
   created_at: string;
   language?: string | null;
+  /** 'top' | 'left' | 'bottom' | 'right'; null until the user picks one. */
+  toolbar_position?: string | null;
 }
 
 export interface AccountSettings {
@@ -249,7 +251,7 @@ export const api = {
   users: {
     me: (token: string) =>
       request<UserOut>('/users/me', { headers: authHeaders(token) }),
-    update: (token: string, data: { name?: string; email?: string; language?: string }) =>
+    update: (token: string, data: { name?: string; email?: string; language?: string; toolbar_position?: string }) =>
       request<UserOut>('/users/me', { method: 'PATCH', headers: authHeaders(token), body: JSON.stringify(data) }),
     changePassword: (token: string, current_password: string, new_password: string) =>
       request<void>('/users/me/password', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ current_password, new_password }) }),

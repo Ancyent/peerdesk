@@ -96,3 +96,28 @@ describe('useSettings failure surfacing', () => {
     expect(document.body.textContent).toContain('Could not save your settings');
   });
 });
+
+describe('useSettings toolbar position', () => {
+  it('loads the stored edge and persists a new one to the settings file', async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === 'get_settings') return Promise.resolve({ ...DEFAULT_SETTINGS, toolbar_position: 'right' });
+      return Promise.resolve();
+    });
+
+    let hookApi: ReturnType<typeof useSettings> | undefined;
+    mount((a) => { hookApi = a; });
+    await flushMicrotasks();
+    expect(hookApi?.settings.toolbar_position).toBe('right');
+
+    vi.useFakeTimers();
+    act(() => { hookApi!.updateSetting('toolbar_position', 'bottom'); });
+    // Applied in memory at once, so an open session moves its toolbar now...
+    expect(hookApi?.settings.toolbar_position).toBe('bottom');
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+
+    // ...and written with the rest of the settings after the debounce.
+    const saves = invokeMock.mock.calls.filter(([cmd]) => cmd === 'save_settings');
+    expect(saves).toHaveLength(1);
+    expect(saves[0][1]).toEqual({ settings: expect.objectContaining({ toolbar_position: 'bottom' }) });
+  });
+});

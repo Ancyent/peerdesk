@@ -9,6 +9,7 @@ import { ApiError } from './client';
 const SERVER_MESSAGE_KEYS: Record<string, string> = {
   'Email already in use': 'errors:server.emailInUse',
   'Unsupported language': 'errors:server.unsupportedLanguage',
+  'Unsupported toolbar position': 'errors:server.unsupportedToolbarPosition',
   'Current password is incorrect': 'errors:server.currentPasswordIncorrect',
   'Email already registered': 'errors:server.emailAlreadyRegistered',
   'Invalid credentials': 'errors:server.invalidCredentials',

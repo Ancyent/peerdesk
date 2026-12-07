@@ -7,6 +7,7 @@ import { useAuth } from '../auth/useAuth';
 import { api } from '../api/client';
 import { localizeError } from '../api/errors';
 import { LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from '../i18n/languages';
+import { TOOLBAR_POSITIONS, toToolbarPosition, type ToolbarPosition } from '../lib/toolbarPosition';
 
 // Defined at module level — NOT inside SettingsPage — to avoid focus loss on re-render
 const inp: CSSProperties = {
@@ -26,7 +27,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation(['settings', 'common']);
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, updateUser } = useAuth();
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   const [curPw, setCurPw] = useState('');
@@ -37,6 +38,24 @@ export function SettingsPage() {
   const [profileErr, setProfileErr] = useState('');
   const [pwErr, setPwErr] = useState('');
   const [theme, setTheme] = useState<Theme>(() => getStoredTheme());
+  const [toolbarErr, setToolbarErr] = useState('');
+  const toolbarPosition = toToolbarPosition(user?.toolbar_position);
+
+  // Stored on the user, not in this browser, so it follows them to any
+  // browser they sign in from. Applied at once (an open session moves its
+  // controls straight away) and rolled back if the server refuses it.
+  const chooseToolbarPosition = async (next: ToolbarPosition) => {
+    if (!accessToken || next === toolbarPosition) return;
+    const previous = user?.toolbar_position ?? null;
+    setToolbarErr('');
+    updateUser({ toolbar_position: next });
+    try {
+      await api.users.update(accessToken, { toolbar_position: next });
+    } catch (e) {
+      updateUser({ toolbar_position: previous });
+      setToolbarErr(localizeError(e));
+    }
+  };
 
   // Applied immediately and persisted; there is no server round-trip because a
   // theme is per-device, unlike the language preference below it.
@@ -107,6 +126,24 @@ export function SettingsPage() {
             </select>
           </div>
         </div>
+      </Section>
+      <Section title={t('settings:toolbar.title')}>
+        <label style={{ fontSize: 12, color: 'var(--text-2)', display: 'block', marginBottom: 8 }}>{t('settings:toolbar.label')}</label>
+        <div role="radiogroup" aria-label={t('settings:toolbar.label')} data-testid="toolbar-position" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {TOOLBAR_POSITIONS.map(opt => (
+            <Button
+              key={opt}
+              variant={toolbarPosition === opt ? 'primary' : 'secondary'}
+              aria-pressed={toolbarPosition === opt}
+              onClick={() => { void chooseToolbarPosition(opt); }}
+              style={{ fontSize: 13, padding: '8px 14px' }}
+            >
+              {t(`settings:toolbar.${opt}`)}
+            </Button>
+          ))}
+        </div>
+        <p style={{ fontSize: 11, color: 'var(--text-3)', margin: '8px 0 0' }}>{t('settings:toolbar.help')}</p>
+        {toolbarErr && <p style={{ color: 'var(--red)', fontSize: 12, margin: '8px 0 0' }}>{toolbarErr}</p>}
       </Section>
       <Section title={t('settings:profile.title')}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

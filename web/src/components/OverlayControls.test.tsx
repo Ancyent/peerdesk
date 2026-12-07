@@ -70,6 +70,121 @@ function props(overrides: Partial<React.ComponentProps<typeof OverlayControls>> 
   };
 }
 
+const shell = () => document.querySelector<HTMLElement>('[data-testid="viewer-controls"]')!;
+
+describe('OverlayControls position', () => {
+  it('defaults to the left edge, where the controls always were', () => {
+    render(<OverlayControls {...props()} />);
+    expect(shell().dataset.position).toBe('left');
+    expect(shell().dataset.orientation).toBe('vertical');
+    expect(shell().style.left).toBe('8px');
+    expect(shell().style.top).toBe('8px');
+    expect(shell().style.right).toBe('');
+    expect(shell().style.flexDirection).toBe('column');
+  });
+
+  it.each([
+    ['left', 'vertical', 'column'],
+    ['right', 'vertical', 'column'],
+    ['top', 'horizontal', 'row'],
+    ['bottom', 'horizontal', 'row'],
+  ] as const)('docks to the %s edge as a %s bar, collapsed and open', (position, orientation, direction) => {
+    render(<OverlayControls {...props({ position })} />);
+    for (const collapsed of ['true', 'false']) {
+      if (collapsed === 'false') openPanel();
+      const el = shell();
+      expect(el.dataset.collapsed).toBe(collapsed);
+      expect(el.dataset.position).toBe(position);
+      expect(el.dataset.orientation).toBe(orientation);
+      expect(el.style.flexDirection).toBe(direction);
+      // Inset from the edge it docks to, never flush with the remote screen.
+      expect(el.style.getPropertyValue(position)).toBe('8px');
+    }
+  });
+
+  it('keeps a right-hand bar off the left edge', () => {
+    render(<OverlayControls {...props({ position: 'right' })} />);
+    expect(shell().style.right).toBe('8px');
+    expect(shell().style.left).toBe('');
+  });
+
+  it('centres a top or bottom bar and lets it wrap rather than overflow', () => {
+    render(<OverlayControls {...props({ position: 'bottom' })} />);
+    openPanel();
+    const el = shell();
+    expect(el.style.bottom).toBe('8px');
+    expect(el.style.top).toBe('');
+    expect(el.style.marginLeft).toBe('auto');
+    expect(el.style.marginRight).toBe('auto');
+    expect(el.style.flexWrap).toBe('wrap');
+    expect(el.style.maxWidth).toBe('calc(100% - 16px)');
+  });
+
+  it('caps a side panel at the session height so a short window scrolls it', () => {
+    render(<OverlayControls {...props({ position: 'left' })} />);
+    openPanel();
+    expect(shell().style.maxHeight).toBe('calc(100% - 16px)');
+    expect(shell().style.overflowY).toBe('auto');
+  });
+
+  it('opens the quality menu away from the bottom edge', () => {
+    render(<OverlayControls {...props({ position: 'bottom' })} />);
+    openPanel();
+    const menu = document.querySelector<HTMLElement>('[data-role="quality-menu"]')!;
+    expect(menu.style.bottom).toBe('110%');
+    expect(menu.style.top).toBe('');
+  });
+
+  it('opens the quality menu below a top bar', () => {
+    render(<OverlayControls {...props({ position: 'top' })} />);
+    openPanel();
+    const menu = document.querySelector<HTMLElement>('[data-role="quality-menu"]')!;
+    expect(menu.style.top).toBe('110%');
+  });
+
+  it('unfolds the quality menu in place in a side panel, so its scrolling cannot clip it', () => {
+    render(<OverlayControls {...props({ position: 'right' })} />);
+    openPanel();
+    const menu = document.querySelector<HTMLElement>('[data-role="quality-menu"]')!;
+    expect(menu.style.position).toBe('');
+  });
+
+  it('collapses back to the pill on the same edge', () => {
+    render(<OverlayControls {...props({ position: 'top' })} />);
+    openPanel();
+    const collapse = document.querySelector<HTMLButtonElement>('button[title="viewer:controls.collapse"]')!;
+    act(() => { collapse.click(); });
+    expect(shell().dataset.collapsed).toBe('true');
+    expect(shell().dataset.position).toBe('top');
+  });
+
+  it.each([
+    ['top', 'left', 'clientX'],
+    ['right', 'top', 'clientY'],
+  ] as const)('drags a %s bar along its edge (%s)', (position, axis, coord) => {
+    render(<OverlayControls {...props({ position })} />);
+    const handle = document.querySelector<HTMLElement>('[data-role="drag-handle"]')!;
+    const pointer = (type: string, at: number) =>
+      new PointerEvent(type, { bubbles: true, pointerId: 1, [coord]: at });
+    act(() => { handle.dispatchEvent(pointer('pointerdown', 100)); });
+    act(() => { handle.dispatchEvent(pointer('pointermove', 160)); });
+    act(() => { handle.dispatchEvent(pointer('pointerup', 160)); });
+    // happy-dom lays nothing out, so the drag starts from offset 0 and is
+    // clamped to the 8px inset: 0 + 60 = 60.
+    expect(shell().style.getPropertyValue(axis)).toBe('60px');
+    // The docked edge itself does not move.
+    expect(shell().style.getPropertyValue(position)).toBe('8px');
+  });
+
+  it('moves to the new edge when the setting changes mid-session', () => {
+    render(<OverlayControls {...props({ position: 'left' })} />);
+    act(() => { root!.render(<OverlayControls {...props({ position: 'bottom' })} />); });
+    expect(shell().dataset.position).toBe('bottom');
+    expect(shell().style.bottom).toBe('8px');
+    expect(shell().style.left).not.toBe('8px');
+  });
+});
+
 describe('OverlayControls capability gating', () => {
   it('offers file transfer when the host permits it', () => {
     render(<OverlayControls {...props({ canFileTransfer: true })} />);

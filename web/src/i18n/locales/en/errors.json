@@ -5,6 +5,7 @@
   "server": {
     "emailInUse": "Email already in use",
     "unsupportedLanguage": "Unsupported language",
+    "unsupportedToolbarPosition": "Unsupported toolbar position",
     "currentPasswordIncorrect": "Current password is incorrect",
     "emailAlreadyRegistered": "Email already registered",
     "invalidCredentials": "Invalid credentials",

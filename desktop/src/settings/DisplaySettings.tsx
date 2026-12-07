@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { AppSettings } from '../types';
 import { Toggle } from '../components/Toggle';
+import { TOOLBAR_POSITIONS, toToolbarPosition } from '../lib/toolbarPosition';
 
 interface Props {
   settings: AppSettings;
@@ -12,7 +13,7 @@ function Radio<T extends string>({ label, value, options, onChange }: { label: s
     <div style={{ marginBottom: 16 }}>
       <div style={{ fontSize: 10, color: '#93a0b2', marginBottom: 8, letterSpacing: 1, textTransform: 'uppercase' }}>{label}</div>
       {options.map(o => (
-        <div key={o.value} onClick={() => onChange(o.value)} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6, cursor: 'pointer' }}>
+        <div key={o.value} role="radio" aria-checked={value === o.value} data-value={o.value} onClick={() => onChange(o.value)} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6, cursor: 'pointer' }}>
           <div style={{ width: 14, height: 14, borderRadius: '50%', border: `2px solid ${value === o.value ? '#26c6da' : '#30363d'}`, background: value === o.value ? '#26c6da' : 'transparent', flexShrink: 0 }} />
           <div style={{ fontSize: 12, color: '#e6ebf1' }}>{o.label}</div>
         </div>
@@ -45,6 +46,9 @@ export function DisplaySettings({ settings, updateSetting }: Props) {
           { value: 'original', label: t('settings:display.viewMode.original') },
           { value: 'stretch', label: t('settings:display.viewMode.stretch') },
         ]} />
+      {/* Local to this device, like the language: applied to open sessions at once. */}
+      <Radio label={t('settings:display.toolbarPosition.label')} value={toToolbarPosition(settings.toolbar_position)} onChange={v => updateSetting('toolbar_position', v)}
+        options={TOOLBAR_POSITIONS.map(p => ({ value: p, label: t(`settings:display.toolbarPosition.${p}`) }))} />
       <div style={{ borderTop: '1px solid #21262d', paddingTop: 16 }}>
         {([
           { key: 'show_remote_cursor' as const, label: t('settings:display.showRemoteCursor') },

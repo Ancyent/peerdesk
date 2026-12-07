@@ -15,6 +15,7 @@ import { viewerErrorKey } from '../lib/viewerErrors';
 import type { Session, SessionState } from '../types';
 import type { SignalingMessage } from '../types/messages';
 import { useAuth } from '../auth/AuthContext';
+import { sessionFlexDirection, toToolbarPosition } from '../lib/toolbarPosition';
 
 const fmt = (id: string) => id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
 
@@ -47,9 +48,11 @@ interface Props {
   signalingUrl: string;
   onStateChange: (id: string, state: SessionState, error?: string) => void;
   onClose: () => void;
+  /** AppSettings.toolbar_position, as stored; anything unknown reads as 'top'. */
+  toolbarPosition?: string;
 }
 
-export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Props) {
+export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolbarPosition }: Props) {
   const { t } = useTranslation(['viewer', 'common']);
   const { notify } = useNotify();
   const { user, accessToken, ensureFreshToken } = useAuth();
@@ -70,7 +73,10 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
   const [capabilities, setCapabilities] = useState<
     { input: boolean; file_transfer: boolean; terminal: boolean } | null
   >(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  // The whole session (toolbar + remote screen): what fullscreen covers.
+  const sessionRef = useRef<HTMLDivElement>(null);
   const sendRef = useRef<((m: SignalingMessage) => void) | null>(null);
   const iceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The agent pushes a clipboard update on every remote clipboard change (as
@@ -229,6 +235,12 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
     setCapabilities(null);
   };
 
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(!!document.fullscreenElement && document.fullscreenElement === sessionRef.current);
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
   const handleFullscreen = () => {
     // Silent both ways: fullscreen enter/exit rejections are normal OS/browser
     // behavior (e.g. permission policy, already in the requested state) and
@@ -236,10 +248,12 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     } else {
-      // The stage, not the <video>: a fullscreen video element gets the
-      // webview's native media controls, which swallow clicks meant for the
-      // remote machine. Same target the web viewer uses.
-      videoRef.current?.parentElement?.requestFullscreen().catch(() => {});
+      // The whole session, not the <video>: a fullscreen video element gets
+      // the webview's native media controls, which swallow clicks meant for
+      // the remote machine. Including the toolbar keeps its controls (and the
+      // way out of fullscreen) reachable on whichever edge it is docked to,
+      // the same as the web viewer, whose fullscreen target holds its controls.
+      sessionRef.current?.requestFullscreen().catch(() => {});
     }
   };
 
@@ -320,9 +334,16 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
   // (an agent older than this feature) still injects input, so silence is not
   // denial. Same reading, same behaviour as the web viewer.
   const canInput = capabilities?.input !== false;
+  const position = toToolbarPosition(toolbarPosition);
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#000', position: 'relative' }}>
+    <div
+      ref={sessionRef}
+      data-testid="viewer-session"
+      // The toolbar is docked beside the remote screen, never over it, so
+      // the stage keeps every pixel and mouse mapping stays exact.
+      style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: sessionFlexDirection(position), background: '#000', position: 'relative' }}
+    >
       <ViewerToolbar
         peerId={fmt(session.id)}
         onFullscreen={handleFullscreen}
@@ -335,8 +356,10 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
         onDisconnect={handleDisconnect}
         canFileTransfer={capabilities?.file_transfer}
         canInput={capabilities?.input}
+        position={position}
+        isFullscreen={isFullscreen}
       />
-      <div style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden', background: '#000' }}>
+      <div data-testid="viewer-stage" style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', background: '#000' }}>
         <DisplaySelector displays={displays} current={currentDisplay} onChange={handleDisplaySwitch} />
         <video
           ref={videoRef}
@@ -381,8 +404,9 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose }: Pro
             </svg>
           ) : null;
         })()}
+        {/* In the stage, so it can never cover the docked toolbar. */}
+        {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} corner={displays.length > 1 ? 'top-right' : 'top-left'} />}
       </div>
-      {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} />}
       {showFiles && <FileTransferModal ftChannel={webrtc.getFtChannel()} onClose={() => setShowFiles(false)} />}
     </div>
   );

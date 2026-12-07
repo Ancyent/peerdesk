@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { QualitySelector } from './QualitySelector';
 import type { QualitySettings } from '../quality';
+import { DEFAULT_TOOLBAR_POSITION, isVerticalToolbar, type ToolbarPosition } from '../lib/toolbarPosition';
 
 interface Props {
   peerId: string;
@@ -18,41 +19,77 @@ interface Props {
   canFileTransfer?: boolean;
   /** Same three-state reading as `canFileTransfer`. `false` means the agent drops every input event. */
   canInput?: boolean;
+  /** Edge of the session the toolbar is docked to. Defaults to the top, where it always was. */
+  position?: ToolbarPosition;
+  /** The session is fullscreen; the fullscreen button then offers to leave it. */
+  isFullscreen?: boolean;
 }
 
-export function ViewerToolbar({ peerId, onFullscreen, onClipboardSync, onFiles, onQualityChange, onToggleStats, showCursor, onToggleCursor, onDisconnect, canFileTransfer, canInput }: Props) {
+// The toolbar is a strip docked to one edge of the session, beside the remote
+// screen rather than over it, so it never covers a pixel of the remote desktop
+// and never sits in the way of mouse input. Across the top or bottom it shows
+// labelled buttons; down a side it is a narrow column of icon buttons, each
+// still named through its tooltip and aria-label.
+export function ViewerToolbar({
+  peerId, onFullscreen, onClipboardSync, onFiles, onQualityChange, onToggleStats, showCursor, onToggleCursor,
+  onDisconnect, canFileTransfer, canInput, position = DEFAULT_TOOLBAR_POSITION, isFullscreen = false,
+}: Props) {
   const { t } = useTranslation('viewer');
   const [qOpen, setQOpen] = useState(false);
+  const vertical = isVerticalToolbar(position);
+
   const btn: CSSProperties = {
     background: 'none',
     border: 'none',
     color: '#b3bdca',
-    fontSize: 11,
+    fontSize: vertical ? 14 : 11,
     cursor: 'pointer',
-    padding: '4px 8px',
+    padding: vertical ? 0 : '4px 8px',
     borderRadius: 4,
+    whiteSpace: 'nowrap',
+    ...(vertical ? { width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center' } : {}),
   };
 
-  return (
-    <div style={{ position: 'relative', zIndex: 10, background: '#0d0d0d', borderBottom: '1px solid #1a1a1a', padding: '4px 10px', display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-      <span style={{ width: 6, height: 6, background: '#26c6da', borderRadius: '50%', animation: 'pulsedot 2s infinite', flexShrink: 0 }} />
-      <span style={{ color: '#93a0b2', fontSize: 10, marginRight: 8, fontFamily: 'monospace' }}>{peerId}</span>
+  // One button: icon + label across the top/bottom, icon alone down a side.
+  const button = (icon: string, label: string, title: string, onClick: () => void) => (
+    <button style={btn} onClick={onClick} title={title} aria-label={vertical ? label : undefined}>
+      {vertical ? icon : `${icon} ${label}`}
+    </button>
+  );
 
-      <button style={btn} onClick={onFullscreen} title={t('viewer:toolbar.fullscreen')}>⛶ {t('viewer:toolbar.fullscreen')}</button>
-      <button style={btn} onClick={onClipboardSync} title={t('viewer:toolbar.clipboardTitle')}>📋 {t('viewer:toolbar.clipboard')}</button>
-      {canFileTransfer !== false && (
-        <button style={btn} onClick={onFiles} title={t('viewer:toolbar.filesTitle')}>📁 {t('viewer:toolbar.files')}</button>
-      )}
+  // The quality menu opens away from the docked edge, into the session.
+  const menuPlacement: Record<ToolbarPosition, CSSProperties> = {
+    top: { top: '110%', right: 0 },
+    bottom: { bottom: '110%', right: 0 },
+    left: { left: '110%', top: 0 },
+    right: { right: '110%', top: 0 },
+  };
+
+  // The border faces the remote screen.
+  const borderSide: Record<ToolbarPosition, CSSProperties> = {
+    top: { borderBottom: '1px solid #1a1a1a' },
+    bottom: { borderTop: '1px solid #1a1a1a' },
+    left: { borderRight: '1px solid #1a1a1a' },
+    right: { borderLeft: '1px solid #1a1a1a' },
+  };
+
+  const fullscreenLabel = isFullscreen ? t('viewer:toolbar.exitFullscreen') : t('viewer:toolbar.fullscreen');
+
+  const items: ReactNode = (
+    <>
+      {button('⛶', fullscreenLabel, fullscreenLabel, onFullscreen)}
+      {button('📋', t('viewer:toolbar.clipboard'), t('viewer:toolbar.clipboardTitle'), onClipboardSync)}
+      {canFileTransfer !== false && button('📁', t('viewer:toolbar.files'), t('viewer:toolbar.filesTitle'), onFiles)}
       <div style={{ position: 'relative' }}>
-        <button style={btn} onClick={() => setQOpen(o => !o)} title={t('viewer:toolbar.quality')}>⚙ {t('viewer:toolbar.quality')}</button>
-        <div style={{ position: 'absolute', top: '110%', right: 0, zIndex: 20, background: '#0d1117',
+        {button('⚙', t('viewer:toolbar.quality'), t('viewer:toolbar.quality'), () => setQOpen(o => !o))}
+        <div data-role="quality-menu" style={{ position: 'absolute', ...menuPlacement[position], zIndex: 20, background: '#0d1117',
           border: '1px solid #30363d', borderRadius: 8, padding: 8, display: qOpen ? 'block' : 'none',
           boxShadow: '0 8px 24px rgba(0,0,0,0.5)' }}>
           <QualitySelector onChange={onQualityChange} />
         </div>
       </div>
-      <button style={btn} onClick={onToggleStats} title={t('viewer:toolbar.statsTitle')}>📊 {t('viewer:toolbar.stats')}</button>
-      <button style={btn} onClick={onToggleCursor} title={t('viewer:toolbar.cursorTitle')}>🖱 {t('viewer:toolbar.cursor')}</button>
+      {button('📊', t('viewer:toolbar.stats'), t('viewer:toolbar.statsTitle'), onToggleStats)}
+      {button('🖱', t('viewer:toolbar.cursor'), t('viewer:toolbar.cursorTitle'), onToggleCursor)}
 
       {/* Parity with the web viewer's overlay: the host denied keyboard and
           mouse, every event is dropped at the agent, and the user is told
@@ -61,19 +98,55 @@ export function ViewerToolbar({ peerId, onFullscreen, onClipboardSync, onFiles, 
       {canInput === false && (
         <span
           title={t('viewer:toolbar.inputDisabledTitle')}
-          style={{ color: '#f85149', fontSize: 11, padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+          aria-label={vertical ? t('viewer:toolbar.inputDisabled') : undefined}
+          style={{ color: '#f85149', fontSize: 11, padding: vertical ? '4px 0' : '4px 8px', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}
         >
-          🔒 {t('viewer:toolbar.inputDisabled')}
+          {vertical ? '🔒' : `🔒 ${t('viewer:toolbar.inputDisabled')}`}
         </span>
       )}
+    </>
+  );
+
+  return (
+    <div
+      data-testid="viewer-toolbar"
+      data-position={position}
+      data-orientation={vertical ? 'vertical' : 'horizontal'}
+      style={{
+        position: 'relative', zIndex: 10, background: '#0d0d0d', flexShrink: 0,
+        display: 'flex', alignItems: 'center', gap: 4,
+        ...borderSide[position],
+        ...(vertical
+          ? { flexDirection: 'column', width: 44, padding: '10px 0', boxSizing: 'border-box' }
+          // Wraps onto a second row instead of overflowing a narrow window.
+          : { flexDirection: 'row', flexWrap: 'wrap', padding: '4px 10px' }),
+      }}
+    >
+      <span style={{ width: 6, height: 6, background: '#26c6da', borderRadius: '50%', animation: 'pulsedot 2s infinite', flexShrink: 0 }} />
+      <span
+        title={peerId}
+        style={{
+          color: '#93a0b2', fontSize: 10, fontFamily: 'monospace', whiteSpace: 'nowrap',
+          ...(vertical ? { writingMode: 'vertical-rl', margin: '6px 0' } : { marginRight: 8 }),
+        }}
+      >
+        {peerId}
+      </span>
+
+      {items}
 
       <div style={{ flex: 1 }} />
 
       <button
         onClick={onDisconnect}
-        style={{ background: '#3a1a1a', border: 'none', color: '#f85149', fontSize: 11, padding: '4px 10px', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
+        title={t('viewer:toolbar.disconnect')}
+        aria-label={vertical ? t('viewer:toolbar.disconnect') : undefined}
+        style={{
+          background: '#3a1a1a', border: 'none', color: '#f85149', fontSize: 11, borderRadius: 4, cursor: 'pointer', fontWeight: 600,
+          ...(vertical ? { width: 30, height: 30, padding: 0 } : { padding: '4px 10px' }),
+        }}
       >
-        ✕ {t('viewer:toolbar.disconnect')}
+        {vertical ? '✕' : `✕ ${t('viewer:toolbar.disconnect')}`}
       </button>
       <style>{`@keyframes pulsedot{0%,100%{opacity:1}50%{opacity:.3}}`}</style>
     </div>
