@@ -743,10 +743,10 @@ def test_accent_color_old_default_backfilled_to_new_default(pg):
     _upgrade("0020")
     _seed_account_branding("acct-accent-1", "#2563eb")
 
-    _upgrade("head")  # must not raise
+    _upgrade("0025")  # must not raise; 0026 then clears the default to NULL
 
     version = _run(_fetchval("SELECT version_num FROM alembic_version"))
-    assert version == HEAD_REVISION
+    assert version == "0025"
     assert _accent_color("acct-accent-1") == "#22c5b0"
 
 
@@ -760,7 +760,7 @@ def test_accent_color_old_default_matched_case_insensitively(pg):
     _upgrade("0020")
     _seed_account_branding("acct-accent-2", "#2563EB")
 
-    _upgrade("head")
+    _upgrade("0025")
 
     assert _accent_color("acct-accent-2") == "#22c5b0"
 
@@ -773,7 +773,7 @@ def test_accent_color_genuinely_different_color_left_untouched(pg):
     _upgrade("0020")
     _seed_account_branding("acct-accent-3", "#ff6b6b")
 
-    _upgrade("head")
+    _upgrade("0025")
 
     assert _accent_color("acct-accent-3") == "#ff6b6b"
 
@@ -789,7 +789,7 @@ def test_accent_color_already_new_default_is_unchanged_and_idempotent(pg):
     _upgrade("0020")
     _seed_account_branding("acct-accent-4", "#22c5b0")
 
-    _upgrade("head")
+    _upgrade("0025")
     assert _accent_color("acct-accent-4") == "#22c5b0"
 
     # Re-run the exact repair a second time directly; an already-correct row
@@ -836,7 +836,7 @@ def test_accent_color_downgrade_is_a_documented_noop(pg):
     _seed_account_branding("acct-accent-5", "#2563eb")  # will be repaired
     _seed_account_branding("acct-accent-6", "#ff6b6b")  # never matches
 
-    _upgrade("head")
+    _upgrade("0025")
     assert _accent_color("acct-accent-5") == "#22c5b0"
     assert _accent_color("acct-accent-6") == "#ff6b6b"
 
@@ -874,3 +874,61 @@ def test_users_toolbar_position_downgrade_drops_the_column(pg):
         "WHERE table_name = 'users' AND column_name = 'toolbar_position'"
     ))
     assert count == 0
+
+
+# --- 0026: branding override layer, theme invalid flag -----------------------
+
+def _brand_name(account_id: str):
+    return _run(_fetchval(
+        "SELECT brand_name FROM branding WHERE account_id = $1", account_id
+    ))
+
+
+def _is_nullable(table: str, column: str):
+    return _run(_fetchval(
+        "SELECT is_nullable FROM information_schema.columns "
+        "WHERE table_name = $1 AND column_name = $2", table, column,
+    ))
+
+
+def test_branding_defaults_become_not_overridden(pg):
+    """0026 turns Branding into an override layer over the active theme:
+    NULL means "use the theme's value". The values that were only ever the
+    product default (either default accent, and the name 'PeerDesk') become
+    NULL; a colour or name someone actually chose is kept byte for byte."""
+    _upgrade("0025")
+    _seed_account_branding("acct-o-1", "#22c5b0")
+    _seed_account_branding("acct-o-2", "#2563EB")
+    _seed_account_branding("acct-o-3", "#ff6b6b")
+    _run(_execute("UPDATE branding SET brand_name = 'PeerDesk' WHERE account_id = 'acct-o-1'"))
+
+    _upgrade("head")
+
+    assert _run(_fetchval("SELECT version_num FROM alembic_version")) == HEAD_REVISION
+    assert _accent_color("acct-o-1") is None
+    assert _accent_color("acct-o-2") is None
+    assert _accent_color("acct-o-3") == "#ff6b6b"
+    assert _brand_name("acct-o-1") is None
+    assert _brand_name("acct-o-2") == "Co"
+
+
+def test_branding_override_columns_are_nullable_and_themes_can_be_flagged(pg):
+    _upgrade("head")
+    assert _is_nullable("branding", "brand_name") == "YES"
+    assert _is_nullable("branding", "accent_color") == "YES"
+    assert _is_nullable("themes", "invalid_at") == "YES"
+    assert _is_nullable("themes", "invalid_issues_json") == "YES"
+
+
+def test_branding_override_downgrade_restores_not_null(pg):
+    _upgrade("0025")
+    _seed_account_branding("acct-o-4", "#22c5b0")
+    _upgrade("head")
+    assert _accent_color("acct-o-4") is None
+
+    _downgrade("0025")
+
+    assert _accent_color("acct-o-4") == "#22c5b0"
+    assert _brand_name("acct-o-4") == "Co"
+    assert _is_nullable("branding", "accent_color") == "NO"
+    assert _is_nullable("themes", "invalid_at") is None

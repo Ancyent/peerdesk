@@ -13,10 +13,11 @@ Two changes that make theme packages and Branding compose:
 * branding.brand_name and branding.accent_color become nullable. Branding is
   now an override layer over the active theme: NULL means "inherit from the
   active theme, or the built-in default". The values that were only ever the
-  product default ('PeerDesk', and the current default accent '#22c5b0') are
-  turned into NULL, which renders exactly as before when no theme is active.
-  The old model default '#2563eb' is kept as it is: a deployment showing it
-  today keeps showing it, and the admin can clear it from the identity form.
+  product default become NULL: the name 'PeerDesk', the current default
+  accent '#22c5b0', and the old model default '#2563eb' (0021 already
+  treated it as "never customised" and repaired it to '#22c5b0'; the model
+  kept writing it for rows created since, which is the same bug again).
+  With no theme active this renders exactly as the default did.
 """
 import sqlalchemy as sa
 from alembic import op
@@ -40,7 +41,10 @@ def upgrade() -> None:
         existing_type=sa.String(7), nullable=True, server_default=None,
     )
     op.execute("UPDATE branding SET brand_name = NULL WHERE brand_name = 'PeerDesk'")
-    op.execute("UPDATE branding SET accent_color = NULL WHERE lower(accent_color) = '#22c5b0'")
+    op.execute(
+        "UPDATE branding SET accent_color = NULL "
+        "WHERE lower(accent_color) IN ('#22c5b0', '#2563eb')"
+    )
 
 
 def downgrade() -> None:
