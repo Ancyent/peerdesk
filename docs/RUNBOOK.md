@@ -108,6 +108,26 @@ never do more than the host allowed — but the UI lies about what is on offer.
 The fix is to redeploy signaling (`docker compose up -d --build`); no agent or
 viewer restart is needed, the next session picks it up.
 
+### Permission profiles (attended / unattended)
+
+A host keeps two permission profiles, and each session runs under one of them,
+chosen by the kind of password the host is using:
+
+- **Attended** — the desktop app is using its *generated* password (the one
+  shown on its home screen). Defaults: keyboard/mouse and clipboard on, file
+  transfer and terminal off.
+- **Unattended** — a *permanent* password (chosen in the desktop app, set with
+  `--set-password`, or given to the installer), and always for the CLI agent
+  and the installed service.
+
+On upgrade the existing permission toggles become the unattended profile
+unchanged; the attended profile starts from its defaults, minus anything the
+host had already switched off. **Expect support questions** from desktop users
+who share their generated password and used file transfer: after the upgrade
+those sessions need file transfer switched on in Settings → Permissions →
+Attended. The agent logs the profile of every session (`session permissions`,
+with `profile=Attended|Unattended`), and the `capabilities` message names it.
+
 ## 6. Desktop auto-update (signing)
 
 The desktop viewer verifies every update against a Tauri signing key. The public
