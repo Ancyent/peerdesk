@@ -128,19 +128,24 @@ pub fn select_profile(password: PasswordKind) -> PermissionProfile {
 /// Classify the password `cfg` admits, given the generated password the
 /// desktop app shows (`password.txt`), if any.
 ///
-/// "Shown" only counts when the shown password is the one actually in force:
-/// a stale `password.txt` (a password applied by a setup link, say, leaves the
-/// old one behind) must not make a permanent password look generated. The
-/// HMAC comparison is cheap; configs from before the HMAC key existed fall
-/// back to bcrypt.
+/// "Shown" only counts when the shown password is one a viewer can actually
+/// get in with: a stale `password.txt` (a password applied by a setup link,
+/// say, leaves the old one behind) must not make a permanent password look
+/// generated. Signaling admits a viewer by either credential — the HMAC key
+/// (desktop viewers) or the bcrypt hash (web viewers) — so the shown password
+/// counts as in force if EITHER accepts it: when in doubt, the restricted
+/// profile. The HMAC comparison is cheap and settles the usual case; bcrypt
+/// (slow on purpose, so call this off the async runtime) runs only when it
+/// does not.
 pub fn classify_password(shown: Option<&str>, cfg: &Config) -> PasswordKind {
     let Some(shown) = shown.map(str::trim).filter(|s| !s.is_empty()) else {
         return PasswordKind::Permanent;
     };
-    let matches = match cfg.hmac_key.as_deref() {
-        Some(hmac) => crate::config::derive_hmac_key(shown) == hmac,
-        None => bcrypt::verify(shown, &cfg.password_hash).unwrap_or(false),
-    };
+    let hmac_accepts = cfg
+        .hmac_key
+        .as_deref()
+        .is_some_and(|hmac| crate::config::derive_hmac_key(shown) == hmac);
+    let matches = hmac_accepts || bcrypt::verify(shown, &cfg.password_hash).unwrap_or(false);
     if matches {
         PasswordKind::Generated
     } else {
@@ -450,6 +455,16 @@ mod tests {
         // (a setup link applied one and left password.txt behind).
         let cfg = config_with("provisioned-by-admin", true);
         assert_eq!(classify_password(Some("abcd2345"), &cfg), PasswordKind::Permanent);
+    }
+
+    #[test]
+    fn a_shown_password_either_credential_accepts_is_generated() {
+        // The two credentials can disagree (an old config's HMAC key derived
+        // from something else). A web viewer gets in with the bcrypt one, so
+        // that alone is enough to make the shown password the one in force.
+        let mut cfg = config_with("abcd2345", true);
+        cfg.hmac_key = Some(crate::config::derive_hmac_key("something else"));
+        assert_eq!(classify_password(Some("abcd2345"), &cfg), PasswordKind::Generated);
     }
 
     #[test]
