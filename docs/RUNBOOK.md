@@ -369,10 +369,16 @@ Know before you run it:
   yourself.
 
 **5. Back up the `release_cache` volume.** It now holds artifacts that exist
-nowhere else — not in git, not on GitHub. Alongside `postgres_data`, it is one
-of only two named volumes `deploy/docker-compose.yml` declares, and the first
-piece of user-facing state that lives outside Postgres — add it to whatever
-backup procedure already covers `postgres_data`.
+nowhere else — not in git, not on GitHub. Like `postgres_data` and `themes`
+(uploaded theme packages, see below), it is state that lives outside the
+images — add it to whatever backup procedure already covers `postgres_data`.
+
+**Theme packages** are stored in the `themes` volume (`THEMES_DIR`, default
+`/var/lib/peerdesk/themes` in the api container). The `themes` table in
+Postgres says which directory belongs to which theme, so back the two up
+together and restore them together: a database without the volume serves
+themes whose files 404, and a volume without the database holds files nothing
+references.
 
 A self-built client and an official client are separate trust domains. Each
 verifies updates against the public key baked into it at build time, so a
