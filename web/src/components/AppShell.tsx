@@ -5,7 +5,7 @@ import { useBrandingContext } from '../branding/BrandingContext';
 import { AccountSwitcher } from './AccountSwitcher';
 import { pathFor, isPlainLeftClick } from '../routing/paths';
 
-export type AppPage = 'machines' | 'organization' | 'api-keys' | 'downloads' | 'branding' | 'settings' | 'team';
+export type AppPage = 'machines' | 'organization' | 'api-keys' | 'downloads' | 'branding' | 'settings' | 'team' | 'account-settings';
 
 interface Props {
   page: AppPage;
@@ -19,12 +19,13 @@ const NAV: { page: AppPage; icon: string; labelKey: string }[] = [
   { page: 'organization',  icon: '🏢', labelKey: 'nav:organization' },
   { page: 'api-keys',      icon: '🔑', labelKey: 'nav:apiKeys' },
   { page: 'downloads',     icon: '📦', labelKey: 'nav:downloads' },
-  { page: 'settings',      icon: '⚙️', labelKey: 'nav:settings' },
 ];
 
 const ADMIN: { page: AppPage; icon: string; labelKey: string }[] = [
   { page: 'branding', icon: '🎨', labelKey: 'nav:branding' },
   { page: 'team',     icon: '👥', labelKey: 'nav:team' },
+  // Account-wide settings; personal ones are under the user's name.
+  { page: 'account-settings', icon: '⚙️', labelKey: 'nav:accountSettings' },
 ];
 
 export function AppShell({ page, onNavigate, contextPanel, children }: Props) {
@@ -183,7 +184,7 @@ export function AppShell({ page, onNavigate, contextPanel, children }: Props) {
                   <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>{user?.name}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>{user?.email}</div>
                 </div>
-                <button onClick={() => { setDropdownOpen(false); onNavigate('settings'); }} style={{ width: '100%', textAlign: 'left', padding: '8px 14px', border: 'none', background: 'none', cursor: 'pointer', fontSize: 13, color: 'var(--text-2)' }}>⚙️ {t('nav:settings')}</button>
+                <button onClick={() => { setDropdownOpen(false); onNavigate('settings'); }} style={{ width: '100%', textAlign: 'left', padding: '8px 14px', border: 'none', background: 'none', cursor: 'pointer', fontSize: 13, color: 'var(--text-2)' }}>⚙️ {t('nav:mySettings')}</button>
                 <button onClick={logout} style={{ width: '100%', textAlign: 'left', padding: '8px 14px', border: 'none', background: 'none', cursor: 'pointer', fontSize: 13, color: 'var(--red)', borderTop: '1px solid var(--border-dim)' }}>Logout</button>
               </div>
             )}

@@ -1,5 +1,5 @@
 {
-  "title": "Setări",
+  "title": "Setările mele",
   "theme": {
     "title": "Aspect",
     "label": "Temă",
@@ -26,5 +26,16 @@
     "changed": "Parolă schimbată!",
     "mismatch": "Parolele nu coincid",
     "tooShort": "Minim 8 caractere"
+  },
+  "account": {
+    "title": "Setări",
+    "save": "Salvează",
+    "saved": "Setări salvate",
+    "inactive": {
+      "title": "Mașini inactive",
+      "help": "O mașină offline mai mult de atât apare la Inactive, de unde o poți șterge.",
+      "label": "Zile offline",
+      "invalid": "Introdu un număr întreg de zile între {{min}} și {{max}}."
+    }
   }
 }

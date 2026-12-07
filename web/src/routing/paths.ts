@@ -11,6 +11,7 @@ const PAGE_TO_PATH: Record<RoutablePage, string> = {
   branding: '/branding',
   settings: '/settings',
   team: '/team',
+  'account-settings': '/account-settings',
   login: '/login',
   register: '/register',
   invite: '/invite',

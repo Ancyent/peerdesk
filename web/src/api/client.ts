@@ -87,6 +87,10 @@ export interface UserOut {
   language?: string | null;
 }
 
+export interface AccountSettings {
+  inactive_after_days: number;
+}
+
 export interface MachineOut {
   id: string; peer_id: string; name: string; os: string | null;
   is_online: boolean; last_seen_at: string | null; created_at: string;
@@ -96,6 +100,8 @@ export interface MachineOut {
   has_saved_password: boolean;
   auto_update: boolean;
   update_check_interval: string;
+  /** Set when the agent reported `--uninstall-service`; cleared when it comes back. */
+  uninstalled_at?: string | null;
   agent_version: string | null;
 }
 
@@ -248,6 +254,16 @@ export const api = {
     changePassword: (token: string, current_password: string, new_password: string) =>
       request<void>('/users/me/password', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ current_password, new_password }) }),
   },
+  accountSettings: {
+    get: (token: string) =>
+      request<AccountSettings>('/account-settings', { headers: authHeaders(token) }),
+    update: (token: string, body: AccountSettings) =>
+      request<AccountSettings>('/account-settings', {
+        method: 'PATCH',
+        headers: authHeaders(token),
+        body: JSON.stringify(body),
+      }),
+  },
   machines: {
     list: (token: string) =>
       request<MachineOut[]>('/machines', { headers: authHeaders(token) }),
@@ -277,6 +293,14 @@ export const api = {
       request<void>(`/machines/${machineId}`, {
         method: 'DELETE',
         headers: authHeaders(token),
+      }),
+    /** Delete what the Inactive / Uninstalled tab showed; the server skips any
+     *  machine that no longer belongs there. */
+    cleanup: (token: string, category: 'inactive' | 'uninstalled', ids: string[]) =>
+      request<{ deleted: string[] }>('/machines/cleanup', {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: JSON.stringify({ category, ids }),
       }),
     setUpdatePolicy: (token: string, machineId: string, body: { auto_update?: boolean; update_check_interval?: string }) =>
       request<MachineOut>(`/machines/${machineId}/update-policy`, {

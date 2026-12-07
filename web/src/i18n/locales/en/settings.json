@@ -1,5 +1,5 @@
 {
-  "title": "Settings",
+  "title": "My settings",
   "theme": {
     "title": "Appearance",
     "label": "Theme",
@@ -26,5 +26,16 @@
     "changed": "Password changed!",
     "mismatch": "Passwords don't match",
     "tooShort": "Minimum 8 characters"
+  },
+  "account": {
+    "title": "Settings",
+    "save": "Save",
+    "saved": "Settings saved",
+    "inactive": {
+      "title": "Inactive machines",
+      "help": "A machine offline for longer than this is listed under Inactive, where you can remove it.",
+      "label": "Days offline",
+      "invalid": "Enter a whole number of days from {{min}} to {{max}}."
+    }
   }
 }

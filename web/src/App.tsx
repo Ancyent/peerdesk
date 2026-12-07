@@ -11,6 +11,7 @@ import { BrandingPage } from './pages/BrandingPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { TeamPage } from './pages/TeamPage';
+import { AccountSettingsPage } from './pages/AccountSettingsPage';
 import { InvitePage } from './pages/InvitePage';
 import { AppShell, type AppPage } from './components/AppShell';
 import { OrgTree, type OrgNode } from './components/OrgTree';
@@ -421,6 +422,7 @@ export default function App() {
       {effectivePage === 'branding'      && <BrandingPage onBack={() => go('machines')} />}
       {effectivePage === 'settings'      && <SettingsPage />}
       {effectivePage === 'team'          && role === 'admin' && <TeamPage />}
+      {effectivePage === 'account-settings' && role === 'admin' && <AccountSettingsPage />}
     </AppShell>
   );
 }

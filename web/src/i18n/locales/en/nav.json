@@ -7,5 +7,7 @@
   "branding": "Branding",
   "team": "Team",
   "expandSidebar": "Expand sidebar",
-  "collapseSidebar": "Collapse sidebar"
+  "collapseSidebar": "Collapse sidebar",
+  "accountSettings": "Settings",
+  "mySettings": "My settings"
 }
