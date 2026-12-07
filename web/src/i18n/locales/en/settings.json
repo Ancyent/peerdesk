@@ -11,6 +11,15 @@
     "title": "Language",
     "label": "Interface language"
   },
+  "toolbar": {
+    "title": "Session toolbar",
+    "label": "Toolbar position during a remote session",
+    "top": "Top",
+    "left": "Left",
+    "bottom": "Bottom",
+    "right": "Right",
+    "help": "Saved to your account, so it applies in every browser you sign in from."
+  },
   "profile": {
     "title": "Profile",
     "name": "Name",

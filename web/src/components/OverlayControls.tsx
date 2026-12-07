@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { QualitySettings } from '../quality';
 import { QualitySelector } from './QualitySelector';
 import { DisplaySelector } from './DisplaySelector';
+import { DEFAULT_TOOLBAR_POSITION, TOOLBAR_EDGE as EDGE, isVerticalToolbar, shellPlacement, type ToolbarPosition } from '../lib/toolbarPosition';
 
 interface DisplayInfo {
   index: number;
@@ -34,7 +35,17 @@ interface Props {
   canFileTransfer?: boolean;
   /** Same three-state reading as `canFileTransfer`. `false` means the agent drops every input event. */
   canInput?: boolean;
+  /** Which edge of the session the controls dock to. Defaults to the left edge, where they always were. */
+  position?: ToolbarPosition;
 }
+
+// Glyphs for the open / collapse buttons: they point the way the panel grows.
+const ARROWS: Record<ToolbarPosition, { open: string; collapse: string }> = {
+  left: { open: '›', collapse: '‹' },
+  right: { open: '‹', collapse: '›' },
+  top: { open: '▾', collapse: '▴' },
+  bottom: { open: '▴', collapse: '▾' },
+};
 
 function latencyColor(ms: number | null): string {
   if (ms === null) return 'var(--text-3)';
@@ -50,7 +61,10 @@ export function OverlayControls(props: Props) {
     onDisconnect, onCtrlAltDel, onToggleViewOnly, onFileTransfer, onQualityChange,
     showStats, onToggleStats, showCursor, onToggleCursor,
     displays, currentDisplay, onDisplayChange, canFileTransfer, canInput,
+    position = DEFAULT_TOOLBAR_POSITION,
   } = props;
+  const vertical = isVerticalToolbar(position);
+  const arrows = ARROWS[position];
 
   // The host denied keyboard and mouse. Every event we send is dropped at the
   // agent, so offering controls that only make sense when input works would be
@@ -59,10 +73,14 @@ export function OverlayControls(props: Props) {
   const inputDenied = canInput === false;
 
   const [collapsed, setCollapsed] = React.useState(true);
-  const [top, setTop] = React.useState(8);
+  // Dragged offset along the free axis, remembered with the edge it was made
+  // on: it means nothing along another edge, so a position change drops it.
+  const [dragged, setDragged] = React.useState<{ position: ToolbarPosition; offset: number } | null>(null);
+  const offset = dragged?.position === position ? dragged.offset : null;
   const [qOpen, setQOpen] = React.useState(false);
   const [isFullscreen, setIsFullscreen] = React.useState(false);
-  const drag = React.useRef<{ startY: number; startTop: number } | null>(null);
+  const shellRef = React.useRef<HTMLDivElement | null>(null);
+  const drag = React.useRef<{ start: number; startOffset: number } | null>(null);
 
   React.useEffect(() => {
     const onFs = () => setIsFullscreen(!!document.fullscreenElement);
@@ -95,15 +113,25 @@ export function OverlayControls(props: Props) {
     });
   };
 
+  // The handle slides the controls along the edge they are docked to: up and
+  // down for a side bar, left and right for a top or bottom bar. Clamped to
+  // the session so the controls can never be dragged out of reach.
   const onHandleDown = (e: React.PointerEvent) => {
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    drag.current = { startY: e.clientY, startTop: top };
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    const el = shellRef.current;
+    const startOffset = el ? (vertical ? el.offsetTop : el.offsetLeft) : EDGE;
+    drag.current = { start: vertical ? e.clientY : e.clientX, startOffset };
   };
   const onHandleMove = (e: React.PointerEvent) => {
     if (!drag.current) return;
-    const dy = e.clientY - drag.current.startY;
-    const next = Math.max(8, Math.min(window.innerHeight - 80, drag.current.startTop + dy));
-    setTop(next);
+    const el = shellRef.current;
+    const parent = el?.parentElement;
+    const room = vertical
+      ? (parent?.clientHeight || window.innerHeight) - (el?.offsetHeight ?? 0)
+      : (parent?.clientWidth || window.innerWidth) - (el?.offsetWidth ?? 0);
+    const delta = (vertical ? e.clientY : e.clientX) - drag.current.start;
+    const max = Math.max(EDGE, room - EDGE);
+    setDragged({ position, offset: Math.max(EDGE, Math.min(max, drag.current.startOffset + delta)) });
   };
   const onHandleUp = (e: React.PointerEvent) => {
     drag.current = null;
@@ -112,6 +140,7 @@ export function OverlayControls(props: Props) {
 
   const dragHandle = (
     <div
+      data-role="drag-handle"
       onPointerDown={onHandleDown}
       onPointerMove={onHandleMove}
       onPointerUp={onHandleUp}
@@ -119,7 +148,7 @@ export function OverlayControls(props: Props) {
       style={{
         cursor: 'grab', touchAction: 'none', color: 'var(--text-3)',
         fontSize: 13, lineHeight: 1, textAlign: 'center', userSelect: 'none',
-        padding: '2px 0',
+        padding: vertical ? '2px 0' : '0 4px',
       }}
     >
       ⠿
@@ -128,7 +157,7 @@ export function OverlayControls(props: Props) {
 
   // Compact icon button (collapsed pill + header controls).
   const iconBtn = (danger?: boolean): React.CSSProperties => ({
-    width: 28, height: 28, padding: 0,
+    width: 28, height: 28, padding: 0, flexShrink: 0,
     border: `1px solid ${danger ? 'rgba(248,113,113,0.3)' : 'rgba(0,200,150,0.18)'}`,
     borderRadius: 6,
     background: danger ? 'rgba(248,113,113,0.1)' : 'rgba(0,200,150,0.07)',
@@ -137,7 +166,8 @@ export function OverlayControls(props: Props) {
     display: 'flex', alignItems: 'center', justifyContent: 'center',
   });
 
-  // Wider labelled button (expanded panel).
+  // Wider labelled button (expanded panel). Full width in a side panel, sized
+  // to its label in a top or bottom bar.
   const btn = (active?: boolean, danger?: boolean): React.CSSProperties => ({
     padding: '5px 10px',
     border: `1px solid ${active ? 'rgba(0,200,150,0.4)' : danger ? 'rgba(248,113,113,0.3)' : 'rgba(0,200,150,0.15)'}`,
@@ -146,24 +176,39 @@ export function OverlayControls(props: Props) {
     color: danger ? 'var(--red)' : active ? 'var(--accent)' : 'var(--text-2)',
     fontSize: 11, fontWeight: active ? 600 : 400, cursor: 'pointer',
     display: 'flex', alignItems: 'center', gap: 5,
-    whiteSpace: 'nowrap', width: '100%',
+    whiteSpace: 'nowrap', width: vertical ? '100%' : 'auto',
   });
 
   const shellBase: React.CSSProperties = {
-    position: 'absolute', left: 8, top, zIndex: 10,
+    position: 'absolute', zIndex: 10,
     background: 'rgba(10,15,24,0.98)',
     backdropFilter: 'blur(12px)',
     border: '1px solid rgba(0,200,150,0.25)',
     borderRadius: 10,
     boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
-    display: 'flex', flexDirection: 'column',
+    display: 'flex', boxSizing: 'border-box',
+    ...shellPlacement(position, offset),
+  };
+  const shellAttrs = {
+    ref: shellRef,
+    'data-testid': 'viewer-controls',
+    'data-position': position,
+    'data-orientation': vertical ? 'vertical' : 'horizontal',
   };
 
   if (collapsed) {
     return (
-      <div style={{ ...shellBase, width: 36, alignItems: 'center', gap: 4, padding: '4px 0' }}>
+      <div
+        {...shellAttrs}
+        data-collapsed="true"
+        style={{
+          ...shellBase,
+          alignItems: 'center', gap: 4,
+          ...(vertical ? { width: 36, padding: '4px 0' } : { height: 36, padding: '0 4px' }),
+        }}
+      >
         {dragHandle}
-        <button style={iconBtn()} title={t('viewer:controls.open')} onClick={() => setCollapsed(false)}>›</button>
+        <button style={iconBtn()} title={t('viewer:controls.open')} onClick={() => setCollapsed(false)}>{arrows.open}</button>
         <button style={iconBtn()} title={isFullscreen ? t('viewer:controls.exitFullscreen') : t('viewer:controls.fullscreen')} onClick={toggleFullscreen}>⛶</button>
         <button style={iconBtn(true)} title={t('viewer:controls.disconnect')} onClick={onDisconnect}>✕</button>
       </div>
@@ -171,11 +216,20 @@ export function OverlayControls(props: Props) {
   }
 
   return (
-    <div style={{ ...shellBase, width: 230, gap: 7, padding: 8 }}>
+    <div
+      {...shellAttrs}
+      data-collapsed="false"
+      style={{
+        ...shellBase,
+        ...(vertical
+          ? { width: 230, gap: 7, padding: 8, overflowY: 'auto' }
+          : { flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: 6 }),
+      }}
+    >
       {/* header: drag handle + collapse/fullscreen/disconnect */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        <div style={{ flex: 1 }}>{dragHandle}</div>
-        <button style={iconBtn()} title={t('viewer:controls.collapse')} onClick={() => setCollapsed(true)}>‹</button>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+        <div style={vertical ? { flex: 1 } : undefined}>{dragHandle}</div>
+        <button style={iconBtn()} title={t('viewer:controls.collapse')} onClick={() => setCollapsed(true)}>{arrows.collapse}</button>
         <button style={iconBtn()} title={isFullscreen ? t('viewer:controls.exitFullscreen') : t('viewer:controls.fullscreen')} onClick={toggleFullscreen}>⛶</button>
         <button style={iconBtn(true)} title={t('viewer:controls.disconnect')} onClick={onDisconnect}>✕</button>
       </div>
@@ -186,6 +240,7 @@ export function OverlayControls(props: Props) {
         background: 'rgba(0,200,150,0.12)', border: '1px solid rgba(0,200,150,0.3)',
         borderRadius: 7, padding: '3px 10px', color: latencyColor(latencyMs),
         display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center',
+        flexShrink: 0, whiteSpace: 'nowrap',
       }}>
         {latencyMs !== null ? `${latencyMs}ms` : '—'}
         <span style={{ color: 'rgba(0,200,150,0.3)' }}>·</span>
@@ -199,10 +254,16 @@ export function OverlayControls(props: Props) {
 
       <button style={btn(showStats)} onClick={onToggleStats}>📊 {t('viewer:controls.stats')}</button>
       <button style={btn(showCursor)} onClick={onToggleCursor}>🖱 {t('viewer:controls.cursor')}</button>
-      <div style={{ position: 'relative' }}>
+      <div style={{ position: 'relative', flexShrink: 0 }}>
         <button style={btn(qOpen)} onClick={() => setQOpen(o => !o)}>⚙ {t('viewer:controls.quality')}</button>
-        <div style={{
-          position: 'absolute', top: '110%', left: 0, zIndex: 20, background: '#0d1117',
+        <div data-role="quality-menu" style={{
+          // A side panel scrolls when the window is short, and that would clip
+          // an absolutely placed menu, so there it unfolds in place. A top or
+          // bottom bar opens it away from the edge it sits on.
+          ...(vertical
+            ? { marginTop: 6 }
+            : { position: 'absolute', left: 0, zIndex: 20, ...(position === 'bottom' ? { bottom: '110%' } : { top: '110%' }) }),
+          background: '#0d1117',
           border: '1px solid #30363d', borderRadius: 8, padding: 8, display: qOpen ? 'block' : 'none',
           boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
         }}>
@@ -215,7 +276,7 @@ export function OverlayControls(props: Props) {
           style={{
             padding: '5px 10px', borderRadius: 7, fontSize: 11,
             border: '1px solid rgba(248,113,113,0.3)', background: 'rgba(248,113,113,0.1)',
-            color: 'var(--red)', display: 'flex', alignItems: 'center', gap: 5,
+            color: 'var(--red)', display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap',
           }}
         >
           🔒 {t('viewer:controls.inputDisabled')}
@@ -234,7 +295,7 @@ export function OverlayControls(props: Props) {
         <button style={btn()} onClick={onCtrlAltDel}>⌨ {t('viewer:controls.ctrlAltDel')}</button>
       )}
 
-      <div style={{ fontSize: 10, color: 'var(--text-3)', fontFamily: 'monospace', textAlign: 'center' }}>
+      <div style={{ fontSize: 10, color: 'var(--text-3)', fontFamily: 'monospace', textAlign: 'center', whiteSpace: 'nowrap', padding: vertical ? 0 : '0 4px' }}>
         {peerId.replace(/(\d{3})(\d{3})(\d{3})/, '$1·$2·$3')}
       </div>
     </div>

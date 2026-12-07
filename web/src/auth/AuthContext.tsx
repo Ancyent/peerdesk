@@ -38,6 +38,10 @@ export interface AuthContextValue extends AuthState {
   // call also mints a token pair (for both the signed-out registration
   // branch and the signed-in "join with my existing account" branch).
   applyTokens: (access: string, refresh: string, rememberMe?: boolean) => Promise<void>;
+  // Merges fields into the signed-in user held here, so a preference saved
+  // from Settings (e.g. the viewer toolbar position) takes effect in this tab
+  // without reloading /users/me. A no-op while signed out.
+  updateUser: (patch: Partial<UserOut>) => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
@@ -157,10 +161,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await applyTokens(tokens.access_token, tokens.refresh_token, rememberMe);
   }, [applyTokens]);
 
+  const updateUser = useCallback((patch: Partial<UserOut>) => {
+    setState(s => (s.user ? { ...s, user: { ...s.user, ...patch } } : s));
+  }, []);
+
   return (
     <AuthContext.Provider value={{
       ...state, accounts, activeAccountId, role,
-      login, register, logout: doLogout, setSessionActive, switchAccount, applyTokens,
+      login, register, logout: doLogout, setSessionActive, switchAccount, applyTokens, updateUser,
     }}>
       {children}
     </AuthContext.Provider>
