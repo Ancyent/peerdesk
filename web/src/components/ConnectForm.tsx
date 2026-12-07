@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBrandingContext } from '../branding/BrandingContext';
+import { brandLogo } from '../hooks/useBranding';
 import { InlineError } from '@pd/ui';
 
 interface Props {
@@ -17,7 +18,10 @@ export function ConnectForm({ onConnect, error, initialPeerId, canSave }: Props)
   const [remember, setRemember] = useState(false);
 
   useEffect(() => { setPeerId(initialPeerId ?? ''); }, [initialPeerId]);
-  const { brand_name, logo_data_url } = useBrandingContext();
+  const branding = useBrandingContext();
+  const { brand_name } = branding;
+  // The override logo, else the active theme's, else null for the built-in mark.
+  const logo_data_url = brandLogo(branding);
 
   const inp: React.CSSProperties = {
     padding: '10px 14px', fontSize: 15,

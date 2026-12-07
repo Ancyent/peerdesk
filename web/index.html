@@ -32,6 +32,33 @@
     </script>
   </head>
   <body>
+    <!-- The account's uploaded theme (GET /api/theme.css; an empty stylesheet
+         when none is active). In <body> on purpose: still render-blocking, so
+         a customer's colours are there on first paint, and later in document
+         order than every stylesheet in <head>, so its :root tokens win over
+         the app's own. src/theme/themeRuntime.ts re-points it at the
+         signed-in account. -->
+    <link id="pd-theme-css" rel="stylesheet" href="/api/theme.css" />
+    <script>
+      // ?theme=off: skip the theme for this tab, for when a theme breaks the
+      // page you would switch it off from. Remembered for the tab until a page
+      // is opened with ?theme=on. Same rule as isThemeOff() in themeRuntime.ts.
+      (function () {
+        var off = false;
+        try {
+          var p = new URLSearchParams(location.search).get('theme');
+          if (p === 'off') sessionStorage.setItem('pd-theme-off', '1');
+          else if (p === 'on') sessionStorage.removeItem('pd-theme-off');
+          off = p === 'off' || (p !== 'on' && sessionStorage.getItem('pd-theme-off') === '1');
+        } catch (e) {
+          off = /[?&]theme=off(&|$)/.test(location.search);
+        }
+        if (off) {
+          var link = document.getElementById('pd-theme-css');
+          if (link) link.parentNode.removeChild(link);
+        }
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

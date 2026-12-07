@@ -26,7 +26,7 @@
     "revokeFailed": "Could not revoke the API key"
   },
   "branding": {
-    "reset": "Branding reset to defaults",
+    "reset": "Identity now follows the theme",
     "resetFailed": "Could not reset branding",
     "loadFailed": "Could not load the current branding settings"
   },

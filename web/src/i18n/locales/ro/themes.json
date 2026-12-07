@@ -1,0 +1,88 @@
+{
+  "title": "Aspect",
+  "back": "Înapoi",
+  "gallery": {
+    "heading": "Teme",
+    "intro": "O temă schimbă culorile, fonturile și aspectul butoanelor, câmpurilor și cardurilor de mașini pentru toți cei din acest cont. Temele nu conțin cod.",
+    "loading": "Se încarcă temele…",
+    "loadFailed": "Temele nu au putut fi încărcate",
+    "usage": "{{count}} din {{max}} teme · {{used}} din {{maxBytes}} folosiți",
+    "builtinBadge": "Inclusă",
+    "activeBadge": "Activă",
+    "invalidBadge": "Necesită actualizare",
+    "meta": "v{{version}} · {{author}}",
+    "open": "Detalii pentru {{name}}",
+    "empty": "Nicio temă încărcată încă. Descarcă șablonul de exemplu ca să începi una."
+  },
+  "actions": {
+    "downloadTemplate": "Descarcă șablonul de exemplu",
+    "activate": "Activează",
+    "delete": "Șterge",
+    "close": "Închide"
+  },
+  "upload": {
+    "dropHint": "Trage aici un ZIP cu o temă, sau",
+    "choose": "alege un fișier",
+    "limit": "Arhivă ZIP, maximum {{size}}",
+    "uploading": "Se încarcă și se validează…",
+    "notZip": "Alege un fișier .zip",
+    "tooLarge": "Arhiva depășește {{size}}",
+    "rejected": "Tema nu a fost instalată. Corectează problemele de mai jos și încarc-o din nou:",
+    "line": "linia {{line}}",
+    "installed": "Tema „{{name}}” a fost instalată",
+    "replaced": "Tema „{{name}}” a fost actualizată",
+    "replacedActive": "Tema „{{name}}” a fost actualizată; noua versiune e activă",
+    "ignored": "Nu fac parte din temă, nu au fost salvate: {{files}}",
+    "failed": "Încărcarea a eșuat"
+  },
+  "detail": {
+    "tabs": {
+      "web": "Web",
+      "appViewer": "Sesiune",
+      "desktop": "Desktop"
+    },
+    "previewsLabel": "Capturi de ecran",
+    "noPreviews": "Tema nu are capturi de ecran pentru această vedere.",
+    "authorImage": "Captură de ecran furnizată de autorul temei",
+    "generated": "Generat din culorile pe care tema le aplică efectiv",
+    "previous": "Captura anterioară",
+    "next": "Captura următoare",
+    "slide": "{{index}} din {{total}}",
+    "imageFailed": "Captura nu a putut fi încărcată",
+    "provenance": "Proveniență",
+    "installed": "Instalată {{date}}",
+    "updated": "Actualizată {{date}}",
+    "checksum": "Sumă de control {{checksum}}",
+    "surface": "Validată pentru suprafața de temă {{surface}}",
+    "size": "Dimensiune {{size}}",
+    "builtinProvenance": "Vine cu acest server. Nu poate fi ștearsă.",
+    "invalidTitle": "Tema nu mai trece validarea pe acest server",
+    "invalidBody": "A fost dezactivată automat la actualizarea serverului. Încarcă o versiune corectată ca să o folosești din nou."
+  },
+  "notify": {
+    "activated": "Tema „{{name}}” este acum activă",
+    "activateFailed": "Tema nu a putut fi activată",
+    "reverted": "S-a revenit la tema implicită",
+    "revertFailed": "Nu s-a putut reveni la tema implicită",
+    "deleted": "Tema „{{name}}” a fost ștearsă",
+    "deleteFailed": "Tema nu a putut fi ștearsă",
+    "templateFailed": "Șablonul nu a putut fi descărcat"
+  },
+  "confirmDelete": {
+    "title": "Ștergi tema?",
+    "message": "„{{name}}” va fi eliminată din acest cont.",
+    "messageActive": "„{{name}}” va fi eliminată din acest cont. Este activă, așa că toți revin la tema implicită.",
+    "confirm": "Șterge",
+    "cancel": "Anulează"
+  },
+  "escape": {
+    "heading": "Dacă o temă strică o pagină",
+    "body": "Adaugă ?theme=off la adresă ca să încarci aplicația web fără temă, doar în acest tab. Deschide o pagină cu ?theme=on ca să o readuci.",
+    "example": "Pentru această pagină:",
+    "turnOff": "Oprește tema în acest tab",
+    "offNotice": "Tema este oprită în acest tab (?theme=off).",
+    "turnOn": "Repornește-o",
+    "revert": "Revino la tema implicită",
+    "revertHint": "Readuce tot contul la tema inclusă."
+  }
+}

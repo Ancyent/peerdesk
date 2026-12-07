@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type BrandingConfig } from '../api/client';
+import { apiAssetUrl } from '../theme/themeRuntime';
 
 export type { BrandingConfig };
 
@@ -62,6 +63,34 @@ function inkFor(hex: string): string {
   return vsDark >= vsLight ? INK_DARK : INK_LIGHT;
 }
 
+/** The accent to force inline, or null to leave the stylesheets in charge.
+ *
+ *  Precedence (see server/api/routers/branding.py): the account's override,
+ *  then the active theme, then the built-in theme. The theme reaches the page
+ *  through theme.css, which sets --accent per colour scheme; only an override
+ *  is written inline, and an inline style beats any stylesheet, so the
+ *  override wins over the theme in both schemes while a theme's own dark and
+ *  light accents are left intact. */
+function overridingAccent(b: BrandingConfig): string | null {
+  const isDefault = (c: string) => c.toLowerCase() === DEFAULT_BRANDING.accent_color.toLowerCase();
+  if (b.overrides) {
+    const accent = b.overrides.accent_color;
+    if (!accent) return null;
+    // Our own teal, chosen explicitly with no theme active, is what the
+    // stylesheet already says, with its separate light-scheme shade.
+    return !b.theme && isDefault(accent) ? null : accent;
+  }
+  // An older server without the override layer: the effective accent is all
+  // there is.
+  return isDefault(b.accent_color) ? null : b.accent_color;
+}
+
+/** The logo to show for this branding, as a URL an <img> can load, or null
+ *  for the built-in mark. */
+export function brandLogo(b: BrandingConfig): string | null {
+  return apiAssetUrl(b.logo_url ?? b.logo_data_url);
+}
+
 export function applyBranding(b: BrandingConfig): void {
   const root = document.documentElement;
 
@@ -70,17 +99,18 @@ export function applyBranding(b: BrandingConfig): void {
   // uses a darker teal than dark mode does, and forcing one value would flatten
   // that. So when the deployment has not customised the accent, stand aside and
   // let the stylesheet's per-theme values apply.
-  if (b.accent_color.toLowerCase() === DEFAULT_BRANDING.accent_color.toLowerCase()) {
+  const accent = overridingAccent(b);
+  if (accent === null) {
     root.style.removeProperty('--accent');
     root.style.removeProperty('--accent-hover');
     root.style.removeProperty('--accent-ink');
   } else {
-    root.style.setProperty('--accent', b.accent_color);
-    root.style.setProperty('--accent-hover', darken(b.accent_color, 0.12));
+    root.style.setProperty('--accent', accent);
+    root.style.setProperty('--accent-hover', darken(accent, 0.12));
     // Without this a customer picking pale yellow gets white text on yellow,
     // and one picking navy gets dark on dark - the theme's ink was computed for
     // our teal, not theirs.
-    root.style.setProperty('--accent-ink', inkFor(b.accent_color));
+    root.style.setProperty('--accent-ink', inkFor(accent));
   }
 
   if (b.brand_name) {

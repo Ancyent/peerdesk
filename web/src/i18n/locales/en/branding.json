@@ -1,5 +1,6 @@
 {
-  "title": "Branding",
+  "title": "Identity",
+  "intro": "Your name, logo and accent colour. They override the active theme; clear a field to use the theme's value again.",
   "back": "Back",
   "logo": {
     "label": "Logo",
@@ -8,23 +9,27 @@
     "change": "Change Logo",
     "upload": "Upload Logo",
     "remove": "Remove",
-    "hint": "PNG, JPG, or SVG. Max 512 KB."
+    "hint": "PNG, JPG, or SVG. Max 512 KB.",
+    "fromTheme": "Using the theme's logo"
   },
   "brandName": {
     "label": "Brand Name"
   },
   "accentColor": {
-    "label": "Accent Color"
+    "label": "Accent Color",
+    "useTheme": "Use the theme's colour"
   },
+  "inherited": "From the theme: {{value}}",
+  "overrides": "Overrides the theme",
   "preview": {
     "label": "Live Preview",
     "connect": "Connect"
   },
   "actions": {
-    "save": "Save Branding",
+    "save": "Save Identity",
     "saving": "Saving…",
     "saved": "✓ Saved",
-    "reset": "Reset to Default"
+    "reset": "Use Theme Values"
   },
   "errors": {
     "logoTooLarge": "Logo must be under 512 KB",

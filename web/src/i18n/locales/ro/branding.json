@@ -1,5 +1,6 @@
 {
-  "title": "Branding",
+  "title": "Identitate",
+  "intro": "Numele, logo-ul și culoarea de accent. Au prioritate față de tema activă; golește un câmp ca să folosești din nou valoarea temei.",
   "back": "Înapoi",
   "logo": {
     "label": "Logo",
@@ -8,23 +9,27 @@
     "change": "Schimbă logo",
     "upload": "Încarcă logo",
     "remove": "Elimină",
-    "hint": "PNG, JPG sau SVG. Maximum 512 KB."
+    "hint": "PNG, JPG sau SVG. Maximum 512 KB.",
+    "fromTheme": "Se folosește logo-ul temei"
   },
   "brandName": {
     "label": "Nume brand"
   },
   "accentColor": {
-    "label": "Culoare de accent"
+    "label": "Culoare de accent",
+    "useTheme": "Folosește culoarea temei"
   },
+  "inherited": "Din temă: {{value}}",
+  "overrides": "Are prioritate față de temă",
   "preview": {
     "label": "Previzualizare live",
     "connect": "Conectează"
   },
   "actions": {
-    "save": "Salvează branding-ul",
+    "save": "Salvează identitatea",
     "saving": "Se salvează…",
     "saved": "✓ Salvat",
-    "reset": "Resetează la implicit"
+    "reset": "Folosește valorile temei"
   },
   "errors": {
     "logoTooLarge": "Logo-ul trebuie să aibă sub 512 KB",
