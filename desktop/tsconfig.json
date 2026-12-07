@@ -18,6 +18,8 @@
       "@pd/ui/*": ["../shared/ui/*"],
       "@pd/auth": ["../shared/auth/index.ts"],
       "@pd/auth/*": ["../shared/auth/*"],
+      "@pd/clipboard": ["../shared/clipboard/index.ts"],
+      "@pd/clipboard/*": ["../shared/clipboard/*"],
       "react": ["./node_modules/@types/react"],
       "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
       "react/jsx-dev-runtime": ["./node_modules/@types/react/jsx-dev-runtime"],
@@ -25,6 +27,6 @@
       "react-dom/client": ["./node_modules/@types/react-dom/client"]
     }
   },
-  "include": ["src", "../shared/ui", "../shared/auth"],
-  "exclude": ["../shared/auth/**/*.test.ts", "../shared/auth/**/*.spec.ts"]
+  "include": ["src", "../shared/ui", "../shared/auth", "../shared/clipboard"],
+  "exclude": ["../shared/auth/**/*.test.ts", "../shared/auth/**/*.spec.ts", "../shared/clipboard/**/*.test.ts", "../shared/clipboard/**/*.test.tsx"]
 }

@@ -1,0 +1,168 @@
+// The in-session clipboard panel, shared by the web and desktop viewers.
+//
+// Automatic sync covers most of the work; the panel is for what it cannot do
+// on its own: show what was last copied on the host (and copy it here when
+// the browser refused to write it without a click), send text by hand where
+// the browser cannot read the clipboard, and ask for the permission that
+// turns automatic sync on.
+//
+// Strings come in through `t` (each app owns its catalogs, under the
+// `viewer:clipboard.*` keys) so this file needs no i18n library of its own.
+import { useState, type CSSProperties } from 'react';
+import { MAX_TEXT_BYTES, formatBytes } from './protocol';
+import type { ClipboardSync } from './useClipboardSync';
+
+type T = (key: string, vars?: Record<string, unknown>) => string;
+
+export interface ClipboardPanelProps {
+  sync: ClipboardSync;
+  t: T;
+  onClose: () => void;
+  /** The local clipboard can be read on request (a button press), even if
+   *  not automatically -- false hides "Send my clipboard". */
+  canReadOnRequest: boolean;
+  style?: CSSProperties;
+}
+
+const PREVIEW_CHARS = 2000;
+
+const C = {
+  bg: 'var(--clip-bg, #0d1117)',
+  border: 'var(--clip-border, #30363d)',
+  text: 'var(--clip-text, #e6ebf1)',
+  dim: 'var(--clip-dim, #93a0b2)',
+  accent: 'var(--clip-accent, #26c6da)',
+  ok: 'var(--clip-ok, #3fb950)',
+  warn: 'var(--clip-warn, #d29922)',
+  bad: 'var(--clip-bad, #f85149)',
+};
+
+export function ClipboardPanel({ sync, t, onClose, canReadOnRequest, style }: ClipboardPanelProps) {
+  const [draft, setDraft] = useState('');
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [sendState, setSendState] = useState<'idle' | 'sent' | 'failed'>('idle');
+
+  const btn = (primary?: boolean): CSSProperties => ({
+    padding: '5px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer',
+    border: primary ? 'none' : `1px solid ${C.border}`,
+    background: primary ? C.accent : 'transparent',
+    color: primary ? '#0d1117' : C.text, fontWeight: primary ? 600 : 400,
+  });
+  const label: CSSProperties = { fontSize: 10, letterSpacing: 1, textTransform: 'uppercase', color: C.dim, fontWeight: 600 };
+
+  const status = (() => {
+    switch (sync.access) {
+      case 'granted':
+        return <div data-role="clipboard-status" data-access="granted" style={{ color: C.ok }}>{t('viewer:clipboard.autoOn')}</div>;
+      case 'prompt':
+        return (
+          <div data-role="clipboard-status" data-access="prompt" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ flex: 1 }}>{t('viewer:clipboard.autoPrompt')}</span>
+            <button style={btn(true)} onClick={() => { void sync.requestAccess(); }}>{t('viewer:clipboard.allow')}</button>
+          </div>
+        );
+      case 'denied':
+        return <div data-role="clipboard-status" data-access="denied" style={{ color: C.warn }}>{t('viewer:clipboard.autoDenied')}</div>;
+      default:
+        return <div data-role="clipboard-status" data-access="unsupported" style={{ color: C.dim }}>{t('viewer:clipboard.autoUnsupported')}</div>;
+    }
+  })();
+
+  const notice = sync.notice && (
+    <div data-role="clipboard-notice" style={{ color: C.bad }}>
+      {t(sync.notice.kind === 'remote_too_large' ? 'viewer:clipboard.remoteTooLarge' : 'viewer:clipboard.localTooLarge', {
+        size: formatBytes(sync.notice.size), limit: formatBytes(MAX_TEXT_BYTES),
+      })}
+    </div>
+  );
+
+  const remote = sync.remoteText;
+  const send = () => {
+    const r = sync.sendText(draft);
+    if (r === 'sent') { setDraft(''); setSendState('sent'); }
+    else if (r !== 'too_large') setSendState('failed');
+  };
+
+  return (
+    <div
+      data-testid="clipboard-panel"
+      role="dialog"
+      aria-label={t('viewer:clipboard.title')}
+      style={{
+        width: 320, maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box',
+        background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 10,
+        boxShadow: '0 8px 24px rgba(0,0,0,0.5)', padding: 12,
+        display: 'flex', flexDirection: 'column', gap: 10,
+        fontFamily: 'system-ui, sans-serif', fontSize: 12, zIndex: 30,
+        ...style,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <div style={{ flex: 1, fontWeight: 600, fontSize: 13 }}>📋 {t('viewer:clipboard.title')}</div>
+        <button aria-label={t('viewer:clipboard.close')} title={t('viewer:clipboard.close')} onClick={onClose}
+          style={{ ...btn(), padding: '2px 8px' }}>✕</button>
+      </div>
+
+      {status}
+      {notice}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={label}>{t('viewer:clipboard.fromRemote')}</div>
+        {remote === null ? (
+          <div data-role="clipboard-remote-empty" style={{ color: C.dim }}>{t('viewer:clipboard.nothingYet')}</div>
+        ) : (
+          <>
+            <pre data-role="clipboard-remote" style={{
+              margin: 0, maxHeight: 120, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+              background: 'rgba(255,255,255,0.04)', border: `1px solid ${C.border}`, borderRadius: 6, padding: 8,
+              fontSize: 11, fontFamily: 'ui-monospace, monospace',
+            }}>
+              {remote.length > PREVIEW_CHARS ? `${remote.slice(0, PREVIEW_CHARS)}…` : remote}
+            </pre>
+            {sync.pendingWrite && (
+              <div data-role="clipboard-pending" style={{ color: C.warn }}>{t('viewer:clipboard.pending')}</div>
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ flex: 1, color: C.dim }}>{t('viewer:clipboard.chars', { count: remote.length })}</span>
+              {copyState === 'copied' && <span style={{ color: C.ok }}>{t('viewer:clipboard.copied')}</span>}
+              {copyState === 'failed' && <span style={{ color: C.bad }}>{t('viewer:clipboard.copyFailed')}</span>}
+              <button style={btn(sync.pendingWrite)} onClick={() => {
+                void sync.copyRemote().then(ok => setCopyState(ok ? 'copied' : 'failed'));
+              }}>{t('viewer:clipboard.copy')}</button>
+            </div>
+          </>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={label}>{t('viewer:clipboard.toRemote')}</div>
+        <textarea
+          value={draft}
+          onChange={e => { setDraft(e.target.value); setSendState('idle'); }}
+          placeholder={t('viewer:clipboard.placeholder')}
+          rows={3}
+          style={{
+            resize: 'vertical', background: 'rgba(255,255,255,0.04)', color: C.text,
+            border: `1px solid ${C.border}`, borderRadius: 6, padding: 8, fontSize: 12,
+            fontFamily: 'ui-monospace, monospace', outline: 'none', boxSizing: 'border-box', width: '100%',
+          }}
+        />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ flex: 1 }}>
+            {sendState === 'sent' && <span style={{ color: C.ok }}>{t('viewer:clipboard.sent')}</span>}
+            {sendState === 'failed' && <span style={{ color: C.bad }}>{t('viewer:clipboard.readFailed')}</span>}
+          </span>
+          {canReadOnRequest && (
+            <button style={btn()} onClick={() => {
+              void sync.sendLocalClipboard().then(r => {
+                if (r === 'sent') setSendState('sent');
+                else if (r === 'failed' || r === 'unavailable') setSendState('failed');
+              });
+            }}>{t('viewer:clipboard.sendClipboard')}</button>
+          )}
+          <button style={btn(true)} disabled={!draft} onClick={send}>{t('viewer:clipboard.send')}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
