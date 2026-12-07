@@ -3,11 +3,17 @@ import { useTranslation } from 'react-i18next';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { useNotify } from '@pd/ui';
+import type { PermissionProfile } from '../types';
 
 interface ApprovalReq {
   viewer_id: string;
   remote_ip: string;
+  /** The permission profile the session will run under if accepted. Absent
+   *  from a host build older than profiles. */
+  profile?: PermissionProfile;
 }
+
+const KNOWN_PROFILES: readonly PermissionProfile[] = ['attended', 'unattended'];
 
 /** Attended-access prompt. The agent emits `approval-request` for every
  *  incoming connection; the host must accept or reject. Auto-rejects after
@@ -101,6 +107,9 @@ export function ApprovalDialog() {
         <div style={{ fontSize: 12, color: 'var(--pd-sys-text-2, #b3bdca)', marginBottom: 16, lineHeight: 1.5 }}>
           {t('viewer:approval.message')}
           <br />{t('viewer:approval.fromIp')} <span style={{ color: 'var(--pd-sys-accent, #26c6da)', fontFamily: 'monospace' }}>{req.remote_ip}</span>
+          {req.profile && KNOWN_PROFILES.includes(req.profile) && (
+            <><br /><span data-testid="approval-profile">{t(`viewer:approval.profile.${req.profile}`)}</span></>
+          )}
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
           <button

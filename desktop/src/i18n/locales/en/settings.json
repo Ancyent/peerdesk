@@ -130,8 +130,21 @@
   },
   "permissions": {
     "title": "Permissions",
+    "intro": "What a remote user may do depends on which password they connected with. Each profile below has its own permissions.",
     "sectionTitle": "What remote users can do",
     "notYetActive": "Not enforced yet",
+    "inUse": "In use now",
+    "profiles": {
+      "attended": {
+        "name": "Attended",
+        "when": "Applies when someone connects with the generated password shown on the home screen, usually a person you asked for help. You accept each of these connections."
+      },
+      "unattended": {
+        "name": "Unattended",
+        "when": "Applies when someone connects with the permanent password you set under Access, or to the PeerDesk service installed on this computer."
+      }
+    },
+    "accessModeNote": "The access mode under Access applies to both profiles: View Only / Cast turns keyboard and mouse off in each.",
     "items": {
       "keyboardMouse": { "label": "Keyboard & Mouse control", "desc": "Also requires access mode to be Full" },
       "clipboard": { "label": "Clipboard sync" },

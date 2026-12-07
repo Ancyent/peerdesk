@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAgentContext, useSettingsContext } from '../context/AppContext';
 import { AccessSettings } from '../settings/AccessSettings';
 import { NetworkSettings } from '../settings/NetworkSettings';
-import { PermissionsSettings } from '../settings/PermissionsSettings';
+import { PermissionsSettings, profileInUseFor } from '../settings/PermissionsSettings';
 import { DisplaySettings } from '../settings/DisplaySettings';
 import { GeneralSettings } from '../settings/GeneralSettings';
 import { AccountSettings } from '../settings/AccountSettings';
@@ -41,7 +41,7 @@ export function SettingsScreen({ onBack }: Props) {
     switch (active) {
       case 'access': return <AccessSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} password={status.password} passwordSet={status.password_set} onPasswordChanged={refresh} />;
       case 'network': return <NetworkSettings />;
-      case 'permissions': return <PermissionsSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} />;
+      case 'permissions': return <PermissionsSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} profileInUse={profileInUseFor(status.password, status.password_set)} />;
       case 'display': return <DisplaySettings settings={settings} updateSetting={updateSetting} />;
       case 'general': return <GeneralSettings settings={settings} updateSetting={updateSetting} />;
       case 'account': return <AccountSettings />;

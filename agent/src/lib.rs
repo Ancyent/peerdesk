@@ -39,6 +39,9 @@ pub use config::Config;
 pub struct ApprovalRequest {
     pub viewer_id: String,
     pub remote_ip: String,
+    /// The permission profile the session will run under if accepted, so the
+    /// host can see what they are agreeing to.
+    pub profile: crate::config::PermissionProfile,
     pub reply: tokio::sync::oneshot::Sender<bool>,
 }
 
@@ -69,11 +72,16 @@ pub struct AgentConfig {
     pub approval_tx: Option<tokio::sync::mpsc::Sender<ApprovalRequest>>,
     /// When false the agent does not send host cursor positions to the viewer.
     pub show_remote_cursor: bool,
-    /// What this host allows a viewer to do. Read when a session starts, so a
-    /// toggle changed in the desktop UI takes effect on the next connection
-    /// without restarting the agent and without cutting the session in
-    /// progress.
-    pub permissions: tokio::sync::watch::Receiver<crate::permissions::Permissions>,
+    /// What this host allows a viewer to do, per permission profile. Read when
+    /// a session starts, so a toggle changed in the desktop UI takes effect on
+    /// the next connection without restarting the agent and without cutting
+    /// the session in progress.
+    pub permissions: tokio::sync::watch::Receiver<crate::permissions::Profiles>,
+    /// The kind of password this run admits viewers with; it selects each
+    /// session's profile (`permissions::select_profile`). Fixed for the run:
+    /// signaling checks viewers against the password the agent registered at
+    /// start, and the desktop restarts the agent whenever the password changes.
+    pub password_kind: crate::permissions::PasswordKind,
     /// `ServiceHelper` additionally publishes `status.json` in the machine dir.
     pub host_mode: HostMode,
     /// Run the auto-update loop and restart into the new binary after a swap.
@@ -97,7 +105,8 @@ impl Default for AgentConfig {
             cast_only: false,
             approval_tx: None,
             show_remote_cursor: true,
-            permissions: crate::permissions::fixed(crate::permissions::Permissions::default()),
+            permissions: crate::permissions::fixed(crate::permissions::Profiles::default()),
+            password_kind: crate::permissions::PasswordKind::default(),
             host_mode: HostMode::User,
             self_update: false,
         }
@@ -119,6 +128,7 @@ impl Default for AgentConfig {
 fn session_announcements(
     session_mode: crate::mode::SessionMode,
     permissions: crate::permissions::Permissions,
+    profile: crate::config::PermissionProfile,
 ) -> Vec<signaling::SignalingMessage> {
     vec![
         signaling::SignalingMessage::SessionMode {
@@ -132,8 +142,22 @@ fn session_announcements(
             input: permissions.input,
             file_transfer: permissions.file_transfer,
             terminal: permissions.terminal,
+            profile,
         },
     ]
+}
+
+/// The profile one session runs under, and what that profile permits.
+///
+/// Pure, so the per-session selection is testable without a signaling server:
+/// the Offer handler passes the host's current profiles and this run's
+/// password kind, and everything the session does is gated on the result.
+fn session_grant(
+    profiles: &crate::permissions::Profiles,
+    password: crate::permissions::PasswordKind,
+) -> (crate::config::PermissionProfile, crate::permissions::Permissions) {
+    let profile = crate::permissions::select_profile(password);
+    (profile, profiles.get(profile))
 }
 
 /// Write the public status file and re-open it to Users (the tmp+rename in
@@ -730,6 +754,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     let req = ApprovalRequest {
                         viewer_id: viewer_id.clone(),
                         remote_ip: remote_ip.clone(),
+                        profile: crate::permissions::select_profile(agent_cfg.password_kind),
                         reply: reply_tx,
                     };
                     tracing::info!(
@@ -780,13 +805,24 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 // Read the host's permissions ONCE, before anything is announced,
                 // started or wired, so every part of this session agrees with
                 // itself even if the host flips a toggle while it is being set up.
-                let session_permissions = *permissions_rx.borrow();
+                // The profile is the one this run's password selects; every
+                // gate below (data-channel labels, the shell, the announcement)
+                // takes this one value.
+                let (session_profile, session_permissions) =
+                    session_grant(&permissions_rx.borrow(), agent_cfg.password_kind);
+                info!(
+                    profile = ?session_profile,
+                    input = session_permissions.input,
+                    file_transfer = session_permissions.file_transfer,
+                    terminal = session_permissions.terminal,
+                    "session permissions"
+                );
                 // Announce the session mode so the viewer renders the right surface
                 // (screen vs terminal), and what this host permits so it never
                 // draws a control the agent will refuse. The attended-approval flow
                 // never delivers a ViewerJoined to the agent, so the Offer (which
                 // always arrives) is the reliable point to publish session metadata.
-                for msg in session_announcements(session_mode, session_permissions) {
+                for msg in session_announcements(session_mode, session_permissions, session_profile) {
                     let _ = to_sig_tx.send(msg).await;
                 }
                 if session_mode == crate::mode::SessionMode::Gui {
@@ -943,10 +979,13 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
 
 #[cfg(test)]
 mod announcement_tests {
-    use super::session_announcements;
+    use super::{session_announcements, session_grant};
+    use crate::config::{AppSettings, PermissionProfile, PermissionToggles};
     use crate::mode::SessionMode;
-    use crate::permissions::Permissions;
+    use crate::permissions::{resolve_profiles, PasswordKind, Permissions};
     use crate::signaling::SignalingMessage;
+
+    const U: PermissionProfile = PermissionProfile::Unattended;
 
     fn capabilities_in(msgs: &[SignalingMessage]) -> (bool, bool, bool) {
         for m in msgs {
@@ -954,6 +993,7 @@ mod announcement_tests {
                 input,
                 file_transfer,
                 terminal,
+                ..
             } = m
             {
                 return (*input, *file_transfer, *terminal);
@@ -965,12 +1005,71 @@ mod announcement_tests {
         );
     }
 
+    fn profile_in(msgs: &[SignalingMessage]) -> PermissionProfile {
+        msgs.iter()
+            .find_map(|m| match m {
+                SignalingMessage::Capabilities { profile, .. } => Some(*profile),
+                _ => None,
+            })
+            .expect("no `capabilities` message")
+    }
+
+    /// A host whose two profiles disagree on every capability, so announcing
+    /// the wrong profile's answers is visible on every field.
+    fn opposed_profiles() -> crate::permissions::Profiles {
+        resolve_profiles(&AppSettings {
+            allow_keyboard_mouse: true,
+            allow_file_transfer: true,
+            allow_terminal: true,
+            attended_permissions: PermissionToggles {
+                allow_keyboard_mouse: false,
+                allow_clipboard: false,
+                allow_file_transfer: false,
+                allow_terminal: false,
+            },
+            ..AppSettings::default()
+        })
+    }
+
+    /// What the Offer handler announces for one session of a run that admits
+    /// viewers with `password`.
+    fn announce(password: PasswordKind) -> Vec<SignalingMessage> {
+        let (profile, permissions) = session_grant(&opposed_profiles(), password);
+        session_announcements(SessionMode::Gui, permissions, profile)
+    }
+
+    #[test]
+    fn a_session_admitted_with_the_generated_password_gets_the_attended_profile() {
+        let msgs = announce(PasswordKind::Generated);
+        assert_eq!(capabilities_in(&msgs), (false, false, false));
+        assert_eq!(profile_in(&msgs), PermissionProfile::Attended);
+    }
+
+    #[test]
+    fn a_session_admitted_with_a_permanent_password_gets_the_unattended_profile() {
+        let msgs = announce(PasswordKind::Permanent);
+        assert_eq!(capabilities_in(&msgs), (true, true, true));
+        assert_eq!(profile_in(&msgs), PermissionProfile::Unattended);
+    }
+
+    #[test]
+    fn the_grant_follows_the_host_s_current_toggles() {
+        // A toggle flipped in the desktop UI between two sessions reaches the
+        // next one: the grant is computed from the profiles at Offer time.
+        let (tx, rx) = tokio::sync::watch::channel(opposed_profiles());
+        let mut changed = opposed_profiles();
+        changed.attended.file_transfer = true;
+        tx.send(changed).unwrap();
+        let (_, p) = session_grant(&rx.borrow(), PasswordKind::Generated);
+        assert!(p.file_transfer);
+    }
+
     #[test]
     fn every_session_announces_its_capabilities() {
         // Guards the announcement's existence. Without it the viewer has no way
         // to learn what is on offer: it draws the full toolbar and the agent
         // closes the channels behind it, with no badge and no message.
-        let msgs = session_announcements(SessionMode::Gui, Permissions::default());
+        let msgs = session_announcements(SessionMode::Gui, Permissions::default(), U);
         capabilities_in(&msgs);
     }
 
@@ -979,7 +1078,7 @@ mod announcement_tests {
         // The viewer decides which surface to render from the mode; a
         // capabilities message that arrived first would be applied to a
         // toolbar that does not exist yet.
-        let msgs = session_announcements(SessionMode::Gui, Permissions::default());
+        let msgs = session_announcements(SessionMode::Gui, Permissions::default(), U);
         assert!(matches!(msgs[0], SignalingMessage::SessionMode { .. }));
         assert!(matches!(msgs[1], SignalingMessage::Capabilities { .. }));
     }
@@ -999,7 +1098,7 @@ mod announcement_tests {
             terminal: false,
         };
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only_input)),
+            capabilities_in(&session_announcements(SessionMode::Gui, only_input, U)),
             (true, false, false),
             "input announced as something else"
         );
@@ -1010,7 +1109,7 @@ mod announcement_tests {
             terminal: false,
         };
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only_files)),
+            capabilities_in(&session_announcements(SessionMode::Gui, only_files, U)),
             (false, true, false),
             "file transfer announced as something else"
         );
@@ -1021,7 +1120,7 @@ mod announcement_tests {
             terminal: true,
         };
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Terminal, only_terminal)),
+            capabilities_in(&session_announcements(SessionMode::Terminal, only_terminal, U)),
             (false, false, true),
             "the terminal announced as something else"
         );
@@ -1029,12 +1128,12 @@ mod announcement_tests {
 
     #[test]
     fn the_mode_string_is_the_one_the_viewers_switch_on() {
-        let gui = session_announcements(SessionMode::Gui, Permissions::default());
+        let gui = session_announcements(SessionMode::Gui, Permissions::default(), U);
         assert!(
             matches!(&gui[0], SignalingMessage::SessionMode { mode } if mode == "gui"),
             "both viewers compare against the literal \"gui\""
         );
-        let term = session_announcements(SessionMode::Terminal, Permissions::default());
+        let term = session_announcements(SessionMode::Terminal, Permissions::default(), U);
         assert!(
             matches!(&term[0], SignalingMessage::SessionMode { mode } if mode == "terminal"),
             "both viewers compare against the literal \"terminal\""
@@ -1052,8 +1151,12 @@ mod agent_cfg_tests {
 
     #[test]
     fn default_agent_config_permits_what_worked_before() {
+        // A config that says nothing about its password (every CLI and
+        // service agent) runs its sessions under the unattended profile, which
+        // a fresh install leaves fully open.
         let cfg = AgentConfig::default();
-        let p = *cfg.permissions.borrow();
+        let (profile, p) = super::session_grant(&cfg.permissions.borrow(), cfg.password_kind);
+        assert_eq!(profile, crate::config::PermissionProfile::Unattended);
         assert!(p.input);
         assert!(p.file_transfer);
         assert!(p.terminal);
@@ -1066,10 +1169,11 @@ mod agent_cfg_tests {
             file_transfer: false,
             terminal: false,
         };
-        let (tx, rx) = tokio::sync::watch::channel(crate::permissions::Permissions::default());
+        let (tx, rx) = tokio::sync::watch::channel(crate::permissions::Profiles::default());
         let cfg = AgentConfig { permissions: rx, ..AgentConfig::default() };
-        tx.send(denied).unwrap();
-        assert_eq!(*cfg.permissions.borrow(), denied);
+        tx.send(crate::permissions::Profiles { attended: denied, unattended: denied }).unwrap();
+        assert_eq!(cfg.permissions.borrow().unattended, denied);
+        assert_eq!(cfg.permissions.borrow().attended, denied);
     }
 }
 

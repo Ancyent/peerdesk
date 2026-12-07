@@ -60,10 +60,15 @@ pub enum SignalingMessage {
     /// Three booleans rather than a list of names: a viewer that does not
     /// recognise a name cannot tell "denied" from "this build is older than
     /// the name", and an unknown field is simply ignored.
+    ///
+    /// `profile` names the permission profile these booleans came from
+    /// ("attended" or "unattended"), so a viewer can say *why* a control is
+    /// missing. Viewers that predate it ignore it.
     Capabilities {
         input: bool,
         file_transfer: bool,
         terminal: bool,
+        profile: crate::config::PermissionProfile,
     },
 }
 
@@ -272,11 +277,25 @@ mod tests {
             input: true,
             file_transfer: false,
             terminal: true,
+            profile: crate::config::PermissionProfile::Attended,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["type"], "capabilities");
         assert_eq!(v["input"], true);
         assert_eq!(v["file_transfer"], false);
         assert_eq!(v["terminal"], true);
+        assert_eq!(v["profile"], "attended");
+    }
+
+    #[test]
+    fn the_unattended_profile_is_named_in_snake_case() {
+        let msg = SignalingMessage::Capabilities {
+            input: true,
+            file_transfer: true,
+            terminal: true,
+            profile: crate::config::PermissionProfile::Unattended,
+        };
+        let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
+        assert_eq!(v["profile"], "unattended");
     }
 }

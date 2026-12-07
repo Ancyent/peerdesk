@@ -21,7 +21,33 @@ use peerdesk_agent::{
 /// the UI polls for it and responds.
 pub struct PendingApproval {
     pub remote_ip: String,
+    /// The permission profile the session will run under if accepted:
+    /// "attended" or "unattended" (see `profile_name`). A string rather than
+    /// the agent's enum because this struct also builds on Android, which does
+    /// not link the agent.
+    pub profile: &'static str,
     pub reply: tokio::sync::oneshot::Sender<bool>,
+}
+
+/// The name the UI and the agent's `capabilities` message use for a profile.
+#[cfg(not(target_os = "android"))]
+fn profile_name(p: peerdesk_agent::permissions::PermissionProfile) -> &'static str {
+    match p {
+        peerdesk_agent::permissions::PermissionProfile::Attended => "attended",
+        peerdesk_agent::permissions::PermissionProfile::Unattended => "unattended",
+    }
+}
+
+/// Which kind of password the embedded host admits viewers with, given its
+/// config and the generated password it displays at `visible_path`. Decides
+/// the permission profile of every session in the coming run.
+#[cfg(not(target_os = "android"))]
+fn password_kind_of(
+    cfg: &Config,
+    visible_path: &std::path::Path,
+) -> peerdesk_agent::permissions::PasswordKind {
+    let shown = std::fs::read_to_string(visible_path).ok();
+    peerdesk_agent::permissions::classify_password(shown.as_deref(), cfg)
 }
 
 #[derive(Default)]
@@ -38,7 +64,7 @@ pub struct AgentState {
     /// Kept so `save_settings` can push new permissions to the running agent.
     /// `None` while no agent is running.
     #[cfg(not(target_os = "android"))]
-    pub permissions_tx: Option<tokio::sync::watch::Sender<peerdesk_agent::permissions::Permissions>>,
+    pub permissions_tx: Option<tokio::sync::watch::Sender<peerdesk_agent::permissions::Profiles>>,
 }
 
 /// Plaintext access password, stored 0600 next to config.json so the host can
@@ -438,7 +464,8 @@ fn embedded_agent_config(
     cast_only: bool,
     approval_tx: tokio::sync::mpsc::Sender<ApprovalRequest>,
     show_remote_cursor: bool,
-    permissions: tokio::sync::watch::Receiver<peerdesk_agent::permissions::Permissions>,
+    permissions: tokio::sync::watch::Receiver<peerdesk_agent::permissions::Profiles>,
+    password_kind: peerdesk_agent::permissions::PasswordKind,
 ) -> AgentConfig {
     AgentConfig {
         password: String::new(),
@@ -450,6 +477,7 @@ fn embedded_agent_config(
         approval_tx: Some(approval_tx),
         show_remote_cursor,
         permissions,
+        password_kind,
         host_mode: peerdesk_agent::HostMode::User,
         self_update: false,
     }
@@ -551,21 +579,27 @@ async fn start_embedded(
                 let ApprovalRequest {
                     viewer_id,
                     remote_ip,
+                    profile,
                     reply,
                 } = req;
+                let profile = profile_name(profile);
                 {
                     let mut s = bridge_state.lock().await;
                     s.pending_order.push(viewer_id.clone());
                     s.pending_approvals.insert(
                         viewer_id.clone(),
-                        PendingApproval { remote_ip: remote_ip.clone(), reply },
+                        PendingApproval { remote_ip: remote_ip.clone(), profile, reply },
                     );
                 }
                 // Emit as a fast path; the UI also polls get_pending_approval so
                 // it works even if the event doesn't reach the webview.
                 let _ = app.emit(
                     "approval-request",
-                    serde_json::json!({ "viewer_id": viewer_id, "remote_ip": remote_ip }),
+                    serde_json::json!({
+                        "viewer_id": viewer_id,
+                        "remote_ip": remote_ip,
+                        "profile": profile,
+                    }),
                 );
             }
         });
@@ -574,11 +608,21 @@ async fn start_embedded(
     let had_key = cfg.api_key.is_some();
     let cast_only = settings.access_mode == AccessMode::ViewOnly;
     let (permissions_tx, permissions_rx) =
-        tokio::sync::watch::channel(peerdesk_agent::permissions::resolve(&settings));
+        tokio::sync::watch::channel(peerdesk_agent::permissions::resolve_profiles(&settings));
     {
         let mut s = state.lock().await;
         s.permissions_tx = Some(permissions_tx);
     }
+    // Every password change restarts this host (`restart_embedded`), so the
+    // kind read here holds for the whole run. bcrypt may run: off the runtime.
+    let password_kind = {
+        let cfg = cfg.clone();
+        tokio::task::spawn_blocking(move || password_kind_of(&cfg, &password_file_path()))
+            .await
+            // A panicked check falls back to the restricted profile.
+            .unwrap_or(peerdesk_agent::permissions::PasswordKind::Generated)
+    };
+    tracing::info!(?password_kind, "embedded host password kind");
     let agent_cfg = embedded_agent_config(
         cfg.server_url,
         cfg.api_key,
@@ -586,6 +630,7 @@ async fn start_embedded(
         approval_tx,
         settings.show_remote_cursor,
         permissions_rx,
+        password_kind,
     );
 
     let state_arc = Arc::clone(&state);
@@ -696,7 +741,7 @@ async fn save_settings(
         // progress. No agent running means nothing to tell.
         let tx = { state.lock().await.permissions_tx.clone() };
         if let Some(tx) = tx {
-            let _ = tx.send(peerdesk_agent::permissions::resolve(&s));
+            let _ = tx.send(peerdesk_agent::permissions::resolve_profiles(&s));
         }
         Ok(())
     }
@@ -885,6 +930,8 @@ async fn service_password_command() -> Option<String> {
 pub struct PendingApprovalOut {
     viewer_id: String,
     remote_ip: String,
+    /// "attended" or "unattended": the profile the session will run under.
+    profile: &'static str,
 }
 
 /// The UI polls this for the oldest pending connection request. Returning it via
@@ -899,6 +946,7 @@ async fn get_pending_approval(
             return Ok(Some(PendingApprovalOut {
                 viewer_id: viewer_id.clone(),
                 remote_ip: p.remote_ip.clone(),
+                profile: p.profile,
             }));
         }
     }
@@ -1142,9 +1190,72 @@ mod tests {
             false,
             approval_tx,
             true,
-            peerdesk_agent::permissions::fixed(peerdesk_agent::permissions::Permissions::default()),
+            peerdesk_agent::permissions::fixed(peerdesk_agent::permissions::Profiles::default()),
+            peerdesk_agent::permissions::PasswordKind::Generated,
         );
         assert!(!cfg.self_update);
+    }
+
+    #[test]
+    fn the_embedded_agent_runs_with_the_password_kind_it_is_given() {
+        let (approval_tx, _rx) = tokio::sync::mpsc::channel(1);
+        let cfg = embedded_agent_config(
+            None,
+            None,
+            false,
+            approval_tx,
+            true,
+            peerdesk_agent::permissions::fixed(peerdesk_agent::permissions::Profiles::default()),
+            peerdesk_agent::permissions::PasswordKind::Generated,
+        );
+        assert_eq!(cfg.password_kind, peerdesk_agent::permissions::PasswordKind::Generated);
+    }
+
+    #[test]
+    fn profile_names_match_the_agent_s_wire_names() {
+        // The approval prompt and the `capabilities` message must name a
+        // profile the same way, or the UI's lookup of one misses the other.
+        use peerdesk_agent::permissions::PermissionProfile;
+        for p in [PermissionProfile::Attended, PermissionProfile::Unattended] {
+            assert_eq!(serde_json::to_value(p).unwrap(), profile_name(p));
+        }
+    }
+
+    // ── which password a run admits viewers with ──────────────────────────
+
+    #[test]
+    fn a_host_showing_its_generated_password_runs_attended_sessions() {
+        use peerdesk_agent::permissions::{select_profile, PasswordKind, PermissionProfile};
+        let (config, visible) = pw_scratch("kind-generated");
+        let cfg = Config::load_or_create(&config, "gen23456", None, None).unwrap();
+        std::fs::write(&visible, "gen23456").unwrap();
+        let kind = password_kind_of(&cfg, &visible);
+        assert_eq!(kind, PasswordKind::Generated);
+        assert_eq!(select_profile(kind), PermissionProfile::Attended);
+    }
+
+    #[test]
+    fn a_host_with_a_chosen_password_runs_unattended_sessions() {
+        use peerdesk_agent::permissions::{select_profile, PasswordKind, PermissionProfile};
+        let (config, visible) = pw_scratch("kind-chosen");
+        Config::load_or_create(&config, "gen23456", None, None).unwrap();
+        std::fs::write(&visible, "gen23456").unwrap();
+        apply_chosen_password(&config, &visible, "my permanent pw").unwrap();
+        let kind = password_kind_of(&Config::load(&config).unwrap(), &visible);
+        assert_eq!(kind, PasswordKind::Permanent);
+        assert_eq!(select_profile(kind), PermissionProfile::Unattended);
+    }
+
+    #[test]
+    fn a_stale_generated_password_on_disk_does_not_restrict_a_permanent_one() {
+        // A setup link set a password and left the old password.txt behind.
+        use peerdesk_agent::permissions::PasswordKind;
+        let (config, visible) = pw_scratch("kind-stale");
+        Config::load_or_create(&config, "gen23456", None, None).unwrap();
+        std::fs::write(&visible, "gen23456").unwrap();
+        Config::set_password(&config, "set-by-a-link").unwrap();
+        let kind = password_kind_of(&Config::load(&config).unwrap(), &visible);
+        assert_eq!(kind, PasswordKind::Permanent);
     }
 
     fn pw_scratch(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
