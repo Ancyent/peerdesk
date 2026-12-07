@@ -44,3 +44,6 @@ desktop/src-tauri/gen/schemas/windows-schema.json
 
 # Local agent instructions for the graphify index (graphify-out/ is ignored too).
 CLAUDE.md
+
+# Things still to test by hand — local only.
+TO-TEST.md
