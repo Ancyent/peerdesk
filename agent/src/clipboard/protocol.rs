@@ -194,7 +194,7 @@ mod tests {
     fn a_long_text_round_trips_through_chunks() {
         let text = "abcdefghij".repeat(10_000); // 100 KB
         let msgs = encode_text(1, &text);
-        assert_eq!(msgs.len(), (100_000 + CHUNK_BYTES - 1) / CHUNK_BYTES);
+        assert_eq!(msgs.len(), 100_000_usize.div_ceil(CHUNK_BYTES));
         assert_eq!(reassemble(&msgs), Received::Text(text));
     }
 
