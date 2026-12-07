@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from deps import get_current_user, get_db
 from models import User
-from schemas import UserOut, UserUpdate, PasswordChange, SUPPORTED_LANGUAGES
+from schemas import UserOut, UserUpdate, PasswordChange, SUPPORTED_LANGUAGES, TOOLBAR_POSITIONS
 from auth import hash_password, verify_password
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -33,6 +33,10 @@ async def update_me(
         if body.language not in SUPPORTED_LANGUAGES:
             raise HTTPException(400, "Unsupported language")
         current_user.language = body.language
+    if body.toolbar_position is not None:
+        if body.toolbar_position not in TOOLBAR_POSITIONS:
+            raise HTTPException(400, "Unsupported toolbar position")
+        current_user.toolbar_position = body.toolbar_position
     await db.commit()
     await db.refresh(current_user)
     return current_user

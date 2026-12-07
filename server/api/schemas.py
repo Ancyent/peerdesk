@@ -9,6 +9,7 @@ from update_interval import normalize_interval
 AGENT_VERSION_MAX = 32
 
 SUPPORTED_LANGUAGES = {"en", "ro"}
+TOOLBAR_POSITIONS = {"top", "left", "bottom", "right"}
 
 
 class UserRegister(BaseModel):
@@ -38,6 +39,7 @@ class UserOut(BaseModel):
     name: str
     created_at: datetime
     language: str | None = None
+    toolbar_position: str | None = None
     model_config = {"from_attributes": True}
 
 
@@ -203,6 +205,7 @@ class UserUpdate(BaseModel):
     name: Optional[str] = None
     email: Optional[EmailStr] = None
     language: Optional[str] = None
+    toolbar_position: Optional[str] = None
 
 
 class PasswordChange(BaseModel):

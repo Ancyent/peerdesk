@@ -22,6 +22,9 @@ class User(Base):
     totp_secret: Mapped[str | None] = mapped_column(String, nullable=True)
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     language: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # Where the in-session viewer toolbar sits (top/left/bottom/right). NULL
+    # means never chosen; each viewer then keeps its own default.
+    toolbar_position: Mapped[str | None] = mapped_column(String(8), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     def __init__(self, **kwargs):
@@ -35,6 +38,8 @@ class User(Base):
             kwargs["totp_enabled"] = False
         if "language" not in kwargs:
             kwargs["language"] = None
+        if "toolbar_position" not in kwargs:
+            kwargs["toolbar_position"] = None
         if "created_at" not in kwargs:
             kwargs["created_at"] = utcnow()
         super().__init__(**kwargs)

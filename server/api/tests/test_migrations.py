@@ -73,7 +73,7 @@ ASYNCPG_DSN = f"postgresql://{PG_USER}:{PG_PASSWORD}@localhost:{HOST_PORT}/{PG_D
 SCOPED_TABLES = ["machines", "companies", "api_keys", "registration_tokens", "branding"]
 
 # The expected Alembic head. Bump this in the task that adds a migration.
-HEAD_REVISION = "0023"
+HEAD_REVISION = "0024"
 
 
 def _docker_available() -> bool:
@@ -847,3 +847,30 @@ def test_accent_color_downgrade_is_a_documented_noop(pg):
     assert _accent_color("acct-accent-5") == "#22c5b0"
     # A row this migration should never have touched in the first place.
     assert _accent_color("acct-accent-6") == "#ff6b6b"
+
+
+# --- 0024: users.toolbar_position -------------------------------------------
+
+def test_users_toolbar_position_column_is_nullable_at_head(pg):
+    """0024 adds users.toolbar_position for the viewer toolbar preference.
+    Every user that existed before has no value and nothing backfills one, so
+    it must be nullable -- and it must exist at head, or PATCH /users/me has
+    no column to write."""
+    _upgrade("head")
+
+    row = _run(_fetchval(
+        "SELECT is_nullable FROM information_schema.columns "
+        "WHERE table_name = 'users' AND column_name = 'toolbar_position'"
+    ))
+    assert row == "YES"
+
+
+def test_users_toolbar_position_downgrade_drops_the_column(pg):
+    _upgrade("head")
+    _downgrade("0023")
+
+    count = _run(_fetchval(
+        "SELECT COUNT(*) FROM information_schema.columns "
+        "WHERE table_name = 'users' AND column_name = 'toolbar_position'"
+    ))
+    assert count == 0
