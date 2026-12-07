@@ -81,7 +81,11 @@
     "message": "Someone wants to control this computer.",
     "fromIp": "From IP",
     "reject": "Reject",
-    "accept": "Accept ({{secs}}s)"
+    "accept": "Accept ({{secs}}s)",
+    "profile": {
+      "attended": "This session will use the Attended permissions (generated password).",
+      "unattended": "This session will use the Unattended permissions (permanent password)."
+    }
   },
   "securityCode": {
     "label": "Security code — verify verbally with the remote party",

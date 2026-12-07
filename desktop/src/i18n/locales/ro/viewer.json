@@ -81,7 +81,11 @@
     "message": "Cineva vrea să controleze acest calculator.",
     "fromIp": "De la IP",
     "reject": "Refuză",
-    "accept": "Acceptă ({{secs}}s)"
+    "accept": "Acceptă ({{secs}}s)",
+    "profile": {
+      "attended": "Această sesiune va folosi permisiunile Asistat (parola generată).",
+      "unattended": "Această sesiune va folosi permisiunile Neasistat (parola permanentă)."
+    }
   },
   "securityCode": {
     "label": "Cod de securitate — verifică verbal cu cealaltă parte",
