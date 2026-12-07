@@ -38,6 +38,21 @@ fn profile_name(p: peerdesk_agent::permissions::PermissionProfile) -> &'static s
     }
 }
 
+/// What the host's own settings decide about an incoming request before
+/// anyone is asked: `Some(false)` refuses it (incoming connections are off),
+/// `Some(true)` admits it (the approval prompt is off), `None` asks the host.
+/// Read per request, so a change in Settings applies to the next connection.
+#[cfg(not(target_os = "android"))]
+fn settled_by_settings(settings: &AppSettings) -> Option<bool> {
+    if settings.access_mode == AccessMode::NoIncoming {
+        Some(false)
+    } else if !settings.show_approval_dialog {
+        Some(true)
+    } else {
+        None
+    }
+}
+
 /// Which kind of password the embedded host admits viewers with, given its
 /// config and the generated password it displays at `visible_path`. Decides
 /// the permission profile of every session in the coming run.
@@ -582,6 +597,21 @@ async fn start_embedded(
                     profile,
                     reply,
                 } = req;
+                let current = tokio::task::spawn_blocking(|| {
+                    AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default()
+                })
+                .await
+                .unwrap_or_default();
+                if let Some(decision) = settled_by_settings(&current) {
+                    tracing::info!(
+                        viewer_id = %viewer_id,
+                        remote_ip = %remote_ip,
+                        admitted = decision,
+                        "Connection request decided by the host settings"
+                    );
+                    let _ = reply.send(decision);
+                    continue;
+                }
                 let profile = profile_name(profile);
                 {
                     let mut s = bridge_state.lock().await;
@@ -1219,6 +1249,32 @@ mod tests {
         for p in [PermissionProfile::Attended, PermissionProfile::Unattended] {
             assert_eq!(serde_json::to_value(p).unwrap(), profile_name(p));
         }
+    }
+
+    // ── requests the settings decide without asking ───────────────────────
+
+    #[test]
+    fn incoming_off_refuses_even_when_the_prompt_is_off() {
+        let mut s = AppSettings::default();
+        s.access_mode = AccessMode::NoIncoming;
+        assert_eq!(settled_by_settings(&s), Some(false));
+        s.show_approval_dialog = false;
+        assert_eq!(settled_by_settings(&s), Some(false));
+    }
+
+    #[test]
+    fn prompt_off_admits_in_full_and_view_only_modes() {
+        for mode in [AccessMode::Full, AccessMode::ViewOnly] {
+            let mut s = AppSettings::default();
+            s.access_mode = mode;
+            s.show_approval_dialog = false;
+            assert_eq!(settled_by_settings(&s), Some(true));
+        }
+    }
+
+    #[test]
+    fn defaults_ask_the_host() {
+        assert_eq!(settled_by_settings(&AppSettings::default()), None);
     }
 
     // ── which password a run admits viewers with ──────────────────────────
