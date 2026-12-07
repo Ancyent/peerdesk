@@ -300,5 +300,6 @@ Write-Host " Logs    : $LogDir"
 Write-Host "===============================================" -ForegroundColor Green
 if ($GeneratedPw) {
     Write-Host " NOTE: password auto-generated - save it. Connect with Peer ID + Password." -ForegroundColor Yellow
-    Write-Host "       Pass -Password YOUR_PW to choose your own." -ForegroundColor Yellow
+    Write-Host "       Pass -Password YOUR_PW to choose your own, or later run (as administrator):" -ForegroundColor Yellow
+    Write-Host "       & `"$AgentExe`" --set-password" -ForegroundColor Yellow
 }

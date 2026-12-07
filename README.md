@@ -581,5 +581,6 @@ sudo ./peerdesk-agent --install-service --server=https://your-server.com --api-k
 | `--portable` | Store config next to binary |
 | `--get-id` | Print peer ID and exit |
 | `--reset-password` | Generate new password, print, exit |
+| `--set-password` | Set a password of your choice, exit. Asked twice (hidden) on a terminal, or read from the first line of stdin (`echo 'my pw' \| peerdesk-agent --set-password`) so it never shows on the command line. Restarts the service to apply it |
 | `--install-service` | Install as systemd/Windows service |
 | `--uninstall-service` | Remove service |
