@@ -27,6 +27,11 @@ pub struct Permissions {
     pub terminal: bool,
     /// Two-way text clipboard sync over the `clipboard` data channel.
     pub clipboard: bool,
+    /// The host's system audio on the session's WebRTC audio track. Only ever
+    /// served in `SessionMode::Gui` (see `session_permissions` in `lib.rs`).
+    /// `serde(default)`: absent means no audio.
+    #[serde(default)]
+    pub audio: bool,
 }
 
 impl Default for Permissions {
@@ -51,6 +56,7 @@ pub fn resolve(settings: &AppSettings, profile: PermissionProfile) -> Permission
         file_transfer: t.allow_file_transfer,
         terminal: t.allow_terminal,
         clipboard: t.allow_clipboard,
+        audio: t.allow_audio,
     }
 }
 
@@ -267,6 +273,40 @@ mod tests {
     }
 
     #[test]
+    fn audio_follows_its_toggle_and_is_off_by_default() {
+        assert!(!resolve(&AppSettings::default(), U).audio);
+        assert!(!resolve(&AppSettings::default(), A).audio);
+        let on = AppSettings { allow_audio: true, ..AppSettings::default() };
+        let p = resolve(&on, U);
+        assert!(p.audio);
+        assert_eq!(
+            Permissions { audio: false, ..p },
+            resolve(&AppSettings::default(), U),
+            "only audio is affected"
+        );
+    }
+
+    #[test]
+    fn the_attended_profile_has_its_own_audio_switch() {
+        let mut s = AppSettings::default();
+        s.attended_permissions.allow_audio = true;
+        assert!(resolve(&s, A).audio);
+        assert!(!resolve(&s, U).audio, "the unattended profile keeps its own");
+        let s = AppSettings { allow_audio: true, ..AppSettings::default() };
+        assert!(resolve(&s, U).audio);
+        assert!(!resolve(&s, A).audio, "the attended profile keeps its own");
+    }
+
+    #[test]
+    fn a_service_agent_has_no_audio_unless_its_file_turns_it_on() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!service_session(&for_service_agent(&dir.path().join("none.json"))).audio);
+        let path = dir.path().join("peerdesk-settings.json");
+        AppSettings { allow_audio: true, ..AppSettings::default() }.save(&path).unwrap();
+        assert!(service_session(&for_service_agent(&path)).audio);
+    }
+
+    #[test]
     fn the_attended_profile_has_its_own_clipboard_switch() {
         let mut s = AppSettings::default();
         s.attended_permissions.allow_clipboard = false;
@@ -345,7 +385,13 @@ mod tests {
 
     #[test]
     fn fixed_keeps_serving_its_value_after_the_sender_is_gone() {
-        let p = Permissions { input: false, file_transfer: true, terminal: false, clipboard: true };
+        let p = Permissions {
+            input: false,
+            file_transfer: true,
+            terminal: false,
+            clipboard: true,
+            audio: true,
+        };
         let rx = fixed(p);
         assert_eq!(*rx.borrow(), p);
     }
@@ -360,18 +406,20 @@ mod tests {
             allow_keyboard_mouse: false,
             allow_file_transfer: true,
             allow_terminal: false,
+            allow_audio: true,
             attended_permissions: PermissionToggles {
                 allow_keyboard_mouse: true,
                 allow_clipboard: true,
                 allow_file_transfer: false,
                 allow_terminal: true,
+                allow_audio: false,
             },
             ..AppSettings::default()
         };
         let u = resolve(&s, U);
-        assert!(!u.input && u.file_transfer && !u.terminal);
+        assert!(!u.input && u.file_transfer && !u.terminal && u.audio);
         let a = resolve(&s, A);
-        assert!(a.input && !a.file_transfer && a.terminal);
+        assert!(a.input && !a.file_transfer && a.terminal && !a.audio);
         assert_eq!(resolve_profiles(&s), Profiles { attended: a, unattended: u });
         assert_eq!(resolve_profiles(&s).get(A), a);
         assert_eq!(resolve_profiles(&s).get(U), u);
@@ -422,18 +470,20 @@ mod tests {
         AppSettings {
             allow_file_transfer: true,
             allow_terminal: true,
+            allow_audio: true,
             attended_permissions: PermissionToggles {
                 allow_keyboard_mouse: false,
                 allow_clipboard: false,
                 allow_file_transfer: false,
                 allow_terminal: false,
+                allow_audio: false,
             },
             ..AppSettings::default()
         }
         .save(&path)
         .unwrap();
         let p = service_session(&for_service_agent(&path));
-        assert!(p.input && p.file_transfer && p.terminal);
+        assert!(p.input && p.file_transfer && p.terminal && p.audio);
     }
 
     // ── classify_password ───────────────────────────────────────────────────

@@ -49,6 +49,36 @@ pub struct PeerConnection {
     /// Aborts the per-session video encode/send task when this PeerConnection is
     /// dropped (on reconnect), so old encoders don't pile up.
     video_task: tokio::task::AbortHandle,
+    /// Set when the session is over for host audio: closed, dropped, or the
+    /// connection failed. Stops the capture worker (and with it the recorder
+    /// process or the loopback stream).
+    audio_stop: Arc<std::sync::atomic::AtomicBool>,
+    /// The audio track and what feeds it, until the offer says whether the
+    /// viewer wants audio. `None` when this session has no audio track.
+    audio: std::sync::Mutex<Option<AudioPlan>>,
+    /// The task writing encoded audio to the track, once started.
+    audio_task: std::sync::Mutex<Option<tokio::task::AbortHandle>>,
+}
+
+/// A session's audio track, waiting for the offer to start its capture.
+struct AudioPlan {
+    track: Arc<TrackLocalStaticSample>,
+    capture: crate::audio::Capture,
+}
+
+/// Encoded audio queued between the capture thread and the track: 0.5 s. A
+/// longer queue only means later audio; the worker drops frames when full.
+const AUDIO_QUEUE: usize = 25;
+
+/// The audio track's codec, matching what browsers offer for Opus.
+fn opus_capability() -> RTCRtpCodecCapability {
+    RTCRtpCodecCapability {
+        mime_type: "audio/opus".to_owned(),
+        clock_rate: crate::audio::SAMPLE_RATE,
+        channels: crate::audio::CHANNELS as u16,
+        sdp_fmtp_line: "minptime=10;useinbandfec=1".to_owned(),
+        rtcp_feedback: vec![],
+    }
 }
 
 impl PeerConnection {
@@ -68,6 +98,7 @@ impl PeerConnection {
         host_mode: crate::HostMode,
         session_active: Arc<crate::session_gate::SessionGate>,
         clipboard_backend: crate::clipboard::BackendFactory,
+        audio_capture: crate::audio::Capture,
     ) -> Result<Self> {
         let mut media_engine = MediaEngine::default();
         media_engine.register_default_codecs()?;
@@ -107,6 +138,29 @@ impl PeerConnection {
             None
         };
 
+        // Host audio: a track only when this session may have it, so a denied
+        // session's answer offers the viewer nothing to play. Its own stream
+        // id keeps it out of the video's MediaStream: the viewers play it
+        // through a separate element with its own mute control. Capture waits
+        // for the offer (`handle_offer`): a viewer older than audio support
+        // asks for none, and nothing should be recorded for nobody.
+        let audio_plan = if mode == crate::mode::SessionMode::Gui && permissions.audio {
+            let track = Arc::new(TrackLocalStaticSample::new(
+                opus_capability(),
+                "audio".to_owned(),
+                "peerdesk-audio".to_owned(),
+            ));
+            pc.add_track(
+                Arc::clone(&track) as Arc<dyn webrtc::track::track_local::TrackLocal + Send + Sync>
+            )
+            .await?;
+            Some(AudioPlan { track, capture: audio_capture })
+        } else {
+            None
+        };
+        let audio_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let audio_stop_state = Arc::clone(&audio_stop);
+
         // A lost or closed connection must not leave keys or buttons held on
         // the host: the input loop is shared by every session and never sees
         // one end. The same transitions mark the viewer session active/over
@@ -123,6 +177,7 @@ impl PeerConnection {
             } else if ends_session(state) {
                 session_active.ended(generation);
                 clipboard_stop_state.store(true, std::sync::atomic::Ordering::Release);
+                audio_stop_state.store(true, std::sync::atomic::Ordering::Release);
             }
             if releases_input(state) {
                 request_release_all(&release_tx);
@@ -387,7 +442,44 @@ impl PeerConnection {
             session_end,
             clipboard_stop,
             video_task,
+            audio_stop,
+            audio: std::sync::Mutex::new(audio_plan),
+            audio_task: std::sync::Mutex::new(None),
         })
+    }
+
+    /// Starts host audio for this session if it has an audio track and the
+    /// viewer's offer asked for audio. Called once the answer is out.
+    fn start_audio(&self, offer_sdp: &str) {
+        let Some(plan) = self.audio.lock().ok().and_then(|mut a| a.take()) else {
+            return;
+        };
+        if !crate::audio::offer_wants_audio(offer_sdp) {
+            tracing::info!("audio: the viewer asked for no audio (an older viewer); nothing captured");
+            return;
+        }
+        if self.audio_stop.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
+        let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(AUDIO_QUEUE);
+        if !crate::audio::spawn_worker(plan.capture, tx, Arc::clone(&self.audio_stop)) {
+            return;
+        }
+        let task = tokio::spawn(send_audio_packets(rx, plan.track));
+        if let Ok(mut slot) = self.audio_task.lock() {
+            *slot = Some(task.abort_handle());
+        }
+    }
+
+    /// Ends host audio for this session: the worker sees the flag within one
+    /// read, releases the device, and closes the queue, which ends the sender.
+    fn stop_audio(&self) {
+        self.audio_stop.store(true, std::sync::atomic::Ordering::Release);
+        if let Ok(mut slot) = self.audio_task.lock() {
+            if let Some(task) = slot.take() {
+                task.abort();
+            }
+        }
     }
 
     pub async fn handle_offer(&self, sdp: String) -> Result<()> {
@@ -410,6 +502,7 @@ impl PeerConnection {
                 *guard = Some(code);
             }
         }
+        self.start_audio(&sdp);
         Ok(())
     }
 
@@ -426,6 +519,7 @@ impl PeerConnection {
     pub async fn close(&self) -> Result<()> {
         self.session_end.send_replace(true);
         self.clipboard_stop.store(true, std::sync::atomic::Ordering::Release);
+        self.stop_audio();
         self.pc.close().await?;
         Ok(())
     }
@@ -438,6 +532,7 @@ impl Drop for PeerConnection {
         self.video_task.abort();
         self.session_end.send_replace(true);
         self.clipboard_stop.store(true, std::sync::atomic::Ordering::Release);
+        self.stop_audio();
     }
 }
 
@@ -488,6 +583,25 @@ fn extract_fingerprint(sdp: &str) -> Option<String> {
     sdp.lines()
         .find(|l| l.starts_with("a=fingerprint:"))
         .map(|l| l.trim_start_matches("a=fingerprint:").to_string())
+}
+
+/// Writes the capture worker's Opus packets to the audio track, one 20 ms
+/// sample each, until the worker closes the queue (session over or capture
+/// given up). The worker sends silence through quiet stretches, so the RTP
+/// timestamps stay in step with the wall clock.
+async fn send_audio_packets(
+    mut packets: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    track: Arc<TrackLocalStaticSample>,
+) {
+    while let Some(packet) = packets.recv().await {
+        let _ = track
+            .write_sample(&Sample {
+                data: packet.into(),
+                duration: crate::audio::FRAME_DURATION,
+                ..Default::default()
+            })
+            .await;
+    }
 }
 
 async fn send_video_frames(
@@ -593,6 +707,7 @@ mod tests {
             crate::HostMode::User,
             Arc::new(crate::session_gate::SessionGate::default()),
             crate::clipboard::testing::FakeClipboard::default().factory(),
+            crate::audio::testing::FakeAudio::default().capture(),
         )
         .await;
         assert!(
@@ -617,7 +732,7 @@ mod tests {
         let (ctx, _crx) = tokio::sync::watch::channel((0.5_f32, 0.5_f32));
         let (pty_out, _pty_out_rx) = tokio::sync::broadcast::channel::<Vec<u8>>(16);
         let (pty_in_tx, _pty_in_rx) = tokio::sync::mpsc::channel::<crate::terminal::ClientMsg>(16);
-        let permissions = Permissions { input: true, file_transfer, terminal: true, clipboard: true };
+        let permissions = Permissions { input: true, file_transfer, terminal: true, clipboard: true, audio: false };
         let pc = PeerConnection::new(
             crate::mode::SessionMode::Gui,
             frame_rx,
@@ -631,6 +746,7 @@ mod tests {
             crate::HostMode::User,
             Arc::new(crate::session_gate::SessionGate::default()),
             crate::clipboard::testing::FakeClipboard::default().factory(),
+            crate::audio::testing::FakeAudio::default().capture(),
         )
         .await
         .expect("PeerConnection should construct regardless of the file_transfer permission");
@@ -709,7 +825,7 @@ mod tests {
     #[test]
     fn input_denial_is_specific_to_input() {
         let only_input_denied =
-            Permissions { input: false, file_transfer: true, terminal: true, clipboard: true };
+            Permissions { input: false, file_transfer: true, terminal: true, clipboard: true, audio: false };
         assert!(!label_allowed("input", only_input_denied));
         assert!(label_allowed("filetransfer", only_input_denied));
         assert!(label_allowed("terminal", only_input_denied));
@@ -718,7 +834,7 @@ mod tests {
     #[test]
     fn file_transfer_denial_is_specific_to_file_transfer() {
         let only_file_transfer_denied =
-            Permissions { input: true, file_transfer: false, terminal: true, clipboard: true };
+            Permissions { input: true, file_transfer: false, terminal: true, clipboard: true, audio: false };
         assert!(label_allowed("input", only_file_transfer_denied));
         assert!(!label_allowed("filetransfer", only_file_transfer_denied));
         assert!(label_allowed("terminal", only_file_transfer_denied));
@@ -727,7 +843,7 @@ mod tests {
     #[test]
     fn terminal_denial_is_specific_to_terminal() {
         let only_terminal_denied =
-            Permissions { input: true, file_transfer: true, terminal: false, clipboard: true };
+            Permissions { input: true, file_transfer: true, terminal: false, clipboard: true, audio: false };
         assert!(label_allowed("input", only_terminal_denied));
         assert!(label_allowed("filetransfer", only_terminal_denied));
         assert!(!label_allowed("terminal", only_terminal_denied));
@@ -736,13 +852,13 @@ mod tests {
     #[test]
     fn clipboard_denial_is_specific_to_clipboard() {
         let only_clipboard_denied =
-            Permissions { input: true, file_transfer: true, terminal: true, clipboard: false };
+            Permissions { input: true, file_transfer: true, terminal: true, clipboard: false, audio: false };
         assert!(!label_allowed("clipboard", only_clipboard_denied));
         assert!(label_allowed("input", only_clipboard_denied));
         assert!(label_allowed("filetransfer", only_clipboard_denied));
         assert!(label_allowed("terminal", only_clipboard_denied));
         let only_input_denied =
-            Permissions { input: false, file_transfer: true, terminal: true, clipboard: true };
+            Permissions { input: false, file_transfer: true, terminal: true, clipboard: true, audio: false };
         assert!(label_allowed("clipboard", only_input_denied));
     }
 
@@ -751,7 +867,7 @@ mod tests {
         // Quality control and the cursor feed are not permissions; denying
         // everything must not take them down too.
         let nothing =
-            Permissions { input: false, file_transfer: false, terminal: false, clipboard: false };
+            Permissions { input: false, file_transfer: false, terminal: false, clipboard: false, audio: false };
         assert!(label_allowed("control", nothing));
         assert!(label_allowed("cursor", nothing));
         assert!(label_allowed("something-new", nothing));
@@ -759,7 +875,7 @@ mod tests {
 
     #[test]
     fn permitting_everything_allows_every_gated_label() {
-        let all = Permissions { input: true, file_transfer: true, terminal: true, clipboard: true };
+        let all = Permissions { input: true, file_transfer: true, terminal: true, clipboard: true, audio: false };
         for label in ["input", "filetransfer", "terminal", "clipboard"] {
             assert!(label_allowed(label, all), "{label} should be allowed");
         }
@@ -860,6 +976,7 @@ mod tests {
             host_mode,
             Arc::new(crate::session_gate::SessionGate::default()),
             clipboard,
+            crate::audio::testing::FakeAudio::default().capture(),
         )
         .await
         .expect("agent PeerConnection should construct");
@@ -966,6 +1083,7 @@ mod tests {
             file_transfer: false,
             terminal: false,
             clipboard: false,
+            audio: false,
         };
         let (_viewer_pc, _agent_pc, dc_viewer, mut input_rx) = open_viewer_channel(
             permissions,
@@ -1016,6 +1134,7 @@ mod tests {
             file_transfer: true,
             terminal: false,
             clipboard: false,
+            audio: false,
         };
         let (_viewer_pc, _agent_pc, dc_viewer, _input_rx) = open_viewer_channel(
             permissions,
@@ -1054,7 +1173,7 @@ mod tests {
     #[tokio::test]
     async fn ending_the_session_ends_the_file_transfer_worker() {
         let permissions =
-            Permissions { input: false, file_transfer: true, terminal: false, clipboard: false };
+            Permissions { input: false, file_transfer: true, terminal: false, clipboard: false, audio: false };
         let (viewer_pc, agent_pc, dc_viewer, _input_rx) = open_viewer_channel(
             permissions,
             crate::mode::SessionMode::Terminal,
@@ -1117,7 +1236,7 @@ mod tests {
     }
 
     fn clipboard_only(clipboard: bool) -> Permissions {
-        Permissions { input: false, file_transfer: false, terminal: false, clipboard }
+        Permissions { input: false, file_transfer: false, terminal: false, clipboard, audio: false }
     }
 
     #[tokio::test]
@@ -1254,5 +1373,179 @@ mod tests {
         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), open_rx).await;
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert_eq!(fake.opened(), 1);
+    }
+
+    // --- Host audio -------------------------------------------------------
+
+    fn audio_only(audio: bool) -> Permissions {
+        Permissions { input: false, file_transfer: false, terminal: false, clipboard: false, audio }
+    }
+
+    /// A viewer's offer: video to receive, plus audio to receive when
+    /// `with_audio` (what viewers with audio support send; older ones don't).
+    async fn viewer_offer(with_audio: bool) -> String {
+        use webrtc::rtp_transceiver::rtp_codec::RTPCodecType;
+        use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
+        use webrtc::rtp_transceiver::RTCRtpTransceiverInit;
+        let viewer = new_viewer_peer_connection().await;
+        let recvonly = || {
+            Some(RTCRtpTransceiverInit {
+                direction: RTCRtpTransceiverDirection::Recvonly,
+                send_encodings: vec![],
+            })
+        };
+        viewer.add_transceiver_from_kind(RTPCodecType::Video, recvonly()).await.unwrap();
+        if with_audio {
+            viewer.add_transceiver_from_kind(RTPCodecType::Audio, recvonly()).await.unwrap();
+        }
+        viewer.create_data_channel("input", None).await.unwrap();
+        let offer = viewer.create_offer(None).await.unwrap();
+        let _ = viewer.close().await;
+        offer.sdp
+    }
+
+    /// An agent session for `permissions`/`mode` with a fake host audio
+    /// device; returns it and its receiver of outbound signaling.
+    async fn audio_session(
+        permissions: Permissions,
+        mode: crate::mode::SessionMode,
+        audio: &crate::audio::testing::FakeAudio,
+    ) -> (PeerConnection, Receiver<SignalingMessage>) {
+        let (_frame_tx, frame_rx) =
+            tokio::sync::broadcast::channel::<std::sync::Arc<crate::capture::FrameData>>(1);
+        let (input_tx, _input_rx) = tokio::sync::mpsc::channel(10);
+        let (qtx, _qrx) = tokio::sync::watch::channel(crate::quality::QualitySettings::default());
+        let (ctx, _crx) = tokio::sync::watch::channel((0.5_f32, 0.5_f32));
+        let (pty_out, _pty_out_rx) = tokio::sync::broadcast::channel::<Vec<u8>>(16);
+        let (pty_in_tx, _pty_in_rx) = tokio::sync::mpsc::channel::<crate::terminal::ClientMsg>(16);
+        let mut pc = PeerConnection::new(
+            mode,
+            frame_rx,
+            input_tx,
+            vec![],
+            qtx,
+            ctx,
+            pty_out,
+            pty_in_tx,
+            permissions,
+            crate::HostMode::User,
+            Arc::new(crate::session_gate::SessionGate::default()),
+            crate::clipboard::testing::FakeClipboard::default().factory(),
+            audio.capture(),
+        )
+        .await
+        .expect("agent PeerConnection should construct");
+        let rx = pc.from_signaling_rx.take().unwrap();
+        (pc, rx)
+    }
+
+    async fn answer_from(rx: &mut Receiver<SignalingMessage>) -> String {
+        let wait = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while let Some(msg) = rx.recv().await {
+                if let SignalingMessage::Answer { sdp } = msg {
+                    return sdp;
+                }
+            }
+            panic!("signaling closed before the answer");
+        });
+        wait.await.expect("no answer")
+    }
+
+    /// Whether the answer's audio section carries the agent's audio track.
+    ///
+    /// Not the direction: webrtc-rs answers a receive-only audio offer with
+    /// `a=sendonly` even when it has nothing to send. A real track shows up
+    /// as its stream id in the section's `a=msid` line.
+    fn answer_sends_audio(sdp: &str) -> bool {
+        let mut in_audio = false;
+        for line in sdp.lines().map(str::trim) {
+            if let Some(m) = line.strip_prefix("m=") {
+                in_audio = m.starts_with("audio") && !m.starts_with("audio 0");
+            } else if in_audio && line.starts_with("a=msid:peerdesk-audio ") {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn a_permitted_gui_session_sends_audio_and_starts_capture() {
+        let fake = crate::audio::testing::FakeAudio::default();
+        let (pc, mut rx) = audio_session(audio_only(true), crate::mode::SessionMode::Gui, &fake).await;
+        pc.handle_offer(viewer_offer(true).await).await.unwrap();
+        let answer = answer_from(&mut rx).await;
+        assert!(answer_sends_audio(&answer), "no audio track in the answer:\n{answer}");
+        assert!(answer.contains("opus/48000/2"), "not Opus:\n{answer}");
+        fake.wait_until("capture starts", |s| s.opened == 1).await;
+    }
+
+    #[tokio::test]
+    async fn a_denied_session_has_no_audio_track_and_captures_nothing() {
+        let fake = crate::audio::testing::FakeAudio::default();
+        let (pc, mut rx) = audio_session(audio_only(false), crate::mode::SessionMode::Gui, &fake).await;
+        pc.handle_offer(viewer_offer(true).await).await.unwrap();
+        let answer = answer_from(&mut rx).await;
+        assert!(!answer_sends_audio(&answer), "a denied session offered audio:\n{answer}");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(fake.opened(), 0, "audio captured for a session that may not have it");
+    }
+
+    #[tokio::test]
+    async fn a_terminal_session_has_no_audio_track() {
+        // Narrowing in lib.rs already denies it; the peer must not rely on that.
+        let fake = crate::audio::testing::FakeAudio::default();
+        let (pc, mut rx) =
+            audio_session(audio_only(true), crate::mode::SessionMode::Terminal, &fake).await;
+        pc.handle_offer(viewer_offer(true).await).await.unwrap();
+        assert!(!answer_sends_audio(&answer_from(&mut rx).await));
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(fake.opened(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_older_viewer_that_asks_for_no_audio_gets_no_capture() {
+        let fake = crate::audio::testing::FakeAudio::default();
+        let (pc, mut rx) = audio_session(audio_only(true), crate::mode::SessionMode::Gui, &fake).await;
+        pc.handle_offer(viewer_offer(false).await).await.unwrap();
+        let answer = answer_from(&mut rx).await;
+        assert!(!answer.contains("m=audio"), "audio added to an offer without it:\n{answer}");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(fake.opened(), 0, "recording for a viewer that cannot play it");
+    }
+
+    #[tokio::test]
+    async fn closing_the_session_stops_the_capture() {
+        let fake = crate::audio::testing::FakeAudio::default();
+        let (pc, mut rx) = audio_session(audio_only(true), crate::mode::SessionMode::Gui, &fake).await;
+        pc.handle_offer(viewer_offer(true).await).await.unwrap();
+        let _ = answer_from(&mut rx).await;
+        fake.wait_until("capture starts", |s| s.opened == 1).await;
+        pc.close().await.unwrap();
+        fake.wait_until("the device is released", |s| s.closed == 1).await;
+    }
+
+    #[tokio::test]
+    async fn a_replaced_session_stops_the_capture() {
+        // The next viewer's Offer drops the old PeerConnection: its capture
+        // must not keep running beside the new session's.
+        let fake = crate::audio::testing::FakeAudio::default();
+        let (pc, mut rx) = audio_session(audio_only(true), crate::mode::SessionMode::Gui, &fake).await;
+        pc.handle_offer(viewer_offer(true).await).await.unwrap();
+        let _ = answer_from(&mut rx).await;
+        fake.wait_until("capture starts", |s| s.opened == 1).await;
+        drop(pc);
+        fake.wait_until("the device is released", |s| s.closed == 1).await;
+    }
+
+    #[tokio::test]
+    async fn a_host_without_audio_still_gets_its_session() {
+        // No sound server, no playback device: the answer still goes out and
+        // the session works, just without sound.
+        let fake = crate::audio::testing::FakeAudio::unavailable();
+        let (pc, mut rx) = audio_session(audio_only(true), crate::mode::SessionMode::Gui, &fake).await;
+        pc.handle_offer(viewer_offer(true).await).await.expect("the session must not fail");
+        let _ = answer_from(&mut rx).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(fake.opened(), 0);
     }
 }

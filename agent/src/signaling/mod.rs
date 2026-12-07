@@ -69,6 +69,9 @@ pub enum SignalingMessage {
     /// older than clipboard sync never send it, and they accept a clipboard
     /// channel only to drop what arrives on it, so its absence means "no
     /// clipboard", not "permitted".
+    ///
+    /// `audio` reads the same way: agents older than host audio send no audio
+    /// track, so absent means "no audio" and the viewer draws no mute control.
     Capabilities {
         input: bool,
         file_transfer: bool,
@@ -76,6 +79,8 @@ pub enum SignalingMessage {
         profile: crate::config::PermissionProfile,
         #[serde(default)]
         clipboard: bool,
+        #[serde(default)]
+        audio: bool,
     },
 }
 
@@ -286,6 +291,7 @@ mod tests {
             terminal: true,
             profile: crate::config::PermissionProfile::Attended,
             clipboard: false,
+            audio: false,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["type"], "capabilities");
@@ -294,6 +300,29 @@ mod tests {
         assert_eq!(v["terminal"], true);
         assert_eq!(v["profile"], "attended");
         assert_eq!(v["clipboard"], false);
+        assert_eq!(v["audio"], false);
+    }
+
+    #[test]
+    fn audio_is_announced_by_name_and_absent_reads_as_off() {
+        let msg = SignalingMessage::Capabilities {
+            input: false,
+            file_transfer: false,
+            terminal: false,
+            profile: crate::config::PermissionProfile::Unattended,
+            clipboard: false,
+            audio: true,
+        };
+        let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
+        assert_eq!(v["audio"], true);
+
+        // What an agent older than host audio sends.
+        let old = r#"{"type":"capabilities","input":true,"file_transfer":true,
+                      "terminal":true,"profile":"unattended","clipboard":true}"#;
+        match serde_json::from_str::<SignalingMessage>(old).unwrap() {
+            SignalingMessage::Capabilities { audio, .. } => assert!(!audio),
+            other => panic!("parsed as {other:?}"),
+        }
     }
 
     #[test]
@@ -304,6 +333,7 @@ mod tests {
             terminal: true,
             profile: crate::config::PermissionProfile::Unattended,
             clipboard: true,
+            audio: false,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["profile"], "unattended");
