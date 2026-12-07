@@ -22,7 +22,7 @@
 //! desktop — owns the clipboard, so the helper reads and writes the signed-in
 //! user's clipboard even while the secure desktop has the input. On Linux the
 //! backend is X11 (`arboard` without its Wayland feature); on a Wayland session
-//! it goes through XWayland — see the README's clipboard notes.
+//! it goes through XWayland — see docs/manual-test-guide.md, section 6.3.
 
 pub mod protocol;
 pub mod sync;
