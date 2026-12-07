@@ -16,5 +16,6 @@ export type SignalingMessage =
   | { type: 'session_mode'; mode: 'gui' | 'terminal' }
   | { type: 'display_list'; displays: Array<{ index: number; width: number; height: number; is_primary: boolean }> }
   // `clipboard` is absent from agents older than clipboard sync, which never
-  // synced: read absence as "no clipboard", unlike the other three.
-  | { type: 'capabilities'; input: boolean; file_transfer: boolean; terminal: boolean; clipboard?: boolean };
+  // synced: read absence as "no clipboard", unlike the other three. `audio`
+  // reads the same way: older agents send no audio track.
+  | { type: 'capabilities'; input: boolean; file_transfer: boolean; terminal: boolean; clipboard?: boolean; audio?: boolean };

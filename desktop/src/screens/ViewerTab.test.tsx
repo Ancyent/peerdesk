@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, afterEach, vi, onTestFinished } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi, onTestFinished } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
@@ -22,6 +22,7 @@ const sendClipboard = vi.hoisted(() => ({ current: [] as string[] }));
 // Reaching the connected view needs a stream from useWebRTC and a
 // `capabilities` message from signaling, so both ends are captured here too.
 const fakeStream = vi.hoisted(() => ({ current: null as MediaStream | null }));
+const fakeAudioStream = vi.hoisted(() => ({ current: null as MediaStream | null }));
 const sendInput = vi.hoisted(() => ({ current: vi.fn() }));
 const capturedOnSignal = vi.hoisted(() => ({ current: undefined as ((m: unknown) => void) | undefined }));
 
@@ -31,6 +32,7 @@ vi.mock('../hooks/useWebRTC', () => ({
     return {
       startOffer: vi.fn(),
       stream: fakeStream.current,
+      audioStream: fakeAudioStream.current,
       cursor: null,
       handleAnswer: vi.fn(),
       handleIceCandidate: vi.fn(),
@@ -135,6 +137,7 @@ afterEach(() => {
   capturedOnClipboard.current = undefined;
   capturedOnSignal.current = undefined;
   fakeStream.current = null;
+  fakeAudioStream.current = null;
   sendInput.current = vi.fn();
   sentSignals.current = [];
   sendClipboard.current = [];
@@ -515,5 +518,83 @@ describe('ViewerTab when another viewer takes the session over', () => {
     await mountConnected();
     await act(async () => { await capturedOnSignal.current!({ type: 'session_taken_over' }); });
     expect(container!.textContent).toContain('This session was taken over by another viewer');
+  });
+});
+
+describe('ViewerTab host audio', () => {
+  let played: HTMLMediaElement[];
+  let refuseAudible: boolean;
+
+  beforeEach(() => {
+    played = [];
+    refuseAudible = false;
+    // The webview's autoplay rule: audible playback may be refused until the
+    // user interacts with the page; muted playback is always allowed.
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+      if (this.tagName === 'AUDIO' && !this.muted && refuseAudible) {
+        return Promise.reject(Object.assign(new Error('no gesture'), { name: 'NotAllowedError' }));
+      }
+      played.push(this);
+      return Promise.resolve();
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  });
+
+  async function mountConnected(caps: Record<string, boolean>) {
+    mount();
+    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
+    fakeStream.current = new MediaStream();
+    fakeAudioStream.current = new MediaStream();
+    await act(async () => {
+      await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true, ...caps });
+    });
+    await flush();
+  }
+  const audioButton = () => container!.querySelector<HTMLButtonElement>('[data-role="audio-button"]');
+  const audioEl = () => container!.querySelector<HTMLAudioElement>('audio[data-role="remote-audio"]')!;
+
+  it('offers no sound control when the host keeps audio off, or said nothing (an older agent)', async () => {
+    await mountConnected({ audio: false });
+    expect(audioButton()).toBeNull();
+    expect(played.filter(e => e.tagName === 'AUDIO')).toHaveLength(0);
+    act(() => { root?.unmount(); });
+    root = null;
+    container?.remove();
+    await mountConnected({});
+    expect(audioButton()).toBeNull();
+  });
+
+  it('plays the host sound and lets the user mute it', async () => {
+    await mountConnected({ audio: true });
+    expect(audioButton()).not.toBeNull();
+    expect(audioEl().srcObject).toBe(fakeAudioStream.current);
+    expect(audioEl().muted).toBe(false);
+    expect(audioButton()!.getAttribute('aria-pressed')).toBe('false');
+    expect(audioButton()!.title).toMatch(/^Mute the remote/);
+
+    await act(async () => { audioButton()!.click(); });
+    await flush();
+    expect(audioEl().muted).toBe(true);
+    expect(audioButton()!.getAttribute('aria-pressed')).toBe('true');
+    expect(audioButton()!.title).toMatch(/^Play the remote/);
+
+    await act(async () => { audioButton()!.click(); });
+    await flush();
+    expect(audioEl().muted).toBe(false);
+    expect(audioButton()!.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('shows the sound as held when the webview blocks autoplay, and starts it on the button', async () => {
+    refuseAudible = true;
+    await mountConnected({ audio: true });
+    expect(audioEl().muted).toBe(true);
+    expect(audioButton()!.title).toMatch(/^Sound is paused until you click/);
+    expect(container!.querySelector('[data-role="audio-blocked-dot"]')).not.toBeNull();
+
+    refuseAudible = false; // the click is the gesture the webview waited for
+    await act(async () => { audioButton()!.click(); });
+    await flush();
+    expect(audioEl().muted).toBe(false);
+    expect(container!.querySelector('[data-role="audio-blocked-dot"]')).toBeNull();
   });
 });

@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState, useImperativeHandle, forwardRef } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { normToPx } from '../lib/viewerGeom';
 import { KeyGate, isPasteShortcut } from '@pd/clipboard';
 
 interface Props {
   stream: MediaStream | null;
-  audioStream?: MediaStream | null;
   isViewOnly?: boolean;
   onMouseMove: (x: number, y: number) => void;
   onMouseDown: (button: number) => void;
@@ -27,14 +25,11 @@ export interface ViewerHandle {
 }
 
 export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
-  { stream, audioStream, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, onScroll, cursor, onBeforePaste, onUserGesture },
+  { stream, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, onScroll, cursor, onBeforePaste, onUserGesture },
   ref
 ) {
-  const { t } = useTranslation('viewer');
   const videoRef = useRef<HTMLVideoElement>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [audioMuted, setAudioMuted] = useState(true);
   const keyGate = useRef(new KeyGate()).current;
 
   useImperativeHandle(ref, () => ({ get videoElement() { return videoRef.current; } }));
@@ -55,15 +50,6 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
     }, 1000);
     return () => clearInterval(sync);
   }, [stream]);
-
-  useEffect(() => {
-    if (audioRef.current && audioStream) {
-      audioRef.current.srcObject = audioStream;
-      // Same as the video element above: autoplay rejection is normal and
-      // recoverable (the mute toggle below lets the user start it manually).
-      audioRef.current.play().catch(() => {});
-    }
-  }, [audioStream]);
 
   const relPos = (e: React.MouseEvent) => {
     const video = videoRef.current;
@@ -113,14 +99,6 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
             </svg>
           );
         })()}
-        {audioStream && (
-          <>
-            <audio ref={audioRef} autoPlay muted={audioMuted} style={{ display: 'none' }} />
-            <button onClick={() => setAudioMuted(m => !m)} style={{ position: 'absolute', top: 8, right: 8, zIndex: 5, padding: '4px 10px', borderRadius: 4, background: 'rgba(0,0,0,0.6)', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 12 }}>
-              {audioMuted ? `🔇 ${t('viewer:audio.unmute')}` : `🔊 ${t('viewer:audio.mute')}`}
-            </button>
-          </>
-        )}
       </div>
     </div>
   );

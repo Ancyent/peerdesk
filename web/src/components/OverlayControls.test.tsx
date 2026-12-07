@@ -276,3 +276,50 @@ describe('OverlayControls clipboard', () => {
     expect(clipboardButton()!.title).toBe('viewer:clipboard.pendingTitle');
   });
 });
+
+describe('OverlayControls audio', () => {
+  const audioButton = () => document.querySelector<HTMLButtonElement>('[data-role="audio-button"]');
+  const audioPill = () => document.querySelector<HTMLButtonElement>('[data-role="audio-pill"]');
+
+  it('offers the mute control when the host announced audio, collapsed and expanded', () => {
+    const onToggleAudio = vi.fn();
+    render(<OverlayControls {...props({ canAudio: true, onToggleAudio })} />);
+    act(() => { audioPill()!.click(); });
+    openPanel();
+    act(() => { audioButton()!.click(); });
+    expect(onToggleAudio).toHaveBeenCalledTimes(2);
+  });
+
+  it('hides it when the host denied audio -- and when an older host said nothing', () => {
+    for (const canAudio of [false, undefined]) {
+      render(<OverlayControls {...props({ canAudio, onToggleAudio: () => {} })} />);
+      expect(audioPill()).toBeNull();
+      openPanel();
+      expect(audioButton()).toBeNull();
+      act(() => { root?.unmount(); });
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('says what a click will do', () => {
+    render(<OverlayControls {...props({ canAudio: true, onToggleAudio: () => {}, audioMuted: false })} />);
+    openPanel();
+    expect(audioButton()!.textContent).toContain('viewer:audio.mute');
+    expect(audioButton()!.textContent).toContain('🔊');
+    expect(audioButton()!.title).toBe('viewer:audio.muteTitle');
+    expect(audioButton()!.getAttribute('aria-pressed')).toBe('false');
+    act(() => { root!.render(<OverlayControls {...props({ canAudio: true, onToggleAudio: () => {}, audioMuted: true })} />); });
+    expect(audioButton()!.textContent).toContain('viewer:audio.unmute');
+    expect(audioButton()!.textContent).toContain('🔇');
+    expect(audioButton()!.title).toBe('viewer:audio.unmuteTitle');
+    expect(audioButton()!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('explains sound the browser is holding until a click', () => {
+    render(<OverlayControls {...props({ canAudio: true, onToggleAudio: () => {}, audioMuted: true, audioBlocked: true })} />);
+    expect(audioPill()!.title).toBe('viewer:audio.blockedTitle');
+    openPanel();
+    expect(audioButton()!.title).toBe('viewer:audio.blockedTitle');
+    expect(audioButton()!.textContent).toContain('viewer:audio.unmute');
+  });
+});

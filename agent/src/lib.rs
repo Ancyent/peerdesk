@@ -1,8 +1,7 @@
 pub mod api_client;
-// Audio (cpal/ALSA) is a GUI-host capability; gate it out of the headless build
-// so it links no ALSA libs. The clipboard module stays: its protocol and sync
-// logic are plain Rust, and only its arboard backend is feature-gated.
-#[cfg(feature = "gui-capture")]
+// Audio and the clipboard are GUI-host capabilities. Both modules stay in the
+// headless build: their framing, sync and lifecycle logic is plain Rust, and
+// only their system backends (capture/encoder, arboard) are feature-gated.
 pub mod audio;
 pub mod capture;
 pub mod clipboard;
@@ -143,6 +142,7 @@ fn session_announcements(
             terminal: permissions.terminal,
             profile,
             clipboard: permissions.clipboard,
+            audio: permissions.audio,
         },
     ]
 }
@@ -164,14 +164,29 @@ fn session_grant(
 ///
 /// Clipboard sync needs a clipboard, which only a GUI session has: a terminal
 /// session (headless host, or the headless build) has no display to own one.
+/// Host audio likewise belongs to a GUI session, and only to a build that can
+/// capture it (`audio::SUPPORTED`: Linux and Windows with `gui-capture`).
 /// Narrowing here — once, before anything is announced or wired — keeps the
-/// announcement, the data-channel gate and the worker in agreement.
+/// announcement, the audio track, the data-channel gate and the workers in
+/// agreement.
 fn session_permissions(
     session_mode: crate::mode::SessionMode,
     host: crate::permissions::Permissions,
 ) -> crate::permissions::Permissions {
+    narrow_permissions(session_mode, host, crate::audio::SUPPORTED)
+}
+
+/// [`session_permissions`] with the build's audio support as a parameter, so
+/// both answers are testable on any build.
+fn narrow_permissions(
+    session_mode: crate::mode::SessionMode,
+    host: crate::permissions::Permissions,
+    audio_supported: bool,
+) -> crate::permissions::Permissions {
+    let gui = session_mode == crate::mode::SessionMode::Gui;
     crate::permissions::Permissions {
-        clipboard: host.clipboard && session_mode == crate::mode::SessionMode::Gui,
+        clipboard: host.clipboard && gui,
+        audio: host.audio && gui && audio_supported,
         ..host
     }
 }
@@ -637,10 +652,9 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     // process-wide PTY meant a single `exit` left every later viewer with a dead
     // terminal that silently swallowed keystrokes.
 
-    // Audio capture is not yet wired into the WebRTC pipeline. Previously an
-    // audio thread was spawned with a receiver that was dropped immediately,
-    // so every blocking_send failed silently. Don't spawn the broken path
-    // until audio has a real consumer.
+    // Host audio is per session, not per process: each PeerConnection that is
+    // allowed audio starts its own capture when the viewer's offer asks for
+    // it, and stops it when the session ends (see `audio` and `webrtc_peer`).
 
     let peer_id = cfg.peer_id.clone();
     let permissions_rx = agent_cfg.permissions.clone();
@@ -833,6 +847,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     file_transfer = session_permissions.file_transfer,
                     terminal = session_permissions.terminal,
                     clipboard = session_permissions.clipboard,
+                    audio = session_permissions.audio,
                     "session permissions"
                 );
                 // Announce the session mode so the viewer renders the right surface
@@ -917,6 +932,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     agent_cfg.host_mode,
                     std::sync::Arc::clone(&session_active),
                     crate::clipboard::system_backend(),
+                    crate::audio::system_capture(),
                 )
                 .await
                 {
@@ -1006,17 +1022,19 @@ mod announcement_tests {
 
     const U: PermissionProfile = PermissionProfile::Unattended;
 
-    fn capabilities_in(msgs: &[SignalingMessage]) -> (bool, bool, bool, bool) {
+    /// (input, file_transfer, terminal, clipboard, audio)
+    fn capabilities_in(msgs: &[SignalingMessage]) -> (bool, bool, bool, bool, bool) {
         for m in msgs {
             if let SignalingMessage::Capabilities {
                 input,
                 file_transfer,
                 terminal,
                 clipboard,
+                audio,
                 ..
             } = m
             {
-                return (*input, *file_transfer, *terminal, *clipboard);
+                return (*input, *file_transfer, *terminal, *clipboard, *audio);
             }
         }
         panic!(
@@ -1041,11 +1059,13 @@ mod announcement_tests {
             allow_keyboard_mouse: true,
             allow_file_transfer: true,
             allow_terminal: true,
+            allow_audio: true,
             attended_permissions: PermissionToggles {
                 allow_keyboard_mouse: false,
                 allow_clipboard: false,
                 allow_file_transfer: false,
                 allow_terminal: false,
+                allow_audio: false,
             },
             ..AppSettings::default()
         })
@@ -1061,14 +1081,14 @@ mod announcement_tests {
     #[test]
     fn a_session_admitted_with_the_generated_password_gets_the_attended_profile() {
         let msgs = announce(PasswordKind::Generated);
-        assert_eq!(capabilities_in(&msgs), (false, false, false, false));
+        assert_eq!(capabilities_in(&msgs), (false, false, false, false, false));
         assert_eq!(profile_in(&msgs), PermissionProfile::Attended);
     }
 
     #[test]
     fn a_session_admitted_with_a_permanent_password_gets_the_unattended_profile() {
         let msgs = announce(PasswordKind::Permanent);
-        assert_eq!(capabilities_in(&msgs), (true, true, true, true));
+        assert_eq!(capabilities_in(&msgs), (true, true, true, true, true));
         assert_eq!(profile_in(&msgs), PermissionProfile::Unattended);
     }
 
@@ -1084,8 +1104,19 @@ mod announcement_tests {
         assert!(p.file_transfer);
     }
 
-    fn only(input: bool, file_transfer: bool, terminal: bool, clipboard: bool) -> Permissions {
-        Permissions { input, file_transfer, terminal, clipboard }
+    fn only(
+        input: bool,
+        file_transfer: bool,
+        terminal: bool,
+        clipboard: bool,
+        audio: bool,
+    ) -> Permissions {
+        Permissions { input, file_transfer, terminal, clipboard, audio }
+    }
+
+    /// Everything on, audio included (the default leaves audio off).
+    fn all() -> Permissions {
+        only(true, true, true, true, true)
     }
 
     #[test]
@@ -1117,28 +1148,33 @@ mod announcement_tests {
         // swap. One-hot per capability can: swapping any two fields moves the
         // single `true` in at least one of these cases.
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(true, false, false, false), U)),
-            (true, false, false, false),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(true, false, false, false, false), U)),
+            (true, false, false, false, false),
             "input announced as something else"
         );
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(false, true, false, false), U)),
-            (false, true, false, false),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, true, false, false, false), U)),
+            (false, true, false, false, false),
             "file transfer announced as something else"
         );
         assert_eq!(
             capabilities_in(&session_announcements(
                 SessionMode::Terminal,
-                only(false, false, true, false),
+                only(false, false, true, false, false),
                 U
             )),
-            (false, false, true, false),
+            (false, false, true, false, false),
             "the terminal announced as something else"
         );
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, true), U)),
-            (false, false, false, true),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, true, false), U)),
+            (false, false, false, true, false),
             "the clipboard announced as something else"
+        );
+        assert_eq!(
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, false, true), U)),
+            (false, false, false, false, true),
+            "audio announced as something else"
         );
     }
 
@@ -1146,7 +1182,7 @@ mod announcement_tests {
     fn a_gui_session_keeps_the_hosts_clipboard_permission() {
         let on = super::session_permissions(SessionMode::Gui, Permissions::default());
         assert!(on.clipboard);
-        let off = super::session_permissions(SessionMode::Gui, only(true, true, true, false));
+        let off = super::session_permissions(SessionMode::Gui, only(true, true, true, false, false));
         assert!(!off.clipboard);
     }
 
@@ -1158,6 +1194,51 @@ mod announcement_tests {
         assert!(!p.clipboard);
         assert!(p.input && p.file_transfer && p.terminal, "nothing else is narrowed");
         assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U)).3);
+    }
+
+    #[test]
+    fn a_gui_session_on_a_capable_build_keeps_the_hosts_audio_permission() {
+        let on = super::narrow_permissions(SessionMode::Gui, all(), true);
+        assert!(on.audio);
+        assert_eq!(on, all(), "nothing else is narrowed");
+        let off = super::narrow_permissions(SessionMode::Gui, only(true, true, true, true, false), true);
+        assert!(!off.audio);
+    }
+
+    #[test]
+    fn a_terminal_session_never_offers_audio() {
+        // No desktop, no speakers to listen to: a terminal host announcing
+        // audio would draw a mute button for a track that never comes.
+        let p = super::narrow_permissions(SessionMode::Terminal, all(), true);
+        assert!(!p.audio);
+        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U)).4);
+    }
+
+    #[test]
+    fn a_build_that_cannot_capture_audio_never_offers_it() {
+        // macOS, or the headless build: the host may have audio switched on,
+        // but there is nothing to capture it with.
+        let p = super::narrow_permissions(SessionMode::Gui, all(), false);
+        assert!(!p.audio);
+        assert!(p.input && p.file_transfer && p.terminal && p.clipboard, "nothing else is narrowed");
+    }
+
+    #[test]
+    fn session_permissions_uses_this_build_s_audio_support() {
+        let p = super::session_permissions(SessionMode::Gui, all());
+        assert_eq!(p.audio, crate::audio::SUPPORTED);
+    }
+
+    #[test]
+    fn a_fresh_install_announces_no_audio_in_either_profile() {
+        // The default is off in both profiles until the host turns it on.
+        let profiles = crate::permissions::Profiles::default();
+        for password in [PasswordKind::Generated, PasswordKind::Permanent] {
+            let (profile, granted) = session_grant(&profiles, password);
+            let narrowed = super::narrow_permissions(SessionMode::Gui, granted, true);
+            let msgs = session_announcements(SessionMode::Gui, narrowed, profile);
+            assert!(!capabilities_in(&msgs).4, "{password:?} announced audio by default");
+        }
     }
 
     #[test]
@@ -1204,6 +1285,7 @@ mod agent_cfg_tests {
             file_transfer: false,
             terminal: false,
             clipboard: false,
+            audio: false,
         };
         let (tx, rx) = tokio::sync::watch::channel(crate::permissions::Profiles::default());
         let cfg = AgentConfig { permissions: rx, ..AgentConfig::default() };

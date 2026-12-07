@@ -33,8 +33,9 @@ describe('DEFAULT_SETTINGS mirrors the agent defaults', () => {
   });
 
   it('keeps the settings the agent also defaults off', () => {
-    // Audio has no consumer in the agent, and these two have no implementation
-    // at all; `true` here would claim capabilities that do not exist.
+    // Audio is off until the host turns it on (the agent forces it off on
+    // upgrade too), and these two have no implementation at all; `true` here
+    // would stream sound or claim capabilities the host never chose.
     expect(DEFAULT_SETTINGS.allow_audio).toBe(false);
     expect(DEFAULT_SETTINGS.allow_remote_restart).toBe(false);
     expect(DEFAULT_SETTINGS.block_user_input).toBe(false);
@@ -48,6 +49,7 @@ describe('DEFAULT_SETTINGS mirrors the agent defaults', () => {
       allow_clipboard: true,
       allow_file_transfer: false,
       allow_terminal: false,
+      allow_audio: false,
     });
   });
 });

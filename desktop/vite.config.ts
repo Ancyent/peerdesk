@@ -13,6 +13,7 @@ export default defineConfig({
       '@pd/ui': path.resolve(__dirname, '../shared/ui'),
       '@pd/auth': path.resolve(__dirname, '../shared/auth'),
       '@pd/clipboard': path.resolve(__dirname, '../shared/clipboard'),
+      '@pd/audio': path.resolve(__dirname, '../shared/audio'),
     },
     // shared/ui has no node_modules of its own; its bare `react`/`react-dom`
     // imports (and any subpath — jsx-runtime, compiler-runtime, server, ...)

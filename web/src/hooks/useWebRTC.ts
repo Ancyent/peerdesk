@@ -1,6 +1,7 @@
 // web/src/hooks/useWebRTC.ts
 import { useCallback, useRef, useState } from 'react';
 import type { SignalingMessage } from '../types/messages';
+import { preferStereoOpus } from '@pd/audio';
 import { api } from '../api/client';
 import { getTokens } from '@pd/auth';
 
@@ -17,6 +18,9 @@ export function useWebRTC(
   const cursorChRef = useRef<RTCDataChannel | null>(null);
   const terminalChRef = useRef<RTCDataChannel | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
+  // The host's audio, on its own stream so it plays through its own element
+  // (with its own mute control) while the video element stays muted.
+  const [audioStream, setAudioStream] = useState<MediaStream | null>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const sendSignalingRef = useRef(sendSignaling);
   sendSignalingRef.current = sendSignaling;
@@ -33,6 +37,7 @@ export function useWebRTC(
     cursorChRef.current = null;
     terminalChRef.current = null;
     setStream(null);
+    setAudioStream(null);
     setCursor(null);
 
     // Fetch TURN/STUN config from the server so media can traverse NAT and
@@ -82,7 +87,11 @@ export function useWebRTC(
     terminalChRef.current = terminalCh;
 
     pc.ontrack = (e) => {
-      if (e.streams[0]) setStream(e.streams[0]);
+      if (e.track.kind === 'audio') {
+        setAudioStream(e.streams[0] ?? new MediaStream([e.track]));
+      } else if (e.streams[0]) {
+        setStream(e.streams[0]);
+      }
     };
 
     pc.onicecandidate = (e) => {
@@ -94,10 +103,20 @@ export function useWebRTC(
       }
     };
 
-    pc.createOffer({ offerToReceiveVideo: true }).then(async (offer) => {
-      await pc.setLocalDescription(offer);
-      if (offer.sdp) {
-        sendSignalingRef.current({ type: 'offer', sdp: offer.sdp });
+    // Audio is always offered: the host decides (and announces) whether it
+    // sends any. Hosts older than audio support simply answer without it.
+    pc.createOffer({ offerToReceiveVideo: true, offerToReceiveAudio: true }).then(async (offer) => {
+      const stereo = { type: offer.type, sdp: preferStereoOpus(offer.sdp ?? '') };
+      try {
+        await pc.setLocalDescription(stereo);
+      } catch {
+        // A browser that refuses the edited SDP gets the original: mono
+        // audio beats no session.
+        await pc.setLocalDescription(offer);
+      }
+      const sdp = pc.localDescription?.sdp ?? offer.sdp;
+      if (sdp) {
+        sendSignalingRef.current({ type: 'offer', sdp });
       }
     });
   }, []);
@@ -143,11 +162,12 @@ export function useWebRTC(
     cursorChRef.current = null;
     terminalChRef.current = null;
     setStream(null);
+    setAudioStream(null);
     setCursor(null);
   }, []);
 
   const getFtChannel = useCallback(() => ftChRef.current, []);
   const getPc = useCallback(() => pcRef.current, []);
 
-  return { startOffer, stream, cursor, handleAnswer, handleIceCandidate, sendInput, sendClipboard, setQuality, getPc, disconnect, getFtChannel, getTerminalChannel: () => terminalChRef.current };
+  return { startOffer, stream, audioStream, cursor, handleAnswer, handleIceCandidate, sendInput, sendClipboard, setQuality, getPc, disconnect, getFtChannel, getTerminalChannel: () => terminalChRef.current };
 }

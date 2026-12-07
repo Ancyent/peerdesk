@@ -17,6 +17,7 @@ import { useAuth } from '../auth/AuthContext';
 import { sessionFlexDirection, toToolbarPosition } from '../lib/toolbarPosition';
 import { ClipboardPanel, KeyGate, isPasteShortcut, useClipboardSync } from '@pd/clipboard';
 import { desktopClipboard } from '../lib/desktopClipboard';
+import { useRemoteAudio } from '@pd/audio';
 
 const fmt = (id: string) => id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
 
@@ -73,7 +74,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
   const [displays, setDisplays] = useState<Array<{ index: number; width: number; height: number; is_primary: boolean }>>([]);
   const [currentDisplay, setCurrentDisplay] = useState(0);
   const [capabilities, setCapabilities] = useState<
-    { input: boolean; file_transfer: boolean; terminal: boolean; clipboard: boolean } | null
+    { input: boolean; file_transfer: boolean; terminal: boolean; clipboard: boolean; audio: boolean } | null
   >(null);
   const [showClipboard, setShowClipboard] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -103,6 +104,11 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
     pollMs: 1000,
   });
   clipboardReceiveRef.current = clipboard.receive;
+
+  // The host's sound, when it announced audio. Hosts that keep it off, and
+  // agents older than the feature, send no `audio` and no track.
+  const audioOn = viewState === 'connected' && capabilities?.audio === true;
+  const audio = useRemoteAudio({ enabled: audioOn, stream: webrtc.audioStream });
 
   const liveStats = useStats(webrtc.getPc, showStats);
 
@@ -177,7 +183,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
       onStateChange(session.id, 'error', m);
       setCapabilities(null);
     } else if (msg.type === 'capabilities') {
-      setCapabilities({ input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal, clipboard: msg.clipboard === true });
+      setCapabilities({ input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal, clipboard: msg.clipboard === true, audio: msg.audio === true });
     }
   }, [webrtc, session.id, onStateChange, onClose, password, t]),
   useCallback(() => {
@@ -361,6 +367,10 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
         onClipboard={() => setShowClipboard(v => !v)}
         clipboardOpen={showClipboard}
         clipboardPending={clipboard.pendingWrite}
+        canAudio={audioOn}
+        audioMuted={audio.muted}
+        audioBlocked={audio.blocked}
+        onToggleAudio={audio.toggle}
       />
       <div data-testid="viewer-stage" style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', background: '#000' }}>
         <DisplaySelector displays={displays} current={currentDisplay} onChange={handleDisplaySwitch} />
@@ -432,6 +442,8 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
             style={{ position: 'absolute', top: 12, right: 12 }}
           />
         )}
+        {/* The host's sound; never shown, the toolbar holds its control. */}
+        <audio ref={audio.ref} data-role="remote-audio" style={{ display: 'none' }} />
       </div>
       {showFiles && <FileTransferModal ftChannel={webrtc.getFtChannel()} onClose={() => setShowFiles(false)} />}
     </div>

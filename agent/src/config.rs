@@ -419,7 +419,10 @@ pub enum AccessMode {
 /// - 2 — permission profiles: the flat `allow_*` toggles are the *unattended*
 ///   profile, and `attended_permissions` holds the *attended* one. A v1 file
 ///   has no attended profile; `migrate` derives it (see there).
-pub const SETTINGS_VERSION: u32 = 2;
+/// - 3 — host audio is enforced (`allow_audio`, in both profiles). Before v3
+///   the toggle governed nothing, so a stored value is not an opinion the host
+///   expressed; `migrate` turns it off (see there).
+pub const SETTINGS_VERSION: u32 = 3;
 
 /// One permission profile: what a viewer may do in a session that uses it.
 ///
@@ -436,6 +439,10 @@ pub struct PermissionToggles {
     pub allow_file_transfer: bool,
     #[serde(default)]
     pub allow_terminal: bool,
+    /// The host's system audio, sent to the viewer. Off unless the host turns
+    /// it on, in both profiles.
+    #[serde(default)]
+    pub allow_audio: bool,
 }
 
 impl PermissionToggles {
@@ -447,6 +454,7 @@ impl PermissionToggles {
         allow_clipboard: true,
         allow_file_transfer: false,
         allow_terminal: false,
+        allow_audio: false,
     };
 
 }
@@ -496,6 +504,9 @@ pub struct AppSettings {
     // default was `false`; `migrate` is what rescues those.
     #[serde(default = "default_true")]
     pub allow_file_transfer: bool,
+    /// Host audio in unattended sessions. `default`, not `default_true`, and
+    /// forced off for every file older than v3 (`migrate`): audio is new, and
+    /// nothing a host wrote before it was enforced asked for it.
     #[serde(default)]
     pub allow_audio: bool,
     #[serde(default = "default_true")]
@@ -505,8 +516,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub block_user_input: bool,
     /// The attended profile. The flat `allow_keyboard_mouse`,
-    /// `allow_clipboard`, `allow_file_transfer` and `allow_terminal` above are
-    /// the unattended one: they were the only profile before profiles existed,
+    /// `allow_clipboard`, `allow_file_transfer`, `allow_terminal` and
+    /// `allow_audio` above are the unattended one: they were the only profile before profiles existed,
     /// and leaving them where they were means an upgrade cannot change what an
     /// unattended session may do, and an older build reading this file still
     /// enforces exactly the same unattended permissions.
@@ -622,6 +633,19 @@ impl AppSettings {
     /// used file transfer with the generated password keeps it until they
     /// choose to restrict support sessions. Only a fresh install starts the
     /// attended profile from the restricted `ATTENDED_DEFAULT`.
+    ///
+    /// **v2 → v3.** Host audio. `allow_audio` existed long before anything
+    /// enforced it: the settings screen showed it, older desktop builds let it
+    /// be switched on, and `save` wrote whatever it held. A `true` on disk is
+    /// therefore not a decision to send this computer's sound to whoever
+    /// connects, and audio has not been verified on every kind of host; so an
+    /// upgrade starts with audio off in both profiles, exactly like a fresh
+    /// install, and only a choice made from v3 on turns it on.
+    ///
+    /// The same rule covers a downgrade round trip: an older build rewrites
+    /// the file with its own, lower stamp (and without the attended audio
+    /// switch, which it does not know), so the next upgrade turns audio off
+    /// again. Off is the safe side to err on.
     fn migrate(&mut self) {
         if self.settings_version < 1 {
             self.allow_file_transfer = true;
@@ -629,6 +653,10 @@ impl AppSettings {
         }
         if self.settings_version < 2 {
             self.attended_permissions = self.unattended_permissions();
+        }
+        if self.settings_version < 3 {
+            self.allow_audio = false;
+            self.attended_permissions.allow_audio = false;
         }
         // Never stamp a file *down*: a newer build's file read by an older one
         // keeps its own version, so the older build cannot re-run a migration
@@ -643,6 +671,7 @@ impl AppSettings {
             allow_clipboard: self.allow_clipboard,
             allow_file_transfer: self.allow_file_transfer,
             allow_terminal: self.allow_terminal,
+            allow_audio: self.allow_audio,
         }
     }
 
@@ -1232,6 +1261,7 @@ mod tests {
                 allow_clipboard: true,
                 allow_file_transfer: false,
                 allow_terminal: false,
+                allow_audio: false,
             }
         );
         // The unattended profile keeps everything that worked before.
@@ -1255,6 +1285,7 @@ mod tests {
                     allow_clipboard: clip,
                     allow_file_transfer: ft,
                     allow_terminal: term,
+                    allow_audio: false,
                 },
                 "unattended permissions changed on upgrade for {bits:04b}"
             );
@@ -1276,6 +1307,7 @@ mod tests {
                     allow_clipboard: c,
                     allow_file_transfer: f,
                     allow_terminal: t,
+                    allow_audio: false,
                 },
                 "bits={bits:04b}"
             );
@@ -1305,6 +1337,7 @@ mod tests {
             allow_clipboard: false,
             allow_file_transfer: true,
             allow_terminal: true,
+            allow_audio: true,
         };
         let s = AppSettings { attended_permissions: chosen, ..AppSettings::default() };
         s.save(&path).unwrap();
@@ -1338,6 +1371,7 @@ mod tests {
         assert_eq!(a["allow_clipboard"], true);
         assert_eq!(a["allow_file_transfer"], false);
         assert_eq!(a["allow_terminal"], false);
+        assert_eq!(a["allow_audio"], false);
     }
 
     #[test]
@@ -1355,6 +1389,144 @@ mod tests {
         assert!(!loaded.attended_permissions.allow_clipboard);
         assert!(!loaded.attended_permissions.allow_file_transfer);
         assert!(!loaded.attended_permissions.allow_terminal);
+        assert!(!loaded.attended_permissions.allow_audio);
+    }
+
+    // ── host audio (v2 → v3) ────────────────────────────────────────────────
+
+    /// A file as the last build before audio was enforced (v2) wrote it, with
+    /// audio switched on in both profiles: what an older desktop that let the
+    /// unenforced toggle be flipped could have left on disk.
+    fn v2_settings_file_with_audio_on(dir: &Path) -> PathBuf {
+        let path = dir.join("peerdesk-settings.json");
+        std::fs::write(
+            &path,
+            r#"{
+              "settings_version": 2,
+              "access_mode": "full",
+              "allow_keyboard_mouse": false,
+              "allow_clipboard": false,
+              "allow_file_transfer": true,
+              "allow_audio": true,
+              "allow_terminal": false,
+              "attended_permissions": {
+                "allow_keyboard_mouse": true,
+                "allow_clipboard": false,
+                "allow_file_transfer": true,
+                "allow_terminal": true,
+                "allow_audio": true
+              },
+              "language": "ro"
+            }"#,
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn a_fresh_install_has_audio_off_in_both_profiles() {
+        let s = AppSettings::default();
+        assert!(!s.allow_audio);
+        assert!(!s.profile_permissions(PermissionProfile::Unattended).allow_audio);
+        assert!(!s.profile_permissions(PermissionProfile::Attended).allow_audio);
+        assert!(!PermissionToggles::default().allow_audio, "the attended default");
+    }
+
+    #[test]
+    fn an_upgrade_turns_audio_off_in_both_profiles() {
+        // THE AUDIO DEFAULT GUARD. Before v3 nothing enforced `allow_audio`,
+        // so a `true` on disk was never a decision to stream this computer's
+        // sound. An upgraded host starts with audio off, like a fresh install.
+        let dir = tempfile::tempdir().unwrap();
+        let loaded = AppSettings::load(&v2_settings_file_with_audio_on(dir.path())).unwrap();
+        assert!(!loaded.allow_audio, "unattended audio survived the upgrade");
+        assert!(!loaded.attended_permissions.allow_audio, "attended audio survived the upgrade");
+        assert_eq!(loaded.settings_version, SETTINGS_VERSION);
+    }
+
+    #[test]
+    fn the_audio_migration_touches_nothing_else() {
+        // Every other toggle in the v2 file is non-default and was enforced
+        // when it was written, so it must come through exactly as written.
+        let dir = tempfile::tempdir().unwrap();
+        let loaded = AppSettings::load(&v2_settings_file_with_audio_on(dir.path())).unwrap();
+        assert_eq!(
+            loaded.profile_permissions(PermissionProfile::Unattended),
+            PermissionToggles {
+                allow_keyboard_mouse: false,
+                allow_clipboard: false,
+                allow_file_transfer: true,
+                allow_terminal: false,
+                allow_audio: false,
+            }
+        );
+        assert_eq!(
+            loaded.attended_permissions,
+            PermissionToggles {
+                allow_keyboard_mouse: true,
+                allow_clipboard: false,
+                allow_file_transfer: true,
+                allow_terminal: true,
+                allow_audio: false,
+            }
+        );
+        assert_eq!(loaded.language, "ro");
+    }
+
+    #[test]
+    fn older_files_reach_v3_with_audio_off() {
+        // v0 and v1 files walk every migration; whatever they said about
+        // audio, it ends up off in both profiles (v1 → v2 copies the flat
+        // toggle into the attended profile first, v2 → v3 then clears both).
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("peerdesk-settings.json");
+        for raw in [
+            r#"{ "allow_audio": true, "language": "en" }"#,
+            r#"{ "settings_version": 1, "allow_audio": true }"#,
+        ] {
+            std::fs::write(&path, raw).unwrap();
+            let loaded = AppSettings::load(&path).unwrap();
+            assert!(!loaded.allow_audio, "{raw}");
+            assert!(!loaded.attended_permissions.allow_audio, "{raw}");
+        }
+    }
+
+    #[test]
+    fn audio_turned_on_by_this_build_stays_on() {
+        // The migration runs once: a choice saved by a build that enforces
+        // audio is a real one, in either profile, and survives every reload.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("peerdesk-settings.json");
+        let s = AppSettings {
+            allow_audio: true,
+            attended_permissions: PermissionToggles {
+                allow_audio: true,
+                ..PermissionToggles::ATTENDED_DEFAULT
+            },
+            ..AppSettings::default()
+        };
+        s.save(&path).unwrap();
+        let once = AppSettings::load(&path).unwrap();
+        assert!(once.allow_audio && once.attended_permissions.allow_audio);
+        once.save(&path).unwrap();
+        let twice = AppSettings::load(&path).unwrap();
+        assert!(twice.allow_audio && twice.attended_permissions.allow_audio);
+    }
+
+    #[test]
+    fn an_older_build_rewriting_the_file_turns_audio_off_again() {
+        // A downgrade round trip: a v2 build saves the file with its own
+        // stamp. The next v3 load cannot tell that from a file that predates
+        // audio, and errs on the side of off.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("peerdesk-settings.json");
+        let s = AppSettings { allow_audio: true, ..AppSettings::default() };
+        s.save(&path).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let stamp = format!("\"settings_version\": {SETTINGS_VERSION}");
+        assert!(raw.contains(&stamp), "unexpected save format: {raw}");
+        std::fs::write(&path, raw.replace(&stamp, "\"settings_version\": 2")).unwrap();
+        assert!(!AppSettings::load(&path).unwrap().allow_audio);
     }
 
     #[test]

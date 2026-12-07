@@ -21,6 +21,8 @@
       "@pd/auth/*": ["../shared/auth/*"],
       "@pd/clipboard": ["../shared/clipboard/index.ts"],
       "@pd/clipboard/*": ["../shared/clipboard/*"],
+      "@pd/audio": ["../shared/audio/index.ts"],
+      "@pd/audio/*": ["../shared/audio/*"],
       "react": ["./node_modules/@types/react"],
       "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
       "react/jsx-dev-runtime": ["./node_modules/@types/react/jsx-dev-runtime"],
@@ -34,6 +36,6 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "../shared/ui", "../shared/auth", "../shared/clipboard"],
-  "exclude": ["../shared/auth/**/*.test.ts", "../shared/auth/**/*.spec.ts", "../shared/clipboard/**/*.test.ts", "../shared/clipboard/**/*.test.tsx"]
+  "include": ["src", "../shared/ui", "../shared/auth", "../shared/clipboard", "../shared/audio"],
+  "exclude": ["../shared/auth/**/*.test.ts", "../shared/auth/**/*.spec.ts", "../shared/clipboard/**/*.test.ts", "../shared/clipboard/**/*.test.tsx", "../shared/audio/**/*.test.ts", "../shared/audio/**/*.test.tsx"]
 }

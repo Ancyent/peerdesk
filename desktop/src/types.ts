@@ -22,6 +22,8 @@ export interface PermissionToggles {
   allow_clipboard: boolean;
   allow_file_transfer: boolean;
   allow_terminal: boolean;
+  /** The host's system audio, sent to the viewer. Off by default. */
+  allow_audio: boolean;
 }
 
 /** Which profile a session runs under: 'attended' when the viewer used the
@@ -35,6 +37,7 @@ export const ATTENDED_DEFAULT: PermissionToggles = {
   allow_clipboard: true,
   allow_file_transfer: false,
   allow_terminal: false,
+  allow_audio: false,
 };
 
 export interface AppSettings {
