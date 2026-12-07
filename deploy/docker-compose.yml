@@ -90,6 +90,9 @@ services:
       # reads the public GitHub releases feed) or "local" (reads only what the
       # builder profile below has written into release_cache).
       RELEASE_SOURCE: ${RELEASE_SOURCE:-github}
+      # Refuse agent heartbeats that carry no X-API-Key. Every agent since
+      # v0.6.7 sends one; set to 0 only while agents older than that remain.
+      HEARTBEAT_REQUIRE_API_KEY: ${HEARTBEAT_REQUIRE_API_KEY:-1}
     depends_on:
       postgres:
         condition: service_healthy
