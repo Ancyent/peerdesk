@@ -128,8 +128,35 @@ fn registered_state() -> ServiceState {
     }
 }
 
+/// The command an administrator runs to set the installed service's
+/// password: the service's own binary with `--set-password`, which prompts for
+/// the password (it never goes on the command line). Windows reads the
+/// binary's path from the service registration and falls back to where
+/// install.ps1 puts it; Linux uses where install.sh puts it.
+pub fn admin_set_password_command() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let registered = match query_service() {
+            ScmQuery::Found { binpath, .. } => {
+                crate::password::program_of_command_line(&binpath).map(str::to_string)
+            }
+            _ => None,
+        };
+        let program = registered.unwrap_or_else(|| {
+            let base =
+                std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+            format!(r"{base}\PeerDesk\peerdesk-agent.exe")
+        });
+        crate::password::set_password_command(&program, true)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        crate::password::set_password_command("/usr/local/bin/peerdesk-agent", false)
+    }
+}
+
 /// Restart the service so it re-reads the machine config (e.g. after
-/// `--reset-password`).
+/// `--reset-password` or `--set-password`).
 pub fn restart_service() -> Result<()> {
     #[cfg(target_os = "windows")]
     {

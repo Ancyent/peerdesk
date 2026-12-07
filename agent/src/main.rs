@@ -38,6 +38,13 @@ struct Cli {
     #[arg(long)]
     reset_password: bool,
 
+    /// Set a password of your choice and exit. It is asked for twice (not
+    /// shown) on a terminal, or read from the first line of standard input,
+    /// so it never appears on the command line. Restarts the service to
+    /// apply it.
+    #[arg(long, conflicts_with_all = ["password", "reset_password", "get_id", "install_service", "uninstall_service"])]
+    set_password: bool,
+
     /// Install as a system service (requires root/Administrator).
     #[arg(long)]
     install_service: bool,
@@ -53,7 +60,8 @@ struct Cli {
     config: Option<std::path::PathBuf>,
 
     /// Use the service's config (%ProgramData%\PeerDesk on Windows,
-    /// /root/.config/peerdesk on Linux) for --get-id / --reset-password even
+    /// /root/.config/peerdesk on Linux) for --get-id / --reset-password /
+    /// --set-password even
     /// when the service is not installed.
     #[arg(long)]
     machine: bool,
@@ -281,9 +289,11 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         None
     };
 
-    // Config. --get-id / --reset-password act on the service's machine-wide
-    // config when the service is installed (or --machine is given).
-    let location = if (cli.get_id || cli.reset_password)
+    // Config. --get-id / --reset-password / --set-password act on the
+    // service's machine-wide config when the service is installed (or
+    // --machine is given).
+    let one_shot = cli.get_id || cli.reset_password || cli.set_password;
+    let location = if one_shot
         && (cli.machine || service::service_state() != service::ServiceState::NotInstalled)
     {
         ConfigLocation::Machine(machine::default_dir())
@@ -300,7 +310,7 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
     }
     // An existing config keeps its password unless one is given: never show
     // (or derive the HMAC key from) a freshly generated one that was not stored.
-    let run_pw = if cli.get_id || cli.reset_password {
+    let run_pw = if one_shot {
         RunPassword::Keep
     } else {
         run_password(
@@ -356,13 +366,18 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         Config::set_password(&config_path, &new_pw)?;
         println!("New password: {new_pw}");
         println!("Peer ID:      {}", cfg.peer_id);
-        // The service's helper reads the password hash at start: restart it.
-        if matches!(location, ConfigLocation::Machine(_))
-            && service::service_state() == service::ServiceState::Running
-        {
-            service::restart_service()?;
-            println!("Service '{}' restarted to apply the new password.", service::SERVICE_NAME);
-        }
+        restart_service_for_password(&location)?;
+        return Ok(());
+    }
+
+    if cli.set_password {
+        // Asked for only now: a config this run may not write (not elevated)
+        // has already failed above, before anything was typed.
+        let new_pw = peerdesk_agent::password::read_new_password()?;
+        Config::set_password(&config_path, &new_pw)?;
+        println!("Password changed. The previous password no longer works.");
+        println!("Peer ID: {}", cfg.peer_id);
+        restart_service_for_password(&location)?;
         return Ok(());
     }
 
@@ -430,6 +445,19 @@ fn update_flags_warning(flags_given: bool, uninstall: bool, machine_config: bool
     }
 }
 
+/// The service's helper reads the password hash at start: after a password
+/// change on the machine config, restart a running service so it announces
+/// the new one (and the old one stops working).
+fn restart_service_for_password(location: &ConfigLocation) -> anyhow::Result<()> {
+    if matches!(location, ConfigLocation::Machine(_))
+        && service::service_state() == service::ServiceState::Running
+    {
+        service::restart_service()?;
+        println!("Service '{}' restarted to apply the new password.", service::SERVICE_NAME);
+    }
+    Ok(())
+}
+
 /// The machine config for `--get-id` / `--reset-password`. Missing means the
 /// service was never installed properly: say how to fix it instead of
 /// creating an identity in an unsecured directory.
@@ -495,6 +523,22 @@ mod tests {
         // --get-id / --reset-password on the service's config do not change it.
         let w = update_flags_warning(true, false, true).unwrap();
         assert!(w.contains("--install-service"), "{w}");
+    }
+
+    #[test]
+    fn set_password_takes_no_value() {
+        let cli = Cli::try_parse_from(["peerdesk-agent", "--set-password", "--machine"]).unwrap();
+        assert!(cli.set_password && cli.machine);
+        // The password is never an argument of --set-password.
+        assert!(Cli::try_parse_from(["peerdesk-agent", "--set-password=secret123"]).is_err());
+    }
+
+    #[test]
+    fn set_password_refuses_other_password_actions() {
+        for other in ["--password=secret123", "--reset-password", "--get-id", "--install-service"] {
+            let err = Cli::try_parse_from(["peerdesk-agent", "--set-password", other]).unwrap_err();
+            assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict, "{other}");
+        }
     }
 
     #[test]
