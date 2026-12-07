@@ -1,4 +1,6 @@
 mod clipboard;
+#[cfg(not(target_os = "android"))]
+mod theme_cache;
 mod update_state;
 
 use std::collections::HashMap;
@@ -749,6 +751,65 @@ fn hide_on_close_at(path: &std::path::Path) -> bool {
     AppSettings::load(path).unwrap_or_default().minimize_to_tray
 }
 
+// ── theme ────────────────────────────────────────────────────────────────────
+//
+// The account's desktop theme, fetched here and injected by the page as text
+// (see theme_cache.rs). Android links no agent config, so it has no server to
+// ask and keeps the bundled look.
+
+#[cfg(not(target_os = "android"))]
+fn theme_context(
+    app: &tauri::AppHandle,
+) -> Option<(theme_cache::ThemeCache, String, Option<String>)> {
+    let cfg = Config::load(&Config::config_path(false)).ok()?;
+    let api_url = cfg.api_url()?;
+    // Only a durable key identifies the machine's account; an unredeemed
+    // registration token would be refused, so it is not sent.
+    let api_key = if cfg.has_durable_api_key() { cfg.api_key.clone() } else { None };
+    let dir = app.path().app_data_dir().ok()?.join("theme");
+    Some((theme_cache::ThemeCache::new(dir), api_url, api_key))
+}
+
+/// The cached theme CSS for the configured server, or None (no server, or
+/// nothing cached yet). Instant and offline: the page applies it first.
+#[tauri::command]
+async fn theme_css_cached(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(theme_context(&app).and_then(|(cache, api_url, _)| cache.load(&api_url)))
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+/// Fetch the theme CSS from the server, cache it, and return it. None when no
+/// server is configured; an error when the server could not be reached, in
+/// which case the page keeps what it already applied.
+#[tauri::command]
+async fn theme_css_refresh(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let Some((cache, api_url, api_key)) = theme_context(&app) else {
+            return Ok(None);
+        };
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .map_err(|e| e.to_string())?;
+        theme_cache::refresh(&cache, &client, &api_url, api_key.as_deref())
+            .await
+            .map(Some)
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
 // ── get_settings ─────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -1172,6 +1233,8 @@ pub fn run() {
             clipboard::clipboard_native,
             clipboard::clipboard_read_text,
             clipboard::clipboard_write_text,
+            theme_css_cached,
+            theme_css_refresh,
         ])
         .setup(|app| {
             #[cfg(desktop)]
