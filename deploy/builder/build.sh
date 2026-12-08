@@ -479,6 +479,9 @@ echo "[5/7] Windows installers"
 # both installers are told the name they will find there.
 cp "$WIN_RELEASE/peerdesk-desktop.exe" "$PKG/$BRAND_BINARY"
 cp "$WIN_RELEASE/WebView2Loader.dll" "$PKG/"
+# Icon for both installers and the Add/Remove Programs entry. A branded build
+# has already regenerated this file from the brand's icon (see above).
+cp "$ROOT/desktop/src-tauri/icons/icon.ico" "$PKG/app.ico"
 cp "$ROOT"/deploy/builder/installers/peerdesk-viewer.wxs "$PKG/"
 cp "$ROOT"/deploy/builder/installers/peerdesk-viewer.nsi "$PKG/"
 (
@@ -502,6 +505,7 @@ cp "$ROOT"/deploy/builder/installers/peerdesk-viewer.nsi "$PKG/"
   python3 "$ROOT/deploy/builder/stamp_file_versions.py" \
     "$STAGE/${PREFIX}-viewer-windows-${VERSION}-x64.msi" "$PKG"
   makensis -DVERSION="$NUMERIC" \
+           -DICON=app.ico \
            -DPRODUCT_NAME="$BRAND_PRODUCT" \
            -DBINARY_NAME="$BRAND_BINARY" \
            -DOUTFILE="$STAGE/${PREFIX}-viewer-windows-${VERSION}-x64-setup.exe" \

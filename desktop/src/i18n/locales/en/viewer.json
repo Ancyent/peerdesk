@@ -1,6 +1,6 @@
 {
   "connecting": {
-    "eyebrow": "Connect to Remote",
+    "eyebrow": "Connect to a machine",
     "passwordPlaceholder": "Password",
     "connect": "Connect"
   },
@@ -29,6 +29,8 @@
     "generic": "Could not connect ({{code}})."
   },
   "toolbar": {
+    "keyboard": "Keyboard",
+    "keyboardTitle": "Show or hide the on-screen keyboard",
     "fullscreen": "Fullscreen",
     "exitFullscreen": "Exit fullscreen",
     "files": "Files",
@@ -63,7 +65,7 @@
     "bitrateLabel": "Bitrate (kbps)"
   },
   "fileTransfer": {
-    "title": "File Transfer",
+    "title": "File transfer",
     "send": "Send",
     "receive": "Receive",
     "pickFile": "Click to pick a file",
@@ -85,14 +87,10 @@
       "unattended": "This session will use the Unattended permissions (permanent password)."
     }
   },
-  "securityCode": {
-    "label": "Security code — verify verbally with the remote party",
-    "note": "Codes must match on both sides. If they differ, disconnect immediately."
-  },
   "mode": {
-    "full": { "label": "Full Access", "desc": "Remote users can control your device" },
-    "viewOnly": { "label": "View Only / Cast", "desc": "Screen sharing without control" },
-    "noIncoming": { "label": "No Incoming", "desc": "Reject all connections" }
+    "full": { "label": "Full access", "desc": "Remote users can control your machine" },
+    "viewOnly": { "label": "View only / cast", "desc": "Screen sharing without control" },
+    "noIncoming": { "label": "No incoming", "desc": "Reject all connections" }
   },
   "log": {
     "title": "Activity log",

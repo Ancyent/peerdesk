@@ -69,6 +69,17 @@ describe('AccessSettings', () => {
     }
   });
 
+  it('offers the access modes as a radio group that saves the pick', () => {
+    const updateSetting = vi.fn();
+    render(<AccessSettings settings={DEFAULT_SETTINGS} updateSetting={updateSetting} />);
+    const group = document.body.querySelector('[role="radiogroup"]')!;
+    const radios = Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+    expect(radios.map(r => r.dataset.value)).toEqual(['full', 'view_only', 'no_incoming']);
+    expect(radios[0].getAttribute('aria-checked')).toBe('true');
+    act(() => { radios[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+    expect(updateSetting).toHaveBeenCalledWith('access_mode', 'view_only');
+  });
+
   it('offers the permanent password form when the app hosts itself', () => {
     render(<AccessSettings settings={DEFAULT_SETTINGS} updateSetting={() => {}} password="gen23456" passwordSet />);
     expect(findByText('settings:access.password.statusGenerated')).not.toBeNull();

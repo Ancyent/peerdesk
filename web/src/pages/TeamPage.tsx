@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/useAuth';
 import {
@@ -8,17 +8,19 @@ import { localizeError } from '../api/errors';
 import { copyText } from '../lib/clipboard';
 import { MemberAccessEditor } from '../components/MemberAccessEditor';
 import { formatDate } from '../i18n/format';
-import { Button, InlineError, useConfirm } from '@pd/ui';
+import { Button, InlineError, Input, useConfirm, useNotify } from '@pd/ui';
+import { PageHeader } from '../components/PageHeader';
 
 const rowStyle = {
-  display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px',
+  display: 'flex', flexWrap: 'wrap' as const, alignItems: 'center', gap: 12, padding: '12px 16px',
   background: 'var(--bg-surface)', border: '1px solid var(--border-dim)', borderRadius: 8,
 };
-const smallBtn = (bg: string, color: string) => ({
-  padding: '5px 10px', fontSize: 12, background: bg, color, border: `1px solid ${color}`,
-  borderRadius: 6, cursor: 'pointer',
-});
-const iconBtn = { background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, padding: '0 4px', color: 'var(--text-3)' };
+// Kit buttons sized to the compact rows they sit in.
+const smallBtn = { padding: '5px 10px', fontSize: 12, borderRadius: 6 };
+const dangerOutline = { ...smallBtn, background: 'var(--red-bg)', color: 'var(--red)', borderColor: 'var(--red)' };
+// The text block of a row: takes the free space, but wraps the controls onto
+// their own line rather than shrinking below this.
+const rowText = { flex: '1 1 200px', minWidth: 0 };
 const selectStyle = {
   padding: '5px 8px', fontSize: 12, border: '1px solid var(--border-dim)', borderRadius: 6,
   background: 'var(--bg-hover)', color: 'var(--text-1)',
@@ -33,6 +35,8 @@ export function TeamPage() {
   const [error, setError] = useState<string | null>(null);
 
   const confirm = useConfirm();
+  const { notify } = useNotify();
+  const inviteEmailId = useId();
   const [expandedAccess, setExpandedAccess] = useState<string | null>(null);
 
   const [inviteEmail, setInviteEmail] = useState('');
@@ -71,6 +75,7 @@ export function TeamPage() {
     try {
       const updated = await api.team.setRole(accessToken, membershipId, role);
       setMembers(prev => prev.map(m => (m.membership_id === membershipId ? updated : m)));
+      notify.success(t('notify:team.roleChanged'));
     } catch (e) {
       // The last-admin guard lives here: demoting the account's only admin
       // returns 400 with a message the user has to read.
@@ -93,6 +98,7 @@ export function TeamPage() {
     try {
       await api.team.removeMember(accessToken, membershipId);
       setMembers(prev => prev.filter(m => m.membership_id !== membershipId));
+      notify.success(t('notify:team.removed'));
     } catch (e) {
       // Same last-admin guard as above, on the delete path.
       setError(errorMessage(e, t('team:errors.removeFailed')));
@@ -134,6 +140,7 @@ export function TeamPage() {
     try {
       await api.team.revokeInvite(accessToken, id);
       setInvitations(prev => prev.filter(i => i.id !== id));
+      notify.success(t('notify:team.revoked'));
     } catch (e) {
       setError(errorMessage(e, t('team:errors.revokeFailed')));
     }
@@ -149,10 +156,7 @@ export function TeamPage() {
 
   return (
     <div style={{ padding: '20px 24px', maxWidth: 760, minHeight: '100%' }}>
-      <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>{t('team:title')}</h2>
-      <p style={{ margin: '0 0 20px', fontSize: 13, color: 'var(--text-2)' }}>
-        {t('team:subtitle')}
-      </p>
+      <PageHeader title={t('team:title')} subtitle={t('team:subtitle')} />
 
       {error && (
         <div style={{
@@ -161,21 +165,27 @@ export function TeamPage() {
           border: '1px solid var(--red)', borderRadius: 8,
         }}>
           <InlineError size={13}>{error}</InlineError>
-          <button onClick={() => setError(null)} title={t('team:close')} aria-label={t('team:close')}
-            style={{ ...iconBtn, color: 'var(--red)' }}>✕</button>
+          <Button variant="icon" onClick={() => setError(null)} title={t('team:close')} aria-label={t('team:close')}
+            style={{ color: 'var(--red)', width: 26, height: 26, fontSize: 13 }}>✕</Button>
         </div>
       )}
 
       {/* Invite form */}
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 20, padding: 16, background: 'var(--bg-surface)', borderRadius: 8, border: '1px solid var(--border-dim)' }}>
-        <input
-          value={inviteEmail}
-          onChange={e => setInviteEmail(e.target.value)}
-          placeholder={t('team:invite.emailPlaceholder')}
-          style={{ flex: 1, padding: '7px 12px', fontSize: 13, border: '1px solid var(--border-dim)', borderRadius: 6, background: 'var(--bg-hover)', color: 'var(--text-1)' }}
-          onKeyDown={e => e.key === 'Enter' && handleInvite()}
-        />
-        <select value={inviteRole} onChange={e => setInviteRole(e.target.value as 'admin' | 'member')} style={selectStyle}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 20, padding: 16, background: 'var(--bg-surface)', borderRadius: 8, border: '1px solid var(--border-dim)' }}>
+        <div className="pd-form-row-field">
+          <label htmlFor={inviteEmailId} className="pd-sr-only">{t('team:invite.emailLabel')}</label>
+          <Input
+            id={inviteEmailId}
+            type="email"
+            value={inviteEmail}
+            onChange={setInviteEmail}
+            placeholder={t('team:invite.emailPlaceholder')}
+            autoComplete="off"
+            style={{ padding: '7px 12px', fontSize: 13 }}
+            onKeyDown={e => { if (e.key === 'Enter') void handleInvite(); }}
+          />
+        </div>
+        <select aria-label={t('team:invite.roleLabel')} value={inviteRole} onChange={e => setInviteRole(e.target.value as 'admin' | 'member')} style={selectStyle}>
           <option value="member">{t('team:role.member')}</option>
           <option value="admin">{t('team:role.admin')}</option>
         </select>
@@ -194,19 +204,21 @@ export function TeamPage() {
           <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600, color: 'var(--green)' }}>
             {t('team:invite.created')}
           </p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            {/* Read-only and selected on focus, which the kit Input cannot do. */}
             <input
               readOnly
+              aria-label={t('team:invite.linkLabel')}
               value={inviteLink}
               onFocus={e => e.currentTarget.select()}
-              style={{ flex: 1, padding: '6px 10px', background: 'rgba(0,229,160,0.15)', border: 'none', borderRadius: 4, fontSize: 12, fontFamily: 'monospace', color: 'var(--text-1)' }}
+              style={{ flex: '1 1 220px', minWidth: 0, padding: '6px 10px', background: 'rgba(0,229,160,0.15)', border: 'none', borderRadius: 4, fontSize: 12, fontFamily: 'monospace', color: 'var(--text-1)' }}
             />
-            <button onClick={() => handleCopy(inviteLink)} style={{ padding: '6px 12px', fontSize: 12, background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+            <Button onClick={() => handleCopy(inviteLink)} style={{ padding: '6px 12px', fontSize: 12, borderRadius: 6 }}>
               {copied ? t('team:invite.copied') : t('team:invite.copy')}
-            </button>
-            <button onClick={() => setNewInvite(null)} style={{ padding: '6px 12px', fontSize: 12, background: 'var(--bg-hover)', color: 'var(--text-2)', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+            </Button>
+            <Button variant="secondary" onClick={() => setNewInvite(null)} style={{ padding: '6px 12px', fontSize: 12, borderRadius: 6, color: 'var(--text-2)' }}>
               {t('team:invite.dismiss')}
-            </button>
+            </Button>
           </div>
           <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--text-2)' }}>
             {t('team:invite.oneTimeNotice')}
@@ -226,25 +238,27 @@ export function TeamPage() {
             {members.map(m => (
               <div key={m.membership_id} style={{ display: 'flex', flexDirection: 'column' }}>
                 <div style={rowStyle}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={rowText}>
                     <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{m.name}</div>
                     <div style={{ fontSize: 12, color: 'var(--text-2)' }}>
                       {m.email} · {t('team:members.memberSince', { date: formatDate(m.created_at) })}
                     </div>
                   </div>
-                  <select value={m.role} onChange={e => handleRoleChange(m.membership_id, e.target.value)} style={selectStyle}>
+                  <select aria-label={t('team:members.roleLabel', { name: m.name })} value={m.role} onChange={e => handleRoleChange(m.membership_id, e.target.value)} style={selectStyle}>
                     <option value="member">{t('team:role.member')}</option>
                     <option value="admin">{t('team:role.admin')}</option>
                   </select>
-                  <button
+                  <Button
+                    variant="secondary"
+                    aria-pressed={expandedAccess === m.membership_id}
                     onClick={() => setExpandedAccess(id => (id === m.membership_id ? null : m.membership_id))}
-                    style={smallBtn('var(--bg-hover)', 'var(--text-2)')}
+                    style={{ ...smallBtn, color: 'var(--text-2)' }}
                   >
                     {t('team:members.access')}
-                  </button>
-                  <button onClick={() => handleRemove(m)} style={smallBtn('var(--red-bg)', 'var(--red)')}>
+                  </Button>
+                  <Button variant="secondary" onClick={() => handleRemove(m)} style={dangerOutline}>
                     {t('team:members.remove')}
-                  </button>
+                  </Button>
                 </div>
                 {expandedAccess === m.membership_id && (
                   <div style={{
@@ -270,7 +284,7 @@ export function TeamPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {invitations.map(inv => (
                 <div key={inv.id} style={rowStyle}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={rowText}>
                     <div style={{ fontSize: 13, color: 'var(--text-1)' }}>
                       {inv.email ?? t('team:invitations.openLink')}
                     </div>
@@ -278,9 +292,9 @@ export function TeamPage() {
                       {inv.role === 'admin' ? t('team:role.admin') : t('team:role.member')} · {t('team:invitations.expires', { date: formatDate(inv.expires_at) })}
                     </div>
                   </div>
-                  <button onClick={() => handleRevoke(inv)} style={smallBtn('var(--red-bg)', 'var(--red)')}>
+                  <Button variant="secondary" onClick={() => handleRevoke(inv)} style={dangerOutline}>
                     {t('team:invitations.revoke')}
-                  </button>
+                  </Button>
                 </div>
               ))}
             </div>

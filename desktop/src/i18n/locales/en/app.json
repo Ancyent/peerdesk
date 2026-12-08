@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "show": "Show {{name}}",
+    "quit": "Quit"
+  },
   "titlebar": {
     "minimize": "Minimize",
     "maximize": "Maximize",
@@ -12,8 +16,8 @@
     "settings": "Settings"
   },
   "statusbar": {
-    "accessDenied": "⛔ Access denied — your device was rejected by the admin",
-    "pendingApproval": "⏳ Pending admin approval — check your dashboard",
+    "accessDenied": "Access denied: an administrator rejected this machine",
+    "pendingApproval": "Waiting for an administrator to approve this machine in the dashboard",
     "connectedTo": "Connected to {{host}}",
     "standalone": "Running in standalone mode"
   },

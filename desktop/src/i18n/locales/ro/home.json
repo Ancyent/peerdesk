@@ -1,6 +1,6 @@
 {
   "thisDevice": {
-    "title": "Acest dispozitiv",
+    "title": "Această mașină",
     "password": "Parolă",
     "passwordHidden": "•••••• — parolă permanentă (nu se afișează)",
     "show": "Arată",
@@ -20,13 +20,15 @@
     "startAgent": "Pornește agentul"
   },
   "connect": {
-    "title": "Conectare la distanță",
-    "placeholder": "Introdu ID Peer  (ex. 987 654 321)",
-    "button": "Conectează"
+    "title": "Conectare la o mașină",
+    "placeholder": "Introdu ID-ul peer (ex. 987 654 321)",
+    "button": "Conectează",
+    "idLabel": "ID-ul mașinii la distanță"
   },
   "recent": {
     "title": "Recente",
-    "empty": "Nicio conexiune recentă"
+    "empty": "Nicio conexiune recentă",
+    "connectTo": "Conectează-te la {{id}}"
   },
   "serviceManaged": "Gestionat de serviciul PeerDesk. Parola este setată de administrator.",
   "serviceStopped": "Serviciul PeerDesk nu rulează."

@@ -42,5 +42,10 @@
   "organization": {
     "saveFailed": "Could not save the change"
   },
-  "loadFailed": "Could not load the list"
+  "loadFailed": "Could not load the list",
+  "team": {
+    "roleChanged": "Role changed",
+    "removed": "Member removed",
+    "revoked": "Invitation revoked"
+  }
 }

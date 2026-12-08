@@ -35,6 +35,7 @@ function props(overrides: Partial<React.ComponentProps<typeof ViewerToolbar>> = 
     onFullscreen: () => {},
     onFiles: () => {},
     onQualityChange: () => {},
+    showStats: false,
     onToggleStats: () => {},
     showCursor: true,
     onToggleCursor: () => {},
@@ -215,5 +216,55 @@ describe('ViewerToolbar audio', () => {
     render(<ViewerToolbar {...props({ canAudio: true, onToggleAudio: () => {}, position: 'right' })} />);
     expect(audioButton()!.getAttribute('aria-label')).toBe('viewer:audio.mute');
     expect(audioButton()!.textContent).toBe('🔊');
+  });
+});
+
+describe('ViewerToolbar toggles and peer ID', () => {
+  const statsButton = () => document.querySelector<HTMLButtonElement>('button[title="viewer:toolbar.statsTitle"]')!;
+  const cursorButton = () => document.querySelector<HTMLButtonElement>('button[title="viewer:toolbar.cursorTitle"]')!;
+
+  it('marks the stats and cursor toggles as pressed while they are on', () => {
+    render(<ViewerToolbar {...props({ showStats: true, showCursor: true })} />);
+    expect(statsButton().getAttribute('aria-pressed')).toBe('true');
+    expect(cursorButton().getAttribute('aria-pressed')).toBe('true');
+    expect(statsButton().style.color).toBe('var(--accent)');
+  });
+
+  it('marks them as not pressed while they are off', () => {
+    render(<ViewerToolbar {...props({ showStats: false, showCursor: false })} />);
+    expect(statsButton().getAttribute('aria-pressed')).toBe('false');
+    expect(cursorButton().getAttribute('aria-pressed')).toBe('false');
+    expect(statsButton().style.color).toBe('var(--text-2)');
+  });
+
+  it('lists the shared actions in the order the web viewer uses', () => {
+    render(<ViewerToolbar {...props({ canFileTransfer: true, canClipboard: true, onClipboard: () => {}, canAudio: true, onToggleAudio: () => {} })} />);
+    const labels = Array.from(document.querySelectorAll('button')).map(b => b.textContent ?? '');
+    const at = (key: string) => labels.findIndex(l => l.includes(key));
+    const order = ['viewer:toolbar.stats', 'viewer:toolbar.cursor', 'viewer:toolbar.quality',
+      'viewer:toolbar.files', 'viewer:clipboard.button', 'viewer:audio.mute'].map(at);
+    expect(order.every(i => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('shows the peer ID grouped the way the web viewer does', () => {
+    render(<ViewerToolbar {...props()} />);
+    expect(bar().textContent).toContain('123·456·789');
+  });
+});
+
+describe('ViewerToolbar on-screen keyboard', () => {
+  it('has no keyboard button unless the viewer asks for one (touch devices only)', () => {
+    render(<ViewerToolbar {...props({})} />);
+    expect(container!.textContent).not.toContain('viewer:toolbar.keyboard');
+  });
+
+  it('shows a keyboard toggle that reads as pressed while the keyboard is open', () => {
+    const onKeyboard = vi.fn();
+    render(<ViewerToolbar {...props({ onKeyboard, keyboardOpen: true })} />);
+    const b = Array.from(container!.querySelectorAll('button')).find(x => x.textContent?.includes('viewer:toolbar.keyboard'))!;
+    expect(b.getAttribute('aria-pressed')).toBe('true');
+    act(() => { b.click(); });
+    expect(onKeyboard).toHaveBeenCalledTimes(1);
   });
 });

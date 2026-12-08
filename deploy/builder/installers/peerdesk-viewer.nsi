@@ -25,6 +25,14 @@
 
 Name "${APPNAME} ${VERSION}"
 OutFile "${OUTFILE}"
+
+; The app's own icon for the setup and uninstall programs, instead of the
+; default NSIS one. build.sh copies it in from desktop/src-tauri/icons, where a
+; branded build has already put the brand's icon.
+!ifdef ICON
+  Icon "${ICON}"
+  UninstallIcon "${ICON}"
+!endif
 InstallDir "$PROGRAMFILES64\${APPNAME}"
 InstallDirRegKey HKLM "${UNINSTKEY}" "InstallLocation"
 RequestExecutionLevel admin
@@ -203,6 +211,8 @@ Section "Install"
   WriteRegStr HKLM "${UNINSTKEY}" "Publisher"       "${APPNAME}"
   WriteRegStr HKLM "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINSTKEY}" "UninstallString" "$INSTDIR\uninstall.exe"
+  ; Add/Remove Programs shows the icon embedded in the viewer binary.
+  WriteRegStr HKLM "${UNINSTKEY}" "DisplayIcon"     "$INSTDIR\${BINARY_NAME},0"
 SectionEnd
 
 Section "Uninstall"

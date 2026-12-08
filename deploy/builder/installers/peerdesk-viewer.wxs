@@ -33,6 +33,11 @@
     -->
     <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
 
+    <!-- The icon Add/Remove Programs shows. build.sh copies app.ico in from
+         desktop/src-tauri/icons, so a branded build gets the brand's icon. -->
+    <Icon Id="AppIcon.ico" SourceFile="app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+
     <!--
       Major upgrade, spelled out as Upgrade rows rather than MajorUpgrade.
 

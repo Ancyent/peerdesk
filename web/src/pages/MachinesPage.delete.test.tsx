@@ -57,7 +57,7 @@ async function renderPage() {
 // Matches either the visible text of a button (e.g. the confirm dialog's
 // "Delete" / "Cancel" actions, whose text is the translated label) or its
 // accessible name via aria-label (the machine card's delete control is an
-// icon-only button — "···" — labelled "Delete machine" for a11y, not "Delete").
+// icon-only button (a trash icon) labelled "Delete machine" for a11y, not "Delete").
 const clickByLabel = async (label: string) => {
   const el = Array.from(document.querySelectorAll('button')).find(
     (b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label,

@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "show": "Afișează {{name}}",
+    "quit": "Ieșire"
+  },
   "titlebar": {
     "minimize": "Minimizează",
     "maximize": "Maximizează",
@@ -12,8 +16,8 @@
     "settings": "Setări"
   },
   "statusbar": {
-    "accessDenied": "⛔ Acces refuzat — dispozitivul tău a fost respins de administrator",
-    "pendingApproval": "⏳ În așteptarea aprobării administratorului — verifică panoul tău",
+    "accessDenied": "Acces refuzat: un administrator a respins această mașină",
+    "pendingApproval": "Se așteaptă ca un administrator să aprobe această mașină în panou",
     "connectedTo": "Conectat la {{host}}",
     "standalone": "Rulează în mod independent"
   },

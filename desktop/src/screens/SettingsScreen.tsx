@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button, styleOnce } from '@pd/ui';
+import { COMPACT_BUTTON } from '../components/buttonSizes';
 import { useAgentContext, useSettingsContext } from '../context/AppContext';
 import { AccessSettings } from '../settings/AccessSettings';
 import { NetworkSettings } from '../settings/NetworkSettings';
@@ -7,6 +9,34 @@ import { PermissionsSettings, profileInUseFor } from '../settings/PermissionsSet
 import { DisplaySettings } from '../settings/DisplaySettings';
 import { GeneralSettings } from '../settings/GeneralSettings';
 import { AccountSettings } from '../settings/AccountSettings';
+
+/* Hover, focus and the active page live in a stylesheet rather than in mouse
+ * handlers. The active item is marked by aria-current, so the styling and what
+ * a screen reader hears cannot disagree. */
+const NAV_CSS = `
+[data-pd-settings-nav] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  color: var(--text-2);
+  background: transparent;
+  border: none;
+  border-left: 2px solid transparent;
+  cursor: pointer;
+}
+[data-pd-settings-nav]:hover { background: var(--bg-hover); color: var(--text-1); }
+[data-pd-settings-nav]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+[data-pd-settings-nav][aria-current='page'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-left-color: var(--accent);
+}
+`;
 
 type Page = 'general' | 'network' | 'access' | 'permissions' | 'display' | 'account';
 interface Props { onBack: () => void; }
@@ -16,6 +46,7 @@ export function SettingsScreen({ onBack }: Props) {
   const { settings, loaded, updateSetting } = useSettingsContext();
   const { status, refresh } = useAgentContext();
   const { t } = useTranslation(['settings', 'common']);
+  styleOnce('pd-desktop-settings-nav', NAV_CSS);
 
   if (!loaded) return null;
 
@@ -50,26 +81,28 @@ export function SettingsScreen({ onBack }: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--bg-base)', fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', color: 'var(--text-1)' }}>
       <div style={{ background: 'var(--bg-surface)', padding: '8px 14px', display: 'flex', alignItems: 'center', gap: 7, borderBottom: '1px solid var(--border-dim)' }}>
-        <button onClick={onBack} style={{ background: 'none', border: 'none', color: 'var(--text-2)', cursor: 'pointer', fontSize: 13, marginLeft: 4 }}>← {t('common:back')}</button>
+        <Button variant="ghost" onClick={onBack} style={{ ...COMPACT_BUTTON, marginLeft: 4 }}>← {t('common:back')}</Button>
         <div style={{ flex: 1, textAlign: 'center', fontSize: 12, color: 'var(--text-2)', fontWeight: 500 }}>{t('settings:chrome.title')}</div>
       </div>
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        <div style={{ width: 158, background: 'var(--bg-surface)', borderRight: '1px solid var(--border-dim)', padding: '10px 0', overflowY: 'auto', flexShrink: 0 }}>
+        <nav aria-label={t('settings:nav.label')} style={{ width: 158, background: 'var(--bg-surface)', borderRight: '1px solid var(--border-dim)', padding: '10px 0', overflowY: 'auto', flexShrink: 0 }}>
           {NAV.map(g => (
             <div key={g.group}>
               <div style={{ padding: '8px 14px 4px', fontSize: 9, color: 'var(--text-3)', letterSpacing: 1.5, fontWeight: 700, textTransform: 'uppercase' }}>{g.group}</div>
               {g.items.map(item => (
-                <div key={item.id} onClick={() => setActive(item.id)}
-                  style={{ padding: '6px 14px', paddingLeft: active === item.id ? 12 : 14, fontSize: 11, color: active === item.id ? 'var(--accent)' : 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 7, background: active === item.id ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'transparent', borderLeft: active === item.id ? '2px solid var(--accent)' : '2px solid transparent' }}
-                  onMouseEnter={e => { if (active !== item.id) { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text-1)'; } }}
-                  onMouseLeave={e => { if (active !== item.id) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-2)'; } }}
+                <button
+                  key={item.id}
+                  type="button"
+                  data-pd-settings-nav
+                  aria-current={active === item.id ? 'page' : undefined}
+                  onClick={() => setActive(item.id)}
                 >
-                  {item.icon} {item.label}
-                </div>
+                  <span aria-hidden>{item.icon}</span> {item.label}
+                </button>
               ))}
             </div>
           ))}
-        </div>
+        </nav>
         <div style={{ flex: 1, overflowY: 'auto' }}>{content()}</div>
       </div>
     </div>

@@ -40,7 +40,6 @@
  */
 export const CRITICAL_COMPONENT_FILES = [
   'desktop/src/components/ApprovalDialog.tsx',
-  'desktop/src/components/SecurityCodeBanner.tsx',
   'shared/ui/ConfirmDialog.tsx',
   'shared/ui/Modal.tsx',
   // The ?theme=off switch and "revert to default": the way out of a broken

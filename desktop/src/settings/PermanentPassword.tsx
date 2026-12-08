@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
-import { InlineError, useConfirm, useNotify } from '@pd/ui';
+import { Button, InlineError, Input, useConfirm, useNotify } from '@pd/ui';
 import type { AgentStatus } from '../types';
 import { passwordErrorKey, validatePasswordPair } from '../lib/password';
+import { CopyButton } from '../components/CopyButton';
+import { COMPACT_BUTTON } from '../components/buttonSizes';
 
 interface Props {
   /** Generated password shown on the home screen, if that is the one in use. */
@@ -13,12 +15,6 @@ interface Props {
   /** Called after a password was set, to refresh the status. */
   onChanged?: () => void;
 }
-
-const inputStyle = {
-  width: '100%', background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 6,
-  padding: '8px 12px', fontSize: 12, color: 'var(--text-1)', boxSizing: 'border-box' as const,
-};
-const labelStyle = { fontSize: 10, color: 'var(--text-3)', marginBottom: 5, textTransform: 'uppercase' as const };
 
 /**
  * Generating a new password replaces a permanent one the host chose, which
@@ -48,12 +44,13 @@ export function useConfirmPasswordReset(status: Pick<AgentStatus, 'password' | '
 export function PermanentPassword({ visiblePassword, passwordSet, managedByService, onChanged }: Props) {
   const { t } = useTranslation('settings');
   const { notify } = useNotify();
+  const passwordId = useId();
+  const confirmId = useId();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [command, setCommand] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!managedByService) return;
@@ -73,16 +70,7 @@ export function PermanentPassword({ visiblePassword, passwordSet, managedByServi
             <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>{t('settings:access.password.serviceRun')}</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--bg-base)', border: '1px solid var(--border-dim)', borderRadius: 6, padding: '8px 10px' }}>
               <code data-testid="service-password-command" style={{ flex: 1, fontSize: 11, color: 'var(--accent)', fontFamily: 'monospace', wordBreak: 'break-all' }}>{command}</code>
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(command)
-                    .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })
-                    .catch(() => notify.error(t('notify:clipboardFailed')));
-                }}
-                style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 4, padding: '2px 8px', fontSize: 10, color: 'var(--text-2)', cursor: 'pointer', flexShrink: 0 }}
-              >
-                {copied ? '✓' : t('settings:access.password.copyCommand')}
-              </button>
+              <CopyButton text={command} label={t('settings:access.password.copyCommand')} style={COMPACT_BUTTON} />
             </div>
             <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 6 }}>{t('settings:access.password.serviceAfter')}</div>
           </>
@@ -130,39 +118,33 @@ export function PermanentPassword({ visiblePassword, passwordSet, managedByServi
       <div style={{ fontSize: 10, color: 'var(--text-2)', marginBottom: 12 }}>{t('settings:access.password.desc')}</div>
 
       <div style={{ marginBottom: 10 }}>
-        <div style={labelStyle}>{chosenIsSet ? t('settings:access.password.newLabel') : t('settings:access.permanentPasswordLabel')}</div>
-        <input
+        <Input
+          id={passwordId}
+          label={chosenIsSet ? t('settings:access.password.newLabel') : t('settings:access.permanentPasswordLabel')}
           type="password"
           autoComplete="new-password"
           value={password}
-          onChange={(e) => { setPassword(e.target.value); setError(''); }}
+          onChange={(v) => { setPassword(v); setError(''); }}
           placeholder={t('settings:access.permanentPasswordPlaceholder')}
-          aria-invalid={Boolean(error) || undefined}
-          style={inputStyle}
+          error={Boolean(error)}
         />
       </div>
       <div style={{ marginBottom: 10 }}>
-        <div style={labelStyle}>{t('settings:access.password.confirmLabel')}</div>
-        <input
+        <Input
+          id={confirmId}
+          label={t('settings:access.password.confirmLabel')}
           type="password"
           autoComplete="new-password"
           value={confirm}
-          onChange={(e) => { setConfirm(e.target.value); setError(''); }}
+          onChange={(v) => { setConfirm(v); setError(''); }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !busy) submit(); }}
-          aria-invalid={Boolean(error) || undefined}
-          style={inputStyle}
+          error={Boolean(error)}
         />
       </div>
       {error && <div style={{ marginBottom: 10 }}><InlineError size={11}>{error}</InlineError></div>}
-      <button
-        onClick={submit}
-        disabled={busy || !password}
-        style={{ background: 'var(--accent)', border: 'none', padding: '6px 14px', borderRadius: 5, fontSize: 11, color: 'var(--accent-ink)', fontWeight: 700, cursor: busy || !password ? 'not-allowed' : 'pointer', opacity: busy || !password ? 0.6 : 1 }}
-      >
-        {busy
-          ? t('settings:access.password.saving')
-          : chosenIsSet ? t('settings:access.password.change') : t('settings:access.password.set')}
-      </button>
+      <Button onClick={submit} loading={busy} disabled={!password}>
+        {chosenIsSet ? t('settings:access.password.change') : t('settings:access.password.set')}
+      </Button>
       <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 8 }}>{t('settings:access.password.appliesNow')}</div>
     </div>
   );

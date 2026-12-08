@@ -12,11 +12,20 @@ const KNOWN_NS = new Set(
 );
 
 // Raw source of every component/page/hook — not i18n infra, not test files.
-const sources = import.meta.glob('../**/*.{ts,tsx}', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-}) as Record<string, string>;
+// The shared viewer pieces render their strings through this app's catalogs,
+// so their keys must resolve here too.
+const sources = {
+  ...import.meta.glob('../**/*.{ts,tsx}', {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  }),
+  ...import.meta.glob('../../../shared/viewer/**/*.{ts,tsx}', {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  }),
+} as Record<string, string>;
 
 const scannable = Object.entries(sources).filter(
   ([p]) => !p.includes('/i18n/') && !/\.test\.(ts|tsx)$/.test(p),
@@ -25,6 +34,10 @@ const scannable = Object.entries(sources).filter(
 const resolves = (key: string) => i18n.t(key) !== key;
 
 describe('i18n keys resolve', () => {
+  it('scans the shared viewer sources too', () => {
+    expect(scannable.some(([p]) => p.includes('/shared/viewer/StatsOverlay.tsx'))).toBe(true);
+  });
+
   it('every direct t() key is ns:key colon form and resolves', () => {
     const problems: string[] = [];
     const CALL = /\bt\(\s*(['"])([^'"]+)\1/g;

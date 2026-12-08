@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
+import { Button, Input, useNotify } from '@pd/ui';
 import { useAgentContext, useSettingsContext } from '../context/AppContext';
 import { ModeDropdown } from '../components/ModeDropdown';
 import { RecentItem } from '../components/RecentItem';
-import { SecurityCodeBanner } from '../components/SecurityCodeBanner';
+import { CopyButton } from '../components/CopyButton';
+import { StatusPill, approvalTone } from '../components/StatusPill';
+import { COMPACT_BUTTON } from '../components/buttonSizes';
 import { getRecents, addRecent } from '../lib/recents';
 import { useConfirmPasswordReset } from '../settings/PermanentPassword';
 
@@ -16,11 +19,12 @@ const fmt = (id: string) => id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
 
 export function HomeScreen({ onConnect }: Props) {
   const { t } = useTranslation('home');
+  const { notify } = useNotify();
+  const accessModeLabelId = useId();
   const { status, loading, start, refresh } = useAgentContext();
   const { settings, updateSetting } = useSettingsContext();
   const [connectId, setConnectId] = useState('');
   const [newPwd, setNewPwd] = useState<string | null>(null);
-  const [securityCode, setSecurityCode] = useState<string | null>(null);
   const [showPwd, setShowPwd] = useState(false);
   const [recents, setRecents] = useState(() => getRecents());
   const confirmReset = useConfirmPasswordReset(status);
@@ -42,7 +46,9 @@ export function HomeScreen({ onConnect }: Props) {
       // new password (the server drops the old one).
       setNewPwd(await invoke<string>('reset_password'));
       refresh();
-    } catch { /* ignore */ }
+    } catch (e) {
+      notify.error(t('notify:passwordResetFailed'), { detail: String(e) });
+    }
   };
 
   const cleanId = connectId.replace(/\s/g, '');
@@ -81,34 +87,40 @@ export function HomeScreen({ onConnect }: Props) {
                   <div style={{ fontSize: 13, color: 'var(--text-2)', flex: 1 }}>{t('home:thisDevice.passwordHidden')}</div>
                 )}
                 {status.password && (
-                  <button
+                  <Button
+                    variant="icon"
                     onClick={() => setShowPwd((v) => !v)}
                     title={showPwd ? t('home:thisDevice.hide') : t('home:thisDevice.show')}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'color-mix(in srgb, var(--accent) 10%, transparent)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--accent)', cursor: 'pointer' }}
+                    aria-label={showPwd ? t('home:thisDevice.hide') : t('home:thisDevice.show')}
                   >
                     {showPwd ? (
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                      <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
                     ) : (
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                      <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
                     )}
-                  </button>
+                  </Button>
                 )}
                 {status.password && (
-                  <button
-                    onClick={() => navigator.clipboard.writeText(status.password!)}
+                  <CopyButton
+                    variant="icon"
+                    text={status.password}
+                    label={t('home:thisDevice.copyPassword')}
                     title={t('home:thisDevice.copyPassword')}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'color-mix(in srgb, var(--accent) 10%, transparent)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--accent)', cursor: 'pointer' }}
                   >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
-                  </button>
+                    <svg aria-hidden width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                  </CopyButton>
                 )}
-                <button
+                {/* Destructive: the old password stops working. Red, so it
+                    does not read as a sibling of copy. */}
+                <Button
+                  variant="icon"
                   onClick={handleResetPwd}
                   title={t('home:thisDevice.resetPassword')}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'color-mix(in srgb, var(--accent) 10%, transparent)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--accent)', cursor: 'pointer' }}
+                  aria-label={t('home:thisDevice.resetPassword')}
+                  style={{ color: 'var(--red)' }}
                 >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 4v6h-6" /><path d="M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
-                </button>
+                  <svg aria-hidden width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 4v6h-6" /><path d="M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+                </Button>
               </div>
             )}
 
@@ -117,46 +129,44 @@ export function HomeScreen({ onConnect }: Props) {
                 <div style={{ fontSize: 10, color: 'var(--text-2)', marginBottom: 4 }}>{t('home:thisDevice.newPassword')}</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <code style={{ flex: 1, fontSize: 12, color: 'var(--accent)', fontFamily: 'monospace' }}>{newPwd}</code>
-                  <button onClick={() => { navigator.clipboard.writeText(newPwd!); setNewPwd(null); }} style={{ background: 'var(--accent)', border: 'none', borderRadius: 4, padding: '3px 8px', fontSize: 10, color: 'var(--accent-ink)', fontWeight: 700, cursor: 'pointer' }}>{t('home:thisDevice.copy')}</button>
+                  <CopyButton
+                    variant="primary"
+                    text={newPwd}
+                    label={t('home:thisDevice.copy')}
+                    style={COMPACT_BUTTON}
+                    feedback="toast"
+                    onCopied={() => setNewPwd(null)}
+                  />
                 </div>
               </div>
             )}
 
             <div style={{ display: 'flex', gap: 6, marginBottom: 14, flexWrap: 'wrap' }}>
               {status.approval_status !== 'standalone' && (
-                <span style={{
-                  padding: '3px 9px', borderRadius: 12, fontSize: 9, fontWeight: 600,
-                  background: denied ? 'var(--red-bg)' : status.approval_status === 'pending' ? 'color-mix(in srgb, var(--yellow) 14%, transparent)' : 'var(--green-bg)',
-                  color: denied ? 'var(--red)' : status.approval_status === 'pending' ? 'var(--yellow)' : 'var(--green)',
-                }}>
-                  ● {denied ? t('home:thisDevice.status.denied') : status.approval_status === 'pending' ? t('home:thisDevice.status.pending') : t('home:thisDevice.status.approved')}
-                </span>
+                <StatusPill tone={approvalTone(status.approval_status)} dot>
+                  {denied ? t('home:thisDevice.status.denied') : status.approval_status === 'pending' ? t('home:thisDevice.status.pending') : t('home:thisDevice.status.approved')}
+                </StatusPill>
               )}
               {status.server_url && (
-                <span style={{ padding: '3px 9px', borderRadius: 12, fontSize: 9, background: 'color-mix(in srgb, var(--accent) 12%, transparent)', color: 'var(--accent)' }}>
-                  {status.server_url.replace(/^https?:\/\//, '')}
-                </span>
+                <StatusPill tone="accent">{status.server_url.replace(/^https?:\/\//, '')}</StatusPill>
               )}
             </div>
 
-            {securityCode && (
-              <SecurityCodeBanner code={securityCode} onDismiss={() => setSecurityCode(null)} />
-            )}
 
             {/* A host setting, like the permission toggles: the service does not read it. */}
             {!managed && (
               <>
-                <div style={{ fontSize: 10, color: 'var(--text-3)', marginBottom: 5 }}>{t('home:thisDevice.accessMode')}</div>
-                <ModeDropdown value={settings.access_mode} onChange={(m) => updateSetting('access_mode', m)} />
+                <div id={accessModeLabelId} style={{ fontSize: 10, color: 'var(--text-3)', marginBottom: 5 }}>{t('home:thisDevice.accessMode')}</div>
+                <ModeDropdown labelledBy={accessModeLabelId} value={settings.access_mode} onChange={(m) => updateSetting('access_mode', m)} />
               </>
             )}
           </>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('home:thisDevice.agentNotRunning')}</div>
-            <button onClick={start} disabled={loading} style={{ background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 6, padding: '8px 0', fontSize: 12, fontWeight: 700, cursor: 'pointer', opacity: loading ? 0.7 : 1 }}>
-              {loading ? t('home:thisDevice.starting') : t('home:thisDevice.startAgent')}
-            </button>
+            <Button onClick={start} loading={loading} style={{ width: '100%' }}>
+              {t('home:thisDevice.startAgent')}
+            </Button>
           </div>
         )}
       </div>
@@ -167,20 +177,22 @@ export function HomeScreen({ onConnect }: Props) {
           {t('home:connect.title')}
         </div>
 
-        <input
-          value={connectId}
-          onChange={e => setConnectId(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && cleanId.length === 9 && handleConnect(cleanId)}
-          placeholder={t('home:connect.placeholder')}
-          style={{ width: '100%', background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 6, padding: '9px 12px', fontSize: 12, color: 'var(--text-1)', marginBottom: 8, boxSizing: 'border-box', outline: 'none' }}
-        />
-        <button
+        <div style={{ marginBottom: 8 }}>
+          <Input
+            label={t('home:connect.idLabel')}
+            value={connectId}
+            onChange={setConnectId}
+            onKeyDown={e => { if (e.key === 'Enter' && cleanId.length === 9) handleConnect(cleanId); }}
+            placeholder={t('home:connect.placeholder')}
+          />
+        </div>
+        <Button
           onClick={() => handleConnect(cleanId)}
           disabled={cleanId.length !== 9}
-          style={{ width: '100%', background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 6, padding: 9, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginBottom: 16, opacity: cleanId.length !== 9 ? 0.5 : 1 }}
+          style={{ width: '100%', marginBottom: 16 }}
         >
           {t('home:connect.button')}
-        </button>
+        </Button>
 
         <div style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: 2, marginBottom: 8, textTransform: 'uppercase' }}>{t('home:recent.title')}</div>
         {recents.length === 0 ? (

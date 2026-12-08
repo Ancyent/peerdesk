@@ -6,5 +6,6 @@
   "clipboardFailed": "Could not copy to the clipboard",
   "approvalFailed": "Could not send the response to the agent",
   "settingsLoadFailed": "Could not load your settings — showing defaults for now",
-  "settingsSaveFailed": "Could not save your settings"
+  "settingsSaveFailed": "Could not save your settings",
+  "passwordResetFailed": "Could not generate a new password"
 }

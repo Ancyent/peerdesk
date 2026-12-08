@@ -5,12 +5,9 @@ import { useSignaling } from '../hooks/useSignaling';
 import { useWebRTC } from '../hooks/useWebRTC';
 import { ViewerToolbar } from '../components/ViewerToolbar';
 import { FileTransferModal } from '../components/FileTransferModal';
-import { StatsOverlay } from '../components/StatsOverlay';
-import { DisplaySelector } from '../components/DisplaySelector';
-import { normToPx } from '../lib/viewerGeom';
 import { useStats } from '../hooks/useStats';
-import { PRESETS, type QualitySettings } from '../quality';
-import { viewerErrorKey } from '../lib/viewerErrors';
+import { DisplaySelector, PRESETS, StatsOverlay, WheelSteps, normToPx, pxToNorm, viewerErrorKey, type QualitySettings } from '@pd/viewer';
+import { isTouchDevice, useTouchInput } from '../hooks/useTouchInput';
 import type { Session, SessionState } from '../types';
 import type { SignalingMessage } from '../types/messages';
 import { useAuth } from '../auth/AuthContext';
@@ -85,6 +82,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
   const iceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clipboardReceiveRef = useRef<((raw: unknown) => void) | null>(null);
   const keyGate = useRef(new KeyGate()).current;
+  const wheel = useRef(new WheelSteps()).current;
 
   const webrtc = useWebRTC(
     useCallback((m: SignalingMessage) => { sendRef.current?.(m); }, []),
@@ -282,6 +280,11 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
   const btnPrimary: CSSProperties = { width: '100%', background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 6, padding: 9, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginBottom: 8 };
   const btnGhost: CSSProperties = { width: '100%', background: 'none', border: 'none', color: 'var(--text-3)', fontSize: 12, cursor: 'pointer', padding: 4 };
 
+  // Phones and tablets (the Android build): fingers on the remote screen and
+  // the on-screen keyboard behind a toolbar button. Above the early returns
+  // below, as every hook must be; same input reading as canInput further down.
+  const touch = useTouchInput(videoRef, capabilities?.input !== false, webrtc.sendInput);
+
   if (viewState === 'connecting') {
     return (
       <div style={center}>
@@ -341,6 +344,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
   // denial. Same reading, same behaviour as the web viewer.
   const canInput = capabilities?.input !== false;
   const position = toToolbarPosition(toolbarPosition);
+  const showKeyboardButton = canInput && isTouchDevice();
 
   return (
     <div
@@ -351,10 +355,11 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
       style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: sessionFlexDirection(position), background: '#000', position: 'relative' }}
     >
       <ViewerToolbar
-        peerId={fmt(session.id)}
+        peerId={session.id}
         onFullscreen={handleFullscreen}
         onFiles={() => setShowFiles(true)}
         onQualityChange={(q: QualitySettings) => { webrtc.setQuality(q); setTargetKbps(q.bitrate_kbps); }}
+        showStats={showStats}
         onToggleStats={() => setShowStats((s) => !s)}
         showCursor={showCursor}
         onToggleCursor={() => setShowCursor((s) => !s)}
@@ -371,9 +376,21 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
         audioMuted={audio.muted}
         audioBlocked={audio.blocked}
         onToggleAudio={audio.toggle}
+        onKeyboard={showKeyboardButton ? touch.toggleKeyboard : undefined}
+        keyboardOpen={touch.keyboardOpen}
+      />
+      {/* Off-screen field the phone's keyboard types into; see useTouchInput. */}
+      <textarea
+        {...touch.keyboardField}
+        aria-hidden="true"
+        tabIndex={-1}
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        style={{ position: 'fixed', left: 0, bottom: 0, width: 1, height: 1, opacity: 0, border: 0, padding: 0, resize: 'none', pointerEvents: 'none' }}
       />
       <div data-testid="viewer-stage" style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', background: '#000' }}>
-        <DisplaySelector displays={displays} current={currentDisplay} onChange={handleDisplaySwitch} />
+        <DisplaySelector displays={displays} current={currentDisplay} onChange={handleDisplaySwitch} t={t} />
         <video
           ref={videoRef}
           autoPlay
@@ -382,19 +399,14 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
           // Pinned to the stage. As a flex item with width:100% its minimum
           // height came from the frame's aspect ratio, so a 4:3 screen grew
           // taller than the window and lost its bottom rows.
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block', cursor: canInput ? 'crosshair' : 'default', outline: 'none' }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block', cursor: canInput ? 'crosshair' : 'default', outline: 'none', touchAction: 'none' }}
+          {...touch.touchHandlers}
           onMouseMove={e => {
             if (!canInput) return;
             const rect = e.currentTarget.getBoundingClientRect();
-            const vw = videoRef.current?.videoWidth ?? 0;
-            const vh = videoRef.current?.videoHeight ?? 0;
-            if (!vw || !vh) return;
-            const ca = rect.width / rect.height, va = vw / vh;
-            let rW: number, rH: number, oX: number, oY: number;
-            if (ca > va) { rH = rect.height; rW = rH * va; oX = (rect.width - rW) / 2; oY = 0; }
-            else { rW = rect.width; rH = rW / va; oX = 0; oY = (rect.height - rH) / 2; }
-            const lX = e.clientX - rect.left - oX, lY = e.clientY - rect.top - oY;
-            webrtc.sendInput({ type: 'mouse_move', x: lX / rW, y: lY / rH });
+            const n = pxToNorm(e.clientX - rect.left, e.clientY - rect.top, rect,
+              videoRef.current?.videoWidth ?? 0, videoRef.current?.videoHeight ?? 0);
+            if (n) webrtc.sendInput({ type: 'mouse_move', x: n.x, y: n.y });
           }}
           onMouseDown={e => { if (clipboardOn) clipboard.flushPending(); if (!canInput) return; e.preventDefault(); e.currentTarget.focus(); webrtc.sendInput({ type: 'mouse_down', button: e.button }); }}
           onMouseUp={e => { if (!canInput) return; e.preventDefault(); webrtc.sendInput({ type: 'mouse_up', button: e.button }); }}
@@ -413,7 +425,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
             const ev = { type: 'key_up', key: e.key, code: e.code };
             keyGate.run(() => webrtc.sendInput(ev));
           }}
-          onWheel={e => { if (!canInput) return; e.preventDefault(); webrtc.sendInput({ type: 'scroll', delta_x: Math.round(e.deltaX), delta_y: Math.round(e.deltaY) }); }}
+          onWheel={e => { if (!canInput) return; e.preventDefault(); const s = wheel.push(e.deltaX, e.deltaY, e.deltaMode); if (s) webrtc.sendInput({ type: 'scroll', delta_x: s.dx, delta_y: s.dy }); }}
         />
         {showCursor && webrtc.cursor && videoRef.current && (() => {
           const r = videoRef.current.getBoundingClientRect();
@@ -430,7 +442,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
           ) : null;
         })()}
         {/* In the stage, so it can never cover the docked toolbar. */}
-        {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} corner={displays.length > 1 ? 'top-right' : 'top-left'} />}
+        {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} t={t} corner={displays.length > 1 ? 'top-right' : 'top-left'} />}
         {clipboardOn && showClipboard && (
           <ClipboardPanel
             sync={clipboard}

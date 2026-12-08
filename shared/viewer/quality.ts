@@ -1,4 +1,4 @@
-// web/src/quality.ts
+// Quality presets the viewer can ask the host to stream at.
 export interface QualitySettings {
   bitrate_kbps: number;
   fps: number;

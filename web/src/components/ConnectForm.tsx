@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBrandingContext } from '../branding/BrandingContext';
 import { brandLogo } from '../hooks/useBranding';
@@ -16,6 +16,8 @@ export function ConnectForm({ onConnect, error, initialPeerId, canSave }: Props)
   const [peerId, setPeerId] = useState(initialPeerId ?? '');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(false);
+  const peerIdField = useId();
+  const passwordField = useId();
 
   useEffect(() => { setPeerId(initialPeerId ?? ''); }, [initialPeerId]);
   const branding = useBrandingContext();
@@ -28,20 +30,23 @@ export function ConnectForm({ onConnect, error, initialPeerId, canSave }: Props)
     borderRadius: 8, border: '1px solid var(--border-dim)',
     background: 'var(--bg-hover)', color: 'var(--text-1)',
     width: '100%', boxSizing: 'border-box' as const,
-    outline: 'none', transition: 'border-color 0.2s',
+    transition: 'border-color 0.2s',
   };
 
   return (
     <div style={{
       display: 'flex', flexDirection: 'column', alignItems: 'center',
-      justifyContent: 'center', height: '100vh',
+      justifyContent: 'center', minHeight: '100vh',
+      padding: 16, boxSizing: 'border-box',
       fontFamily: 'system-ui, sans-serif',
     }}>
       <div style={{
         background: 'var(--bg-surface)',
         border: '1px solid var(--border-dim)',
         borderRadius: 16, padding: '36px 32px',
-        width: 340, boxShadow: '0 8px 40px rgba(0,0,0,0.4)',
+        // Border-box, so the padding counts inside the width and the card
+        // never pushes past a phone screen.
+        width: 'min(340px, 100%)', boxSizing: 'border-box', boxShadow: '0 8px 40px rgba(0,0,0,0.4)',
       }}>
         {/* Logo / Brand */}
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
@@ -73,11 +78,14 @@ export function ConnectForm({ onConnect, error, initialPeerId, canSave }: Props)
         <form onSubmit={e => { e.preventDefault(); onConnect(peerId, password, remember); }}
           style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
-            <label style={{ fontSize: 12, color: 'var(--text-2)', display: 'block', marginBottom: 6 }}>
+            <label htmlFor={peerIdField} style={{ fontSize: 12, color: 'var(--text-2)', display: 'block', marginBottom: 6 }}>
               {t('connect:peerIdLabel')}
             </label>
             <input
+              id={peerIdField}
               type="text"
+              inputMode="numeric"
+              autoComplete="off"
               placeholder={t('connect:peerIdPlaceholder')}
               value={peerId}
               onChange={e => setPeerId(e.target.value.replace(/\D/g, '').slice(0, 9))}
@@ -88,10 +96,11 @@ export function ConnectForm({ onConnect, error, initialPeerId, canSave }: Props)
             />
           </div>
           <div>
-            <label style={{ fontSize: 12, color: 'var(--text-2)', display: 'block', marginBottom: 6 }}>
+            <label htmlFor={passwordField} style={{ fontSize: 12, color: 'var(--text-2)', display: 'block', marginBottom: 6 }}>
               {t('connect:passwordLabel')}
             </label>
             <input
+              id={passwordField}
               type="password"
               placeholder={t('connect:passwordPlaceholder')}
               value={password}

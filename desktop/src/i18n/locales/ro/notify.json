@@ -6,5 +6,6 @@
   "clipboardFailed": "Copierea în clipboard a eșuat",
   "approvalFailed": "Răspunsul nu a putut fi trimis către agent",
   "settingsLoadFailed": "Setările nu au putut fi încărcate — se afișează valorile implicite",
-  "settingsSaveFailed": "Setările nu au putut fi salvate"
+  "settingsSaveFailed": "Setările nu au putut fi salvate",
+  "passwordResetFailed": "Nu s-a putut genera o parolă nouă"
 }

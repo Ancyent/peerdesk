@@ -50,11 +50,12 @@
       "balanced": "Echilibrat",
       "reaction": "Optimizează timpul de reacție",
       "custom": "Personalizat"
-    }
+    },
+    "bitrateLabel": "Rată de biți (kbps)"
   },
   "terminal": {
     "disabledTitle": "Accesul la terminal este dezactivat",
-    "disabledBody": "Gazda a dezactivat accesul la terminal pe acest dispozitiv, deci nu există niciun shell de afișat. Cere-i să îl permită din setările PeerDesk."
+    "disabledBody": "Gazda a dezactivat accesul la terminal pe această mașină, deci nu există niciun shell de afișat. Cere-i să îl permită din setările PeerDesk."
   },
   "clipboard": {
     "button": "Clipboard",
@@ -82,5 +83,15 @@
     "readFailed": "Nu s-a putut citi clipboard-ul acestui computer.",
     "remoteTooLarge": "Clipboard-ul de la distanță este prea mare pentru sincronizare ({{size}}; limita este {{limit}}).",
     "localTooLarge": "Textul este prea mare pentru a fi trimis ({{size}}; limita este {{limit}})."
+  },
+  "errors": {
+    "wrongPassword": "ID sau parolă greșită",
+    "machineNotFound": "Mașina nu a fost găsită",
+    "hmacNotConfigured": "Această mașină nu poate verifica încă parolele. Repornește PeerDesk pe ea sau actualizeaz-o.",
+    "challengeExpired": "Cererea de conectare a expirat. Încearcă din nou.",
+    "accessRequired": "Nu ai acces la această mașină. Autentifică-te cu un cont căruia i s-a acordat acces la ea sau cere-l administratorului ei.",
+    "accessNotConfirmed": "Accesul tău la această mașină nu a putut fi confirmat. Încearcă din nou.",
+    "accessCheckFailed": "Serverul nu a putut verifica accesul tău acum. Încearcă din nou peste câteva momente.",
+    "generic": "Nu s-a putut conecta ({{code}})."
   }
 }

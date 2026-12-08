@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm, useNotify } from '@pd/ui';
 import { useAuth } from '../auth/useAuth';
@@ -37,7 +37,7 @@ interface Props {
 // visibly shift right compared to its non-selectable layout.
 const CHECKBOX_OFFSET = 18;
 
-const iconBtn: CSSProperties = { background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, lineHeight: 1, padding: '0 2px', color: 'var(--text-3)' };
+const iconBtn: CSSProperties = { background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, lineHeight: 1, padding: '2px', borderRadius: 4, color: 'var(--text-3)' };
 const checkboxStyle: CSSProperties = { marginRight: 4, flexShrink: 0 };
 const viaLabel: CSSProperties = { fontSize: 10, color: 'var(--text-3)', whiteSpace: 'nowrap' };
 const inputStyle: CSSProperties = { flex: 1, padding: '3px 6px', fontSize: 11, border: '1px solid var(--border-dim)', borderRadius: 4, background: 'var(--bg-hover)', color: 'var(--text-1)' };
@@ -53,7 +53,9 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
-  const [hovered, setHovered] = useState<string | null>(null);
+  // Roving tab stop: the one row Tab lands on; arrow keys move it.
+  const [focusKey, setFocusKey] = useState('all');
+  const treeRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<{ type: NodeType; id: string } | null>(null);
   const [editName, setEditName] = useState('');
   const [addingChild, setAddingChild] = useState<{ type: 'company' | 'location'; id: string } | null>(null);
@@ -160,10 +162,125 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
     }
   };
 
+
   const isSelected = (node: OrgNode) => {
     if (selected.type !== node.type) return false;
     if (node.type === 'all') return true;
     return (selected as { id: string }).id === (node as { id: string }).id;
+  };
+
+  const keyOf = (node: OrgNode) => (node.type === 'all' ? 'all' : `${node.type}:${node.id}`);
+
+  // Rows in display order, read from the DOM so arrow keys always follow what
+  // is on screen (a collapsed branch renders no rows).
+  const rows = () => Array.from(treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []);
+  const focusRow = (el: HTMLElement | undefined) => {
+    if (!el) return;
+    setFocusKey(el.dataset.key ?? 'all');
+    el.focus();
+  };
+  // After a rename or an add, the field that had focus is gone; hand focus
+  // back to the row it belonged to rather than dropping it on <body>.
+  const refocus = (key: string) => setTimeout(() => {
+    treeRef.current?.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus();
+  }, 0);
+
+  // The rows rendered right now, so the tab stop can fall back to a visible
+  // row when its own row is collapsed away or deleted.
+  const visibleKeys: string[] = ['all'];
+  for (const co of companies) {
+    visibleKeys.push(`company:${co.id}`);
+    if (!expanded.has(co.id)) continue;
+    for (const loc of locations[co.id] ?? []) {
+      visibleKeys.push(`location:${loc.id}`);
+      if (!expanded.has(loc.id)) continue;
+      for (const grp of groups[loc.id] ?? []) visibleKeys.push(`group:${grp.id}`);
+    }
+  }
+  const tabKey = visibleKeys.includes(focusKey) ? focusKey
+    : visibleKeys.includes(keyOf(selected)) ? keyOf(selected) : 'all';
+
+  interface RowSpec {
+    node: OrgNode;
+    level: number;
+    name: string;
+    parentKey?: string;
+    /** For a company or location: the branch this row opens and closes. */
+    branch?: { type: 'company' | 'location'; expanded: boolean };
+    /** What a click, Enter (and Space, outside selectable mode) does. */
+    activate: () => void;
+    /** Selectable mode: the row's checkbox. Space toggles it. */
+    check?: { checked: boolean; disabled: boolean; toggle: (checked: boolean) => void };
+    /** Selectable mode: "via <ancestor>" when access comes from higher up. */
+    via?: string;
+    paddingLeft?: number;
+  }
+
+  const onRowKeyDown = (e: KeyboardEvent<HTMLDivElement>, spec: RowSpec) => {
+    // Keys pressed in the rename field or on a button inside the row are theirs.
+    if (e.target !== e.currentTarget) return;
+    const list = rows();
+    const i = list.indexOf(e.currentTarget);
+    const { node, branch } = spec;
+    switch (e.key) {
+      case 'ArrowDown': focusRow(list[i + 1]); break;
+      case 'ArrowUp': focusRow(list[i - 1]); break;
+      case 'Home': focusRow(list[0]); break;
+      case 'End': focusRow(list[list.length - 1]); break;
+      case 'ArrowRight':
+        if (branch && node.type !== 'all') {
+          if (!branch.expanded) void toggle(node.id, branch.type);
+          else if (list[i + 1]?.dataset.parent === keyOf(node)) focusRow(list[i + 1]);
+        }
+        break;
+      case 'ArrowLeft':
+        if (branch?.expanded && node.type !== 'all') void toggle(node.id, branch.type);
+        else if (spec.parentKey) focusRow(list.find(el => el.dataset.key === spec.parentKey));
+        break;
+      case 'Enter': spec.activate(); break;
+      case ' ':
+        if (spec.check) { if (!spec.check.disabled) spec.check.toggle(!spec.check.checked); }
+        else spec.activate();
+        break;
+      case 'F2':
+        if (!selectable && node.type !== 'all') startEdit(node.type, node.id, spec.name);
+        break;
+      case 'Delete':
+        if (!selectable && node.type !== 'all') void doDelete(node.type, node.id, spec.name);
+        break;
+      default: return;
+    }
+    e.preventDefault();
+  };
+
+  const row = (spec: RowSpec, content: ReactNode) => {
+    const key = keyOf(spec.node);
+    const sel = isSelected(spec.node);
+    return (
+      <div
+        role="treeitem"
+        className="pd-tree-row"
+        data-key={key}
+        data-parent={spec.parentKey}
+        aria-level={spec.level}
+        aria-selected={sel}
+        aria-expanded={spec.branch ? spec.branch.expanded : undefined}
+        aria-checked={spec.check ? spec.check.checked : undefined}
+        aria-label={spec.via ? `${spec.name} (${spec.via})` : spec.name}
+        tabIndex={key === tabKey ? 0 : -1}
+        onFocus={e => { if (e.target === e.currentTarget) setFocusKey(key); }}
+        onKeyDown={e => onRowKeyDown(e, spec)}
+        onClick={spec.activate}
+        style={{
+          ...ns(spec.node),
+          ...(spec.paddingLeft !== undefined ? { paddingLeft: spec.paddingLeft } : {}),
+          // Inside the scroll box: an outside ring would be clipped.
+          outlineOffset: -2,
+        }}
+      >
+        {content}
+      </div>
+    );
   };
 
   const ns = (node: OrgNode): CSSProperties => ({
@@ -175,14 +292,29 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
   });
 
   const badge = (id: string) => machineCounts[id]
-    ? <span style={{ marginLeft: 'auto', background: 'var(--bg-hover)', borderRadius: 10, padding: '1px 5px', fontSize: 10 }}>{machineCounts[id]}</span>
+    ? <span className="pd-tree-badge" style={{ marginLeft: 'auto', background: 'var(--bg-hover)', borderRadius: 10, padding: '1px 5px', fontSize: 10 }}>{machineCounts[id]}</span>
     : null;
+
+  const checkbox = (check: NonNullable<RowSpec['check']>) => (
+    // The row itself carries the checked state and Space toggles it, so the
+    // box is for the mouse only and stays out of the tab order.
+    <input type="checkbox" checked={check.checked} disabled={check.disabled}
+      tabIndex={-1} aria-hidden
+      onClick={e => e.stopPropagation()}
+      onChange={e => check.toggle(e.target.checked)}
+      style={checkboxStyle} />
+  );
 
   const nameCell = (type: NodeType, id: string, name: string) =>
     editing && editing.type === type && editing.id === id ? (
       <input autoFocus value={editName} onChange={e => setEditName(e.target.value)}
+        aria-label={t('organization:tree.rename')}
         onClick={e => e.stopPropagation()}
-        onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') commitEdit(); if (e.key === 'Escape') cancelEdit(); }}
+        onKeyDown={e => {
+          e.stopPropagation();
+          if (e.key === 'Enter') void commitEdit().then(() => refocus(`${type}:${id}`));
+          if (e.key === 'Escape') { cancelEdit(); refocus(`${type}:${id}`); }
+        }}
         style={inputStyle} />
     ) : (
       <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
@@ -195,10 +327,14 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
     // hover-away delete button one misclick from cascading a company's
     // locations and groups while someone is just trying to grant access.
     if (selectable) return badge(id);
-    if (hovered === id && !(editing && editing.id === id)) {
-      const child = childTypeOf(type);
-      return (
-        <span style={{ display: 'flex', alignItems: 'center', gap: 2, marginLeft: 'auto' }} onClick={e => e.stopPropagation()}>
+    if (editing && editing.id === id) return badge(id);
+    const child = childTypeOf(type);
+    // Shown on hover, on keyboard focus within the row, and always on touch
+    // screens (see .pd-tree-actions in branding.css).
+    return (
+      <>
+        {badge(id)}
+        <span className="pd-tree-actions" onClick={e => e.stopPropagation()}>
           {child && (
             <button title={child === 'location' ? t('organization:tree.addLocation') : t('organization:tree.addGroup')} aria-label={child === 'location' ? t('organization:tree.addLocation') : t('organization:tree.addGroup')}
               style={iconBtn} onClick={() => startAddChild(type as 'company' | 'location', id)}>＋</button>
@@ -206,10 +342,22 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
           <button title={t('organization:tree.rename')} aria-label={t('organization:tree.rename')} style={iconBtn} onClick={() => startEdit(type, id, name)}>✏️</button>
           <button title={t('organization:tree.delete')} aria-label={t('organization:tree.delete')} style={iconBtn} onClick={() => doDelete(type, id, name)}>🗑️</button>
         </span>
-      );
-    }
-    return badge(id);
+      </>
+    );
   };
+
+  const addChildField = (placeholder: string, paddingLeft: number, parentKey: string) => (
+    <div role="none" style={{ display: 'flex', gap: 4, paddingLeft, marginTop: 4 }}>
+      <input autoFocus value={childName} onChange={e => setChildName(e.target.value)}
+        aria-label={placeholder}
+        onKeyDown={e => {
+          if (e.key === 'Enter') void commitAddChild().then(() => refocus(parentKey));
+          if (e.key === 'Escape') { cancelAddChild(); refocus(parentKey); }
+        }}
+        placeholder={placeholder} style={inputStyle} />
+      <button title={t('organization:tree.confirm')} aria-label={t('organization:tree.confirm')} style={confirmBtn} onClick={commitAddChild}>✓</button>
+    </div>
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -218,113 +366,124 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
         <button onClick={() => setAdding(true)} title={t('organization:tree.addCompany')} aria-label={t('organization:tree.addCompany')} style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}>+</button>
       </div>
       <div style={{ flex: 1, overflow: 'auto', padding: 8 }}>
-        <div style={{ ...ns({ type: 'all' }), marginBottom: 4 }} onClick={() => onSelect({ type: 'all' })}>
-          <span>📋</span><span>{t('organization:tree.all')}</span>
-        </div>
-        {companies.map(co => {
-          const companyCov = selectable ? coveredBy(selectable.grants, { type: 'company', id: co.id }) : null;
-          return (
-          <div key={co.id}>
-            <div style={{ ...ns({ type: 'company', id: co.id }) }}
-              onMouseEnter={() => setHovered(co.id)} onMouseLeave={() => setHovered(h => h === co.id ? null : h)}
-              onClick={() => { onSelect({ type: 'company', id: co.id }); toggle(co.id, 'company'); }}>
-              {selectable && (
-                <input type="checkbox" checked={companyCov!.checked} disabled={companyCov!.via !== null}
-                  aria-label={t('organization:tree.accessTo', { name: co.name })}
-                  onClick={e => e.stopPropagation()}
-                  onChange={e => selectable.onToggle({ type: 'company', id: co.id }, e.target.checked)}
-                  style={checkboxStyle} />
-              )}
-              <span style={{ fontSize: 9, width: 10, color: 'var(--text-3)' }}>{expanded.has(co.id) ? '▼' : '▶'}</span>
-              <span>🏢</span>
-              {nameCell('company', co.id, co.name)}
-              {/* A company has no ancestor in this tree, so companyCov.via is always null
-                  -- there's nothing to label here, unlike location/group below. */}
-              {trailing('company', co.id, co.name)}
-            </div>
-            {expanded.has(co.id) && (
-              <>
-                {(locations[co.id] ?? []).map(loc => {
-                  const locationCov = selectable
-                    ? coveredBy(selectable.grants, { type: 'location', id: loc.id, companyId: co.id })
-                    : null;
-                  return (
-                  <div key={loc.id}>
-                    <div style={{ ...ns({ type: 'location', id: loc.id }), paddingLeft: selectable ? 20 - CHECKBOX_OFFSET : 20 }}
-                      onMouseEnter={() => setHovered(loc.id)} onMouseLeave={() => setHovered(h => h === loc.id ? null : h)}
-                      onClick={() => { onSelect({ type: 'location', id: loc.id }); toggle(loc.id, 'location'); }}>
-                      {selectable && (
-                        <input type="checkbox" checked={locationCov!.checked} disabled={locationCov!.via !== null}
-                          aria-label={t('organization:tree.accessTo', { name: loc.name })}
-                          onClick={e => e.stopPropagation()}
-                          onChange={e => selectable.onToggle({ type: 'location', id: loc.id, companyId: co.id }, e.target.checked)}
-                          style={checkboxStyle} />
-                      )}
-                      <span style={{ fontSize: 9, width: 10, color: 'var(--text-3)' }}>{expanded.has(loc.id) ? '▼' : '▶'}</span>
-                      <span>📍</span>
-                      {nameCell('location', loc.id, loc.name)}
-                      {/* The only possible ancestor of a location is its company, already in scope. */}
-                      {selectable && locationCov!.via !== null && <span style={viaLabel}>{t('organization:tree.via', { name: co.name })}</span>}
-                      {trailing('location', loc.id, loc.name)}
-                    </div>
-                    {expanded.has(loc.id) && (
-                      <>
-                        {(groups[loc.id] ?? []).map(grp => {
-                          const groupCov = selectable
-                            ? coveredBy(selectable.grants, { type: 'group', id: grp.id, companyId: co.id, locationId: loc.id })
-                            : null;
-                          return (
-                          <div key={grp.id} style={{ ...ns({ type: 'group', id: grp.id }), paddingLeft: selectable ? 34 - CHECKBOX_OFFSET : 34 }}
-                            onMouseEnter={() => setHovered(grp.id)} onMouseLeave={() => setHovered(h => h === grp.id ? null : h)}
-                            onClick={() => onSelect({ type: 'group', id: grp.id })}>
-                            {selectable && (
-                              <input type="checkbox" checked={groupCov!.checked} disabled={groupCov!.via !== null}
-                                aria-label={t('organization:tree.accessTo', { name: grp.name })}
-                                onClick={e => e.stopPropagation()}
-                                onChange={e => selectable.onToggle(
-                                  { type: 'group', id: grp.id, companyId: co.id, locationId: loc.id }, e.target.checked,
-                                )}
-                                style={checkboxStyle} />
-                            )}
-                            <span>📁</span>
-                            {nameCell('group', grp.id, grp.name)}
-                            {/* The only possible ancestors of a group are its location (nearest) and company. */}
-                            {selectable && groupCov!.via !== null && (
-                              <span style={viaLabel}>{t('organization:tree.via', { name: groupCov!.via === loc.id ? loc.name : co.name })}</span>
-                            )}
-                            {trailing('group', grp.id, grp.name)}
-                          </div>
-                          );
-                        })}
-                        {addingChild && addingChild.type === 'location' && addingChild.id === loc.id && (
-                          <div style={{ display: 'flex', gap: 4, paddingLeft: 34, marginTop: 4 }}>
-                            <input autoFocus value={childName} onChange={e => setChildName(e.target.value)}
-                              onKeyDown={e => { if (e.key === 'Enter') commitAddChild(); if (e.key === 'Escape') cancelAddChild(); }}
-                              placeholder={t('organization:tree.groupNamePlaceholder')} style={inputStyle} />
-                            <button title={t('organization:tree.confirm')} aria-label={t('organization:tree.confirm')} style={confirmBtn} onClick={commitAddChild}>✓</button>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                  );
-                })}
-                {addingChild && addingChild.type === 'company' && addingChild.id === co.id && (
-                  <div style={{ display: 'flex', gap: 4, paddingLeft: 20, marginTop: 4 }}>
-                    <input autoFocus value={childName} onChange={e => setChildName(e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter') commitAddChild(); if (e.key === 'Escape') cancelAddChild(); }}
-                      placeholder={t('organization:tree.locationNamePlaceholder')} style={inputStyle} />
-                    <button title={t('organization:tree.confirm')} aria-label={t('organization:tree.confirm')} style={confirmBtn} onClick={commitAddChild}>✓</button>
-                  </div>
-                )}
-              </>
-            )}
+        <div ref={treeRef} role="tree" aria-label={t('organization:tree.title')}>
+          <div role="none" style={{ marginBottom: 4 }}>
+            {row({ node: { type: 'all' }, level: 1, name: t('organization:tree.all'), activate: () => onSelect({ type: 'all' }) }, (
+              <><span aria-hidden>📋</span><span>{t('organization:tree.all')}</span></>
+            ))}
           </div>
-          );
-        })}
+          {companies.map(co => {
+            const companyCov = selectable ? coveredBy(selectable.grants, { type: 'company', id: co.id }) : null;
+            const coKey = `company:${co.id}`;
+            const coOpen = expanded.has(co.id);
+            const coCheck = companyCov ? {
+              checked: companyCov.checked, disabled: companyCov.via !== null,
+              toggle: (c: boolean) => selectable!.onToggle({ type: 'company', id: co.id }, c),
+            } : undefined;
+            return (
+            <div key={co.id} role="none">
+              {row({
+                node: { type: 'company', id: co.id }, level: 1, name: co.name,
+                branch: { type: 'company', expanded: coOpen },
+                activate: () => { onSelect({ type: 'company', id: co.id }); void toggle(co.id, 'company'); },
+                check: coCheck,
+              }, (
+                <>
+                  {coCheck && checkbox(coCheck)}
+                  <span aria-hidden style={{ fontSize: 9, width: 10, color: 'var(--text-3)' }}>{coOpen ? '▼' : '▶'}</span>
+                  <span aria-hidden>🏢</span>
+                  {nameCell('company', co.id, co.name)}
+                  {/* A company has no ancestor in this tree, so companyCov.via is always null
+                      -- there's nothing to label here, unlike location/group below. */}
+                  {trailing('company', co.id, co.name)}
+                </>
+              ))}
+              {coOpen && (
+                <>
+                  {(locations[co.id] ?? []).map(loc => {
+                    const locationCov = selectable
+                      ? coveredBy(selectable.grants, { type: 'location', id: loc.id, companyId: co.id })
+                      : null;
+                    const locKey = `location:${loc.id}`;
+                    const locOpen = expanded.has(loc.id);
+                    const locCheck = locationCov ? {
+                      checked: locationCov.checked, disabled: locationCov.via !== null,
+                      toggle: (c: boolean) => selectable!.onToggle({ type: 'location', id: loc.id, companyId: co.id }, c),
+                    } : undefined;
+                    // The only possible ancestor of a location is its company, already in scope.
+                    const locVia = locationCov && locationCov.via !== null ? t('organization:tree.via', { name: co.name }) : undefined;
+                    return (
+                    <div key={loc.id} role="none">
+                      {row({
+                        node: { type: 'location', id: loc.id }, level: 2, name: loc.name, parentKey: coKey,
+                        branch: { type: 'location', expanded: locOpen },
+                        activate: () => { onSelect({ type: 'location', id: loc.id }); void toggle(loc.id, 'location'); },
+                        check: locCheck, via: locVia,
+                        paddingLeft: selectable ? 20 - CHECKBOX_OFFSET : 20,
+                      }, (
+                        <>
+                          {locCheck && checkbox(locCheck)}
+                          <span aria-hidden style={{ fontSize: 9, width: 10, color: 'var(--text-3)' }}>{locOpen ? '▼' : '▶'}</span>
+                          <span aria-hidden>📍</span>
+                          {nameCell('location', loc.id, loc.name)}
+                          {locVia && <span style={viaLabel}>{locVia}</span>}
+                          {trailing('location', loc.id, loc.name)}
+                        </>
+                      ))}
+                      {locOpen && (
+                        <>
+                          {(groups[loc.id] ?? []).map(grp => {
+                            const groupCov = selectable
+                              ? coveredBy(selectable.grants, { type: 'group', id: grp.id, companyId: co.id, locationId: loc.id })
+                              : null;
+                            const grpCheck = groupCov ? {
+                              checked: groupCov.checked, disabled: groupCov.via !== null,
+                              toggle: (c: boolean) => selectable!.onToggle(
+                                { type: 'group', id: grp.id, companyId: co.id, locationId: loc.id }, c,
+                              ),
+                            } : undefined;
+                            // The only possible ancestors of a group are its location (nearest) and company.
+                            const grpVia = groupCov && groupCov.via !== null
+                              ? t('organization:tree.via', { name: groupCov.via === loc.id ? loc.name : co.name })
+                              : undefined;
+                            return (
+                              <div key={grp.id} role="none">
+                                {row({
+                                  node: { type: 'group', id: grp.id }, level: 3, name: grp.name, parentKey: locKey,
+                                  activate: () => onSelect({ type: 'group', id: grp.id }),
+                                  check: grpCheck, via: grpVia,
+                                  paddingLeft: selectable ? 34 - CHECKBOX_OFFSET : 34,
+                                }, (
+                                  <>
+                                    {grpCheck && checkbox(grpCheck)}
+                                    <span aria-hidden>📁</span>
+                                    {nameCell('group', grp.id, grp.name)}
+                                    {grpVia && <span style={viaLabel}>{grpVia}</span>}
+                                    {trailing('group', grp.id, grp.name)}
+                                  </>
+                                ))}
+                              </div>
+                            );
+                          })}
+                          {addingChild && addingChild.type === 'location' && addingChild.id === loc.id &&
+                            addChildField(t('organization:tree.groupNamePlaceholder'), 34, locKey)}
+                        </>
+                      )}
+                    </div>
+                    );
+                  })}
+                  {addingChild && addingChild.type === 'company' && addingChild.id === co.id &&
+                    addChildField(t('organization:tree.locationNamePlaceholder'), 20, coKey)}
+                </>
+              )}
+            </div>
+            );
+          })}
+        </div>
         {adding && (
           <div style={{ display: 'flex', gap: 4, marginTop: 8 }}>
             <input autoFocus value={newName} onChange={e => setNewName(e.target.value)}
+              aria-label={t('organization:tree.companyNamePlaceholder')}
               onKeyDown={e => { if (e.key === 'Enter') addCompany(); if (e.key === 'Escape') { setAdding(false); setNewName(''); } }}
               placeholder={t('organization:tree.companyNamePlaceholder')} style={inputStyle} />
             <button onClick={addCompany} title={t('organization:tree.confirm')} aria-label={t('organization:tree.confirm')} style={confirmBtn}>✓</button>

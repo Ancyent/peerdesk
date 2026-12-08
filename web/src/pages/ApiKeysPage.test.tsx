@@ -114,7 +114,7 @@ describe('ApiKeysPage create', () => {
 
     const input = document.querySelector<HTMLInputElement>('input[placeholder]')!;
     await typeInto(input, 'New Key');
-    await clickByLabel('Create Key');
+    await clickByLabel('Create key');
 
     expect(create).toHaveBeenCalledWith('test-token', 'New Key', false);
     expect(document.body.textContent).toContain('API key created');
@@ -128,7 +128,7 @@ describe('ApiKeysPage create', () => {
 
     const input = document.querySelector<HTMLInputElement>('input[placeholder]')!;
     await typeInto(input, 'New Key');
-    await clickByLabel('Create Key');
+    await clickByLabel('Create key');
 
     expect(document.body.textContent).toContain('Could not create the API key');
   });

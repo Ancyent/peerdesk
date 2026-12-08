@@ -6,30 +6,30 @@
     "label": "Logo",
     "previewAlt": "logo preview",
     "alt": "logo",
-    "change": "Change Logo",
-    "upload": "Upload Logo",
+    "change": "Change logo",
+    "upload": "Upload logo",
     "remove": "Remove",
     "hint": "PNG, JPG, or SVG. Max 512 KB.",
     "fromTheme": "Using the theme's logo"
   },
   "brandName": {
-    "label": "Brand Name"
+    "label": "Brand name"
   },
   "accentColor": {
-    "label": "Accent Color",
+    "label": "Accent color",
     "useTheme": "Use the theme's colour"
   },
   "inherited": "From the theme: {{value}}",
   "overrides": "Overrides the theme",
   "preview": {
-    "label": "Live Preview",
+    "label": "Live preview",
     "connect": "Connect"
   },
   "actions": {
-    "save": "Save Identity",
+    "save": "Save identity",
     "saving": "Saving…",
-    "saved": "✓ Saved",
-    "reset": "Use Theme Values"
+    "saved": "Saved",
+    "reset": "Use theme values"
   },
   "errors": {
     "logoTooLarge": "Logo must be under 512 KB",

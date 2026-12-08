@@ -1,7 +1,7 @@
 {
   "title": "Chei API",
   "subtitle": "Chei reutilizabile pentru desfășurarea agenților. O cheie poate înregistra mai multe mașini.",
-  "namePlaceholder": "Nume cheie (ex. Production Deploy)",
+  "namePlaceholder": "Nume cheie (ex. deploy producție)",
   "autoApprove": "Auto-aprobare",
   "create": "Creează cheie",
   "creating": "Se creează…",
@@ -35,5 +35,6 @@
     "password": "Parola ta",
     "submit": "Arată cheia",
     "failed": "Parolă greșită"
-  }
+  },
+  "nameLabel": "Numele cheii"
 }

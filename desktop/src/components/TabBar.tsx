@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '@pd/ui';
 import type { Session } from '../types';
 
 interface Props {
@@ -55,23 +56,27 @@ export function TabBar({ sessions, activeTab, onTabSelect, onTabClose, onSetting
         </div>
       ))}
 
-      <button
-        style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: 11, padding: '8px 10px', cursor: 'default', opacity: 0.3 }}
+      <Button
+        variant="icon"
         disabled
         title={t('app:tabbar.sessionsHint')}
+        aria-label={t('app:tabbar.sessionsHint')}
+        style={{ fontSize: 13, color: 'var(--text-3)' }}
       >
         +
-      </button>
+      </Button>
 
       <div style={{ flex: 1 }} />
 
-      <button
+      <Button
+        variant="icon"
         onClick={onSettings}
-        style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', fontSize: 16, padding: '4px 8px', flexShrink: 0 }}
         title={t('app:tabbar.settings')}
+        aria-label={t('app:tabbar.settings')}
+        style={{ fontSize: 16, color: 'var(--text-3)', flexShrink: 0 }}
       >
-        ⚙
-      </button>
+        <span aria-hidden>⚙</span>
+      </Button>
     </div>
   );
 }

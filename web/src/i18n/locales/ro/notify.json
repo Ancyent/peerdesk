@@ -42,5 +42,10 @@
   "organization": {
     "saveFailed": "Modificarea nu a putut fi salvată"
   },
-  "loadFailed": "Lista nu a putut fi încărcată"
+  "loadFailed": "Lista nu a putut fi încărcată",
+  "team": {
+    "roleChanged": "Rol schimbat",
+    "removed": "Membru eliminat",
+    "revoked": "Invitație revocată"
+  }
 }

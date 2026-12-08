@@ -323,3 +323,54 @@ describe('OverlayControls audio', () => {
     expect(audioButton()!.textContent).toContain('viewer:audio.unmute');
   });
 });
+
+describe('OverlayControls accessibility and theming', () => {
+  const shell = () => document.querySelector<HTMLElement>('[data-testid="viewer-controls"]')!;
+
+  it('names the icon-only buttons on the collapsed pill', () => {
+    render(<OverlayControls {...props()} />);
+    for (const key of ['viewer:controls.open', 'viewer:controls.fullscreen', 'viewer:controls.disconnect']) {
+      expect(document.querySelector(`button[aria-label="${key}"]`), key).not.toBeNull();
+    }
+  });
+
+  it('names the icon-only header buttons of the open panel', () => {
+    render(<OverlayControls {...props()} />);
+    openPanel();
+    for (const key of ['viewer:controls.collapse', 'viewer:controls.fullscreen', 'viewer:controls.disconnect']) {
+      expect(document.querySelector(`button[aria-label="${key}"]`), key).not.toBeNull();
+    }
+  });
+
+  it('marks the stats, cursor and view-only toggles as pressed or not', () => {
+    render(<OverlayControls {...props({ showStats: true, showCursor: false, isViewOnly: true })} />);
+    openPanel();
+    expect(byLabel('viewer:controls.stats')!.getAttribute('aria-pressed')).toBe('true');
+    expect(byLabel('viewer:controls.cursor')!.getAttribute('aria-pressed')).toBe('false');
+    expect(byLabel('viewer:controls.viewOnlyOn')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows the peer ID grouped in threes', () => {
+    render(<OverlayControls {...props()} />);
+    openPanel();
+    expect(shell().textContent).toContain('123·456·789');
+  });
+
+  it('lists the shared actions in the order the desktop toolbar uses', () => {
+    render(<OverlayControls {...props({ canFileTransfer: true, canClipboard: true, onClipboard: () => {}, canAudio: true, onToggleAudio: () => {} })} />);
+    openPanel();
+    const labels = Array.from(document.querySelectorAll('button')).map(b => b.textContent ?? '');
+    const at = (key: string) => labels.findIndex(l => l.includes(key));
+    const order = ['viewer:controls.stats', 'viewer:controls.cursor', 'viewer:controls.quality',
+      'viewer:controls.files', 'viewer:clipboard.button', 'viewer:audio.mute'].map(at);
+    expect(order.every(i => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('paints the shell from theme tokens, not a fixed dark palette', () => {
+    render(<OverlayControls {...props()} />);
+    expect(shell().style.background).toBe('var(--bg-surface)');
+    const css = shell().getAttribute('style') ?? '';
+    expect(css).not.toMatch(/#[0-9a-f]{3,6}\b|rgba\(10/i);
+  });
+});

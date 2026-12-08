@@ -28,7 +28,7 @@
   "actions": {
     "save": "Salvează identitatea",
     "saving": "Se salvează…",
-    "saved": "✓ Salvat",
+    "saved": "Salvat",
     "reset": "Folosește valorile temei"
   },
   "errors": {

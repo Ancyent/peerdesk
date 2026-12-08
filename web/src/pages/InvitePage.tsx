@@ -6,26 +6,20 @@ import { localizeError } from '../api/errors';
 import { useAuth } from '../auth/useAuth';
 import { useBrandingContext } from '../branding/BrandingContext';
 import { brandLogo } from '../hooks/useBranding';
-import { InlineError } from '@pd/ui';
+import { Button, InlineError, Input } from '@pd/ui';
 
 interface Props {
   token: string;
 }
 
-const inputStyle = {
-  padding: '10px 12px', fontSize: 15, borderRadius: 6,
-  border: '1px solid var(--border-dim)', background: 'var(--bg-surface)', color: 'var(--text-1)',
-};
+const inputStyle = { padding: '10px 12px', fontSize: 15, borderRadius: 6 };
 
 const cardStyle = {
-  display: 'flex' as const, flexDirection: 'column' as const, gap: 12, width: 300,
+  display: 'flex' as const, flexDirection: 'column' as const, gap: 12, width: 'min(300px, 100%)', boxSizing: 'border-box' as const,
   background: 'var(--bg-surface)', padding: 24, borderRadius: 10, border: '1px solid var(--border-dim)',
 };
 
-const buttonStyle = (busy: boolean) => ({
-  padding: 10, fontSize: 15, borderRadius: 6, background: 'var(--accent)', color: 'var(--accent-ink)',
-  border: 'none', cursor: busy ? 'not-allowed' : 'pointer', opacity: busy ? 0.7 : 1,
-});
+const buttonStyle = { padding: 10, fontSize: 15, borderRadius: 6 };
 
 export function InvitePage({ token }: Props) {
   const { t } = useTranslation('invite');
@@ -91,22 +85,24 @@ export function InvitePage({ token }: Props) {
             {t('invite:signedInAsPrefix')} <strong style={{ color: 'var(--text-1)' }}>{user.email}</strong>
             {t('invite:signedInAsSuffix')}
           </p>
-          <button onClick={() => accept()} disabled={busy} style={buttonStyle(busy)}>
+          <Button onClick={() => accept()} disabled={busy} style={buttonStyle}>
             {busy ? t('invite:accept.submitting') : t('invite:accept.submit')}
-          </button>
+          </Button>
         </div>
       ) : (
         <>
           <form onSubmit={accept} style={cardStyle}>
-            <input type="text" placeholder={t('invite:fields.fullName')} value={name} onChange={e => setName(e.target.value)}
-              style={inputStyle} required />
-            <input type="email" placeholder={t('invite:fields.email')} value={email} onChange={e => setEmail(e.target.value)}
-              style={inputStyle} required />
-            <input type="password" placeholder={t('invite:fields.passwordMin')} value={password}
-              onChange={e => setPassword(e.target.value)} minLength={8} style={inputStyle} required />
-            <button type="submit" disabled={busy} style={buttonStyle(busy)}>
+            <Input type="text" label={t('invite:fields.fullName')} value={name} onChange={setName}
+              autoComplete="name" style={inputStyle} />
+            <Input type="email" label={t('invite:fields.email')} value={email} onChange={setEmail}
+              autoComplete="email" style={inputStyle} />
+            <Input type="password" label={t('invite:fields.passwordMin')} value={password} onChange={setPassword}
+              autoComplete="new-password" style={inputStyle} />
+            {/* The kit Input takes no `required` or `minLength`, so the button
+                waits for a complete form instead of the browser's validation. */}
+            <Button type="submit" disabled={busy || !name || !email || password.length < 8} style={buttonStyle}>
               {busy ? t('invite:form.submitting') : t('invite:form.submit')}
-            </button>
+            </Button>
           </form>
           <p style={{ color: 'var(--text-2)', fontSize: 13, margin: 0, maxWidth: 300, textAlign: 'center' }}>
             {t('invite:haveAccountPrefix')}{' '}

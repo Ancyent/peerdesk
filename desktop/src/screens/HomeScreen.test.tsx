@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
-import { ConfirmProvider } from '@pd/ui';
+import { ConfirmProvider, NotifyProvider } from '@pd/ui';
 import i18n from '../i18n';
 import { HomeScreen } from './HomeScreen';
 import { DEFAULT_SETTINGS, type AgentStatus } from '../types';
@@ -41,7 +41,7 @@ function render(status: AgentStatus) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => { root!.render(<ConfirmProvider><HomeScreen onConnect={() => {}} /></ConfirmProvider>); });
+  act(() => { root!.render(<NotifyProvider><ConfirmProvider><HomeScreen onConnect={() => {}} /></ConfirmProvider></NotifyProvider>); });
 }
 
 afterEach(() => {
@@ -54,7 +54,9 @@ afterEach(() => {
 });
 
 const text = () => document.body.textContent ?? '';
-const resetButton = () => document.body.querySelector('button[title="Reset password"]');
+const resetButton = () => document.body.querySelector('button[aria-label="Reset password"]');
+const copyButton = () => document.body.querySelector('button[aria-label="Copy password"]') as HTMLButtonElement;
+const flushAll = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const ACCESS_MODE_EN = 'Access mode';
 
 describe('HomeScreen and the Windows service', () => {
@@ -130,5 +132,61 @@ describe('HomeScreen password reset', () => {
     await act(async () => { (document.body.querySelector('[data-testid="confirm-accept"]') as HTMLButtonElement).click(); });
     await flush();
     expect(invoke).toHaveBeenCalledWith('reset_password');
+  });
+});
+
+describe('HomeScreen controls', () => {
+  it('labels every icon-only password button, and tells reset apart from copy', () => {
+    render(BASE);
+    for (const name of ['Show', 'Copy password', 'Reset password']) {
+      expect(document.body.querySelector(`button[aria-label="${name}"]`), name).not.toBeNull();
+    }
+    const reset = resetButton() as HTMLButtonElement;
+    expect(reset.style.color).toBe('var(--red)');
+    expect(copyButton().style.color).not.toBe('var(--red)');
+  });
+
+  it('labels the remote ID field', () => {
+    render(BASE);
+    const input = document.body.querySelector('input') as HTMLInputElement;
+    expect(input.closest('label')?.textContent).toContain('Remote machine ID');
+  });
+
+  it('colours the approval pill by status', () => {
+    render({ ...BASE, approval_status: 'denied' });
+    expect(document.body.querySelector('[data-tone="bad"]')?.textContent).toContain('Denied');
+  });
+});
+
+describe('HomeScreen feedback', () => {
+  const writeText = vi.fn();
+  beforeEach(() => {
+    writeText.mockReset();
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  });
+
+  it('says so when generating a new password fails', async () => {
+    vi.mocked(invoke).mockRejectedValue('agent unreachable');
+    render(BASE);
+    await act(async () => { (resetButton() as HTMLButtonElement).click(); });
+    await flushAll();
+    expect(text()).toContain('Could not generate a new password');
+  });
+
+  it('confirms a copied password', async () => {
+    writeText.mockResolvedValue(undefined);
+    render(BASE);
+    await act(async () => { copyButton().click(); });
+    await flushAll();
+    expect(writeText).toHaveBeenCalledWith('abc123');
+    expect(document.body.querySelector('[role="status"]')?.textContent).toBe('Copied');
+  });
+
+  it('says so when the clipboard refuses', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    render(BASE);
+    await act(async () => { copyButton().click(); });
+    await flushAll();
+    expect(text()).toContain('Could not copy to the clipboard');
   });
 });
