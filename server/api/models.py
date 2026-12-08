@@ -205,19 +205,17 @@ class Branding(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     account_id: Mapped[str] = mapped_column(String, ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
-    brand_name: Mapped[str] = mapped_column(String(100), default="PeerDesk")
+    # The per-account override layer over the active theme (or the built-in
+    # one). NULL means "not overridden": the value comes from the active
+    # theme's manifest, else from the built-in theme. See routers/branding.py
+    # for the precedence.
+    brand_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     logo_data_url: Mapped[str | None] = mapped_column(Text, nullable=True)
-    accent_color: Mapped[str] = mapped_column(String(7), default="#2563eb")
+    accent_color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        if not hasattr(self, 'id') or self.id is None:
-            pass
-        if not self.brand_name:
-            self.brand_name = "PeerDesk"
-        if not self.accent_color:
-            self.accent_color = "#2563eb"
         if self.updated_at is None:
             self.updated_at = utcnow()
 
@@ -506,6 +504,12 @@ class Theme(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Set when the theme failed validation again after the server's theme
+    # surface changed (theme_maintenance.revalidate_installed_themes). A
+    # flagged theme is never active and cannot be activated until a fixed
+    # version is uploaded; the issues say why, in the upload's own format.
+    invalid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    invalid_issues_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     def __init__(self, **kwargs):
         if "id" not in kwargs:

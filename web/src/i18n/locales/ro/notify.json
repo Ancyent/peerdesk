@@ -26,7 +26,7 @@
     "revokeFailed": "Cheia API nu a putut fi revocată"
   },
   "branding": {
-    "reset": "Branding resetat la valorile implicite",
+    "reset": "Identitatea urmează acum tema",
     "resetFailed": "Branding-ul nu a putut fi resetat",
     "loadFailed": "Setările de branding nu au putut fi încărcate"
   },

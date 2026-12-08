@@ -6,7 +6,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import release_cache
+import theme_maintenance
 import theme_store
+from database import AsyncSessionLocal
 from routers import (
     auth, machines, users, turn, totp, branding, companies, locations, groups,
     tokens, api_keys, releases, team, account_settings, connect, themes,
@@ -27,6 +29,11 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(theme_store.sweep)
     except OSError:
         logging.getLogger(__name__).exception("theme volume sweep failed")
+    # Validate installed themes again if the theme surface changed since they
+    # were installed (a flagged theme is deactivated, never served broken),
+    # and quarantine theme directories no row points at. Logs and carries on if
+    # the database or the volume is unavailable.
+    await theme_maintenance.run_startup_maintenance(AsyncSessionLocal)
 
     task = None
     if release_cache.mirrors_github():

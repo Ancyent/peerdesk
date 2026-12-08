@@ -121,14 +121,40 @@ class LoginStep2Request(BaseModel):
     remember_me: bool = False
 
 
-class BrandingOut(BaseModel):
+class BrandingOverrides(BaseModel):
+    """The account's own identity values; None means "use the theme's"."""
+    brand_name: Optional[str] = None
+    logo_data_url: Optional[str] = None
+    accent_color: Optional[str] = None
+
+
+class BrandingTheme(BaseModel):
+    """What the active uploaded theme contributes to the identity."""
+    id: str
+    name: str
     brand_name: str
+    accent_color: str
+    # Relative to the API root, like ThemeOut.asset_base; None without a logo.
+    logo_url: Optional[str] = None
+
+
+class BrandingOut(BaseModel):
+    """The effective identity: overrides, then the active theme, then the
+    built-in theme. See routers/branding.py for the precedence."""
+    brand_name: str
+    # The override logo only (a data URL), as before themes existed.
     logo_data_url: Optional[str]
     accent_color: str
-    model_config = {"from_attributes": True}
+    # The logo to show: the override, else the active theme's logo (a URL
+    # relative to the API root), else None for the built-in mark.
+    logo_url: Optional[str] = None
+    overrides: BrandingOverrides = BrandingOverrides()
+    theme: Optional[BrandingTheme] = None
 
 
 class BrandingUpdate(BaseModel):
+    """None leaves a field as it is; an empty string clears the override, so
+    the field follows the active theme again."""
     brand_name: Optional[str] = None
     logo_data_url: Optional[str] = None
     accent_color: Optional[str] = None
@@ -413,6 +439,13 @@ class ThemeOut(BaseModel):
     # Where this theme's assets are served, relative to the API root:
     # append an archive path such as "images/logo.svg".
     asset_base: str
+    # Plain colour values read from the theme's tokens.css, per scheme, for
+    # drawing a swatch when the theme ships no preview images.
+    swatch: dict[str, dict[str, str]]
+    # Set when re-validation after a theme surface change rejected the theme;
+    # it is then inactive and cannot be activated. Issues as in an upload's 422.
+    invalid_at: Optional[datetime] = None
+    invalid_issues: Optional[list[dict]] = None
 
 
 class ThemeUploadOut(BaseModel):
@@ -434,8 +467,20 @@ class ThemeLimits(BaseModel):
     max_archive_bytes: int
 
 
+class BuiltinThemeOut(BaseModel):
+    """The theme that ships with the server; active when no uploaded one is."""
+    theme_key: str
+    name: str
+    version: str
+    author_name: str
+    description: str
+    swatch: dict[str, dict[str, str]]
+    is_active: bool
+
+
 class ThemeListOut(BaseModel):
     themes: list[ThemeOut]
+    builtin: BuiltinThemeOut
     usage: ThemeUsage
     limits: ThemeLimits
     # The theme surface this server provides.

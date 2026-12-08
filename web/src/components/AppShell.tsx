@@ -2,6 +2,8 @@ import { useState, useRef, useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/useAuth';
 import { useBrandingContext } from '../branding/BrandingContext';
+import { brandLogo } from '../hooks/useBranding';
+import { ThemeOffBanner } from './themes/ThemeEscapeHatch';
 import { AccountSwitcher } from './AccountSwitcher';
 import { pathFor, isPlainLeftClick } from '../routing/paths';
 
@@ -32,7 +34,10 @@ export function AppShell({ page, onNavigate, contextPanel, children }: Props) {
   const { t } = useTranslation('nav');
   const { user, logout, role } = useAuth();
   const isAdmin = role === 'admin';
-  const { brand_name, logo_data_url } = useBrandingContext();
+  const branding = useBrandingContext();
+  const { brand_name } = branding;
+  // The override logo, else the active theme's, else null for the built-in mark.
+  const logo_data_url = brandLogo(branding);
   // True when we fall back to the PeerDesk mark. It carries its own colour and
   // glow, so the accent tile behind it is dropped; an uploaded logo or the
   // emoji fallback still gets the tile as a backdrop.
@@ -202,6 +207,7 @@ export function AppShell({ page, onNavigate, contextPanel, children }: Props) {
 
       {/* Main */}
       <div style={{ flex: 1, overflow: 'auto' }}>
+        <ThemeOffBanner />
         {children}
       </div>
     </div>

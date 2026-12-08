@@ -36,5 +36,8 @@ tauri-plugin-single-instance = "2"
 # The viewer's clipboard sync (src/clipboard.rs). Already in the tree through
 # peerdesk-agent; no Android backend, hence this table.
 arboard = "3"
+# Fetches the account's desktop theme (src/theme_cache.rs). Already in the tree
+# through peerdesk-agent, same version and TLS backend.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 
 [workspace]

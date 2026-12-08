@@ -552,8 +552,19 @@ def oldest_account_id() -> Select:
 
 
 def active_theme_for_account(account_id: str) -> Select:
-    """The one active theme of an account, for the public theme.css."""
-    return select(Theme).where(Theme.account_id == account_id, Theme.is_active.is_(True))
+    """The one active theme of an account, for the public theme.css and the
+    public branding. A theme flagged invalid by re-validation is deactivated
+    when it is flagged; it is excluded here as well, so a flagged theme is
+    never served even if something set it active again."""
+    return select(Theme).where(
+        Theme.account_id == account_id, Theme.is_active.is_(True), Theme.invalid_at.is_(None),
+    )
+
+
+def account_of_api_key(key: str) -> Select:
+    """The account an active API key belongs to. Lets a desktop app that holds
+    its machine's key ask for its own account's theme without a user login."""
+    return select(ApiKey.account_id).where(ApiKey.key == key, ApiKey.is_active.is_(True))
 
 
 def theme_by_id(theme_id: str) -> Select:

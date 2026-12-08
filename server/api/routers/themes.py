@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,15 +35,19 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 import theme_css
 import theme_store
 from access import (
-    active_theme_for_account, assert_admin, can_read_theme, deactivate_account_themes,
+    account_of_api_key, active_theme_for_account, assert_admin, can_read_theme, deactivate_account_themes,
     get_theme_in_account, lock_account_for_themes, oldest_account_id, theme_by_id,
     theme_usage, theme_with_key, visible_themes,
 )
 from deps import get_current_membership, get_current_membership_optional, get_current_user, get_db
 from models import Membership, Theme, User
-from schemas import ThemeLimits, ThemeListOut, ThemeOut, ThemeUploadOut, ThemeUsage
+from schemas import (
+    BuiltinThemeOut, ThemeLimits, ThemeListOut, ThemeOut, ThemeUploadOut, ThemeUsage,
+)
 from themes import limits, surface
+from themes.builtin import BUILTIN_DIR, builtin_manifest
 from themes.errors import ThemeRejected
+from themes.template import TEMPLATE_FILENAME, build_template
 from themes.validate import validate_archive
 
 logger = logging.getLogger(__name__)
@@ -97,8 +101,28 @@ def _asset_base(theme: Theme) -> str:
     return f"themes/{theme.id}/assets/{theme.checksum}/"
 
 
+@functools.lru_cache(maxsize=256)
+def _stored_swatch(account_id: str, storage_key: str) -> dict:
+    # Keyed on storage_key, new for every upload, like _rendered_css.
+    path = theme_store.file_path(account_id, storage_key, theme_css.TOKENS)
+    try:
+        text = path.read_text(encoding="utf-8") if path is not None else ""
+    except OSError:
+        text = ""
+    return theme_css.swatch(text)
+
+
+@functools.lru_cache(maxsize=1)
+def _builtin_swatch() -> dict:
+    return theme_css.swatch((BUILTIN_DIR / "css" / "tokens.css").read_text(encoding="utf-8"))
+
+
 def _out(theme: Theme) -> ThemeOut:
+    swatch = _stored_swatch(theme.account_id, theme.storage_key)
     return ThemeOut(
+        swatch=swatch,
+        invalid_at=theme.invalid_at,
+        invalid_issues=json.loads(theme.invalid_issues_json) if theme.invalid_issues_json else None,
         id=theme.id, theme_key=theme.theme_key, name=theme.name, version=theme.version,
         author_name=theme.author_name, schema_version=theme.schema_version,
         surface_version=theme.surface_version, validated_surface=theme.validated_surface,
@@ -260,6 +284,10 @@ async def upload_theme(
             total_bytes=installed.total_bytes,
             archive_bytes=installed.archive_bytes,
             created_by_id=user.id,
+            # A fresh upload was validated just now: whatever re-validation
+            # found wrong with the previous version no longer applies.
+            invalid_at=None,
+            invalid_issues_json=None,
         )
         previous_key = None
         try:
@@ -299,6 +327,28 @@ async def upload_theme(
         await _off_loop(_discard, incoming)
 
 
+# --- example template -------------------------------------------------------
+
+@router.get("/themes/template")
+async def download_template(membership: Membership = Depends(get_current_membership)):
+    """A working example theme with a README, generated from the built-in
+    theme and the validator's own constants (themes/template.py), so it always
+    matches what this server accepts. Admin-only, like the rest of theme
+    management."""
+    assert_admin(membership)
+    body = await _off_loop(build_template)
+    return Response(
+        content=body,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{TEMPLATE_FILENAME}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Theme-Surface": str(surface.SURFACE_VERSION),
+        },
+    )
+
+
 # --- management -------------------------------------------------------------
 
 @router.get("/themes", response_model=ThemeListOut)
@@ -311,8 +361,20 @@ async def list_themes(
         visible_themes(membership).order_by(Theme.created_at, Theme.theme_key)
     )).scalars().all()
     count, used = (await db.execute(theme_usage(membership))).one()
+    manifest = builtin_manifest()
     return ThemeListOut(
         themes=[_out(t) for t in themes],
+        builtin=BuiltinThemeOut(
+            theme_key=manifest["id"],
+            name=manifest["name"],
+            version=manifest["version"],
+            author_name=manifest["author"]["name"],
+            description=manifest.get("description", ""),
+            swatch=_builtin_swatch(),
+            # What theme.css serves: the built-in look unless a valid
+            # uploaded theme is active.
+            is_active=not any(t.is_active and t.invalid_at is None for t in themes),
+        ),
         usage=ThemeUsage(count=count, bytes=used),
         limits=ThemeLimits(
             max_themes=limits.MAX_THEMES_PER_ACCOUNT,
@@ -332,6 +394,14 @@ async def activate_theme(
     assert_admin(membership)
     await lock_account_for_themes(db, membership)
     theme = await get_theme_in_account(db, membership, theme_id)
+    if theme.invalid_at is not None:
+        raise HTTPException(status_code=409, detail={
+            "code": "theme_invalid",
+            "message": (
+                "this theme no longer passes validation on this server; "
+                "upload a fixed version to activate it"
+            ),
+        })
     await db.execute(deactivate_account_themes(membership))
     theme.is_active = True
     await db.commit()
@@ -377,6 +447,7 @@ async def delete_theme(
 @functools.lru_cache(maxsize=64)
 def _rendered_css(
     account_id: str, storage_key: str, prefix: str, available: frozenset[str], target: str,
+    index: tuple[tuple[str, str], ...] = (),
 ) -> bytes:
     # Keyed on storage_key, which is new for every upload, so a replaced theme
     # can never be served from a stale entry.
@@ -391,6 +462,24 @@ def _rendered_css(
             # row and removed the old folder: serve nothing, not a 500.
             return ""
 
+    if target == "desktop":
+        # The desktop app injects this as text and caches it to start
+        # offline; relative asset URLs would resolve against its own origin,
+        # so assets travel inside the stylesheet (bounded, see theme_css).
+        content_types = dict(index)
+
+        def read_bytes(name: str) -> bytes | None:
+            path = theme_store.file_path(account_id, storage_key, name)
+            if path is None:
+                return None
+            try:
+                return path.read_bytes()
+            except OSError:
+                return None
+
+        asset_url = theme_css.inliner(read_bytes, content_types)
+        return theme_css.render(read, available, asset_url, target).encode("utf-8")
+
     return theme_css.render(read, available, prefix, target).encode("utf-8")
 
 
@@ -399,15 +488,21 @@ async def get_theme_css(
     request: Request,
     target: Literal["web", "appViewer", "desktop"] = "web",
     account: str | None = Query(default=None, max_length=64),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key", max_length=200),
     db: AsyncSession = Depends(get_db),
 ):
     """The active theme's CSS for one target. Public, like GET /branding.
 
-    Without `account` it serves the oldest account, the same fallback the
-    login page's branding uses. No active theme serves an empty stylesheet, so
-    a page linking it always gets a 200 and keeps its built-in look.
+    The account is `account` if given; else the account of a valid X-API-Key
+    (the desktop app sends its machine's key, so it gets its own account's
+    theme without a user signing in); else the oldest account, the same
+    fallback the login page's branding uses. No active theme serves an empty
+    stylesheet, so a page linking it always gets a 200 and keeps its built-in
+    look. The desktop target carries its assets inline as data: URLs.
     """
     account_id = account
+    if account_id is None and x_api_key:
+        account_id = (await db.execute(account_of_api_key(x_api_key))).scalar_one_or_none()
     if account_id is None:
         account_id = (await db.execute(oldest_account_id())).scalar_one_or_none()
     theme = None
@@ -418,10 +513,12 @@ async def get_theme_css(
     if theme is None:
         body = b"/* no active theme */\n"
     else:
-        available = frozenset(json.loads(theme.files_json))
+        files = json.loads(theme.files_json)
+        available = frozenset(files)
+        index = tuple(sorted((name, entry["content_type"]) for name, entry in files.items()))
         body = await run_in_threadpool(
             _rendered_css, theme.account_id, theme.storage_key, _asset_base(theme),
-            available, target,
+            available, target, index,
         )
         headers["X-Theme-Surface"] = str(theme.validated_surface)
 

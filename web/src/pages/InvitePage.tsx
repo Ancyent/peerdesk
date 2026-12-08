@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { localizeError } from '../api/errors';
 import { useAuth } from '../auth/useAuth';
 import { useBrandingContext } from '../branding/BrandingContext';
+import { brandLogo } from '../hooks/useBranding';
 import { InlineError } from '@pd/ui';
 
 interface Props {
@@ -29,7 +30,10 @@ const buttonStyle = (busy: boolean) => ({
 export function InvitePage({ token }: Props) {
   const { t } = useTranslation('invite');
   const { user, accessToken, applyTokens } = useAuth();
-  const { brand_name, logo_data_url } = useBrandingContext();
+  const branding = useBrandingContext();
+  const { brand_name } = branding;
+  // The override logo, else the active theme's, else null for the built-in mark.
+  const logo_data_url = brandLogo(branding);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');

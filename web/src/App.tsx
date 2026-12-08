@@ -39,14 +39,18 @@ import { useRoute } from './routing/useRoute';
 import { useViewerDeepLink } from './routing/useViewerDeepLink';
 import { coerceOs, type OsId } from './pages/downloads/osData';
 import { toToolbarPosition, statsCornerFor } from './lib/toolbarPosition';
+import { useThemeRuntime } from './theme/useThemeRuntime';
 
 type FullPage = AppPage | 'login' | 'register' | 'connect' | 'viewer' | 'invite';
 
 export default function App() {
   const { t } = useTranslation(['dashboard', 'common']);
-  const { user, loading, setSessionActive, accessToken, role } = useAuth();
+  const { user, loading, setSessionActive, accessToken, role, activeAccountId } = useAuth();
   const initialRoute = parsePath(window.location.pathname, window.location.search);
   const [page, setPage] = useState<FullPage>(initialRoute.page);
+  // The account's theme on every page; its in-session stylesheet only while
+  // the viewer is open (from connecting to disconnect).
+  useThemeRuntime(user ? activeAccountId : null, page === 'viewer');
   const [downloadsOs, setDownloadsOs] = useState<OsId>(coerceOs(initialRoute.sub));
   const [inviteToken, setInviteToken] = useState<string | null>(
     initialRoute.page === 'invite' ? initialRoute.sub : null,
@@ -477,7 +481,7 @@ export default function App() {
       {effectivePage === 'organization'  && <OrganizationPage onConnect={handleDashboardConnect} orgNode={orgNode} />}
       {effectivePage === 'api-keys'      && <ApiKeysPage onNavigateToMachines={goToMachinesFilteredByKey} />}
       {effectivePage === 'downloads'     && <DownloadsPage os={downloadsOs} onOsChange={(o) => go('downloads', o)} />}
-      {effectivePage === 'branding'      && <BrandingPage onBack={() => go('machines')} />}
+      {effectivePage === 'branding'      && role === 'admin' && <BrandingPage onBack={() => go('machines')} />}
       {effectivePage === 'settings'      && <SettingsPage />}
       {effectivePage === 'team'          && role === 'admin' && <TeamPage />}
       {effectivePage === 'account-settings' && role === 'admin' && <AccountSettingsPage />}

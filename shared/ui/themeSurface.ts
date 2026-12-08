@@ -43,6 +43,9 @@ export const CRITICAL_COMPONENT_FILES = [
   'desktop/src/components/SecurityCodeBanner.tsx',
   'shared/ui/ConfirmDialog.tsx',
   'shared/ui/Modal.tsx',
+  // The ?theme=off switch and "revert to default": the way out of a broken
+  // theme must not be something that theme can hide.
+  'web/src/components/themes/ThemeEscapeHatch.tsx',
 ] as const;
 
 /** Tokens carrying this prefix are the other half of the boundary: the server

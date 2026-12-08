@@ -6,10 +6,26 @@ export { storeSetTokens as setTokens };
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** The response's `detail`, as the server sent it. Structured for some
+   *  endpoints (a rejected theme carries `{ code, issues }`). */
+  detail?: unknown;
+  constructor(status: number, message: string, detail?: unknown) {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
+}
+
+/** The message to show for an error `detail` of any shape the API uses. */
+export function detailMessage(detail: unknown): string {
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((e: { loc?: string[]; msg?: string }) => e.msg ?? JSON.stringify(e)).join('; ');
+  }
+  if (detail && typeof detail === 'object' && typeof (detail as { message?: unknown }).message === 'string') {
+    return (detail as { message: string }).message;
+  }
+  return 'Request failed';
 }
 
 let onAuthFailure: (() => void) | null = null;
@@ -58,15 +74,36 @@ async function request<T>(path: string, options: RequestInit = {}, retried = fal
   if (!res.ok) {
     const body = await res.json().catch(() => ({ detail: res.statusText }));
     const detail = body.detail;
-    const message = typeof detail === 'string'
-      ? detail
-      : Array.isArray(detail)
-        ? detail.map((e: { loc?: string[]; msg?: string }) => e.msg ?? JSON.stringify(e)).join('; ')
-        : 'Request failed';
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, detailMessage(detail), detail);
   }
   if (res.status === 204) return undefined as T;
   return res.json();
+}
+
+/** For bodies that are not JSON (an upload, a ZIP download, an image):
+ *  same base URL, same one-shot token refresh on 401, the raw Response back
+ *  on success, ApiError (with the parsed detail) on failure. */
+async function requestRaw(path: string, token: string, init: RequestInit = {}, retried = false): Promise<Response> {
+  const res = await fetch(`${getConfig().apiUrl}${path}`, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 401 && !retried) {
+    try {
+      await refreshAccessToken();
+    } catch {
+      clearStore();
+      onAuthFailure?.();
+      throw new ApiError(401, i18n.t('errors:sessionExpired'));
+    }
+    const fresh = getTokens();
+    return requestRaw(path, fresh?.access ?? token, init, true);
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new ApiError(res.status, detailMessage(body.detail), body.detail);
+  }
+  return res;
 }
 
 function authHeaders(token: string): Record<string, string> {
@@ -145,10 +182,111 @@ export interface RegistrationTokenOut {
   company_id: string | null; location_id: string | null; group_id: string | null;
 }
 
+/** The account's own identity values; null means "use the theme's". */
+export interface BrandingOverrides {
+  brand_name: string | null;
+  logo_data_url: string | null;
+  accent_color: string | null;
+}
+
+/** What the active uploaded theme contributes to the identity. */
+export interface BrandingThemeInfo {
+  id: string;
+  name: string;
+  brand_name: string;
+  accent_color: string;
+  /** Relative to the API root; null when the theme has no logo. */
+  logo_url: string | null;
+}
+
+/** The effective identity: overrides, then the active theme, then the
+ *  built-in theme. The last three fields are absent from older servers. */
 export interface BrandingConfig {
   brand_name: string;
+  /** The override logo only (a data URL). */
   logo_data_url: string | null;
   accent_color: string;
+  /** The logo to show: a data URL, a URL relative to the API root, or null. */
+  logo_url?: string | null;
+  overrides?: BrandingOverrides;
+  theme?: BrandingThemeInfo | null;
+}
+
+export interface ThemeIssue {
+  file: string;
+  code: string;
+  message: string;
+  line: number | null;
+}
+
+export interface ThemePreview {
+  src: string;
+  caption?: string | null;
+  theme?: string | null;
+  target?: string | null;
+}
+
+/** The manifest as the server validated it (python field names). */
+export interface ThemeManifest {
+  description?: string;
+  preview?: ThemePreview[];
+  targets?: string[];
+  themes?: string[];
+  logo?: string | null;
+  created_at?: string;
+  author?: { name: string; url?: string | null };
+  brand?: { name: string; accent: string };
+}
+
+/** Plain colour values per scheme, keyed by token name ('--accent'...). */
+export type ThemeSwatch = Record<'dark' | 'light', Record<string, string>>;
+
+export interface ThemeOut {
+  id: string;
+  theme_key: string;
+  name: string;
+  version: string;
+  author_name: string;
+  schema_version: number;
+  surface_version: number;
+  validated_surface: number;
+  checksum: string;
+  total_bytes: number;
+  archive_bytes: number;
+  is_active: boolean;
+  created_by_id: string | null;
+  created_at: string;
+  updated_at: string;
+  manifest: ThemeManifest;
+  /** Relative to the API root; append an archive path. */
+  asset_base: string;
+  swatch: ThemeSwatch;
+  invalid_at?: string | null;
+  invalid_issues?: ThemeIssue[] | null;
+}
+
+export interface BuiltinThemeOut {
+  theme_key: string;
+  name: string;
+  version: string;
+  author_name: string;
+  description: string;
+  swatch: ThemeSwatch;
+  is_active: boolean;
+}
+
+export interface ThemeListOut {
+  themes: ThemeOut[];
+  builtin: BuiltinThemeOut;
+  usage: { count: number; bytes: number };
+  limits: { max_themes: number; max_bytes: number; max_archive_bytes: number };
+  surface: number;
+}
+
+export interface ThemeUploadOut {
+  theme: ThemeOut;
+  ignored: string[];
+  replaced: boolean;
 }
 
 export interface TurnCredentials {
@@ -330,13 +468,50 @@ export const api = {
       }),
   },
   branding: {
-    get: () => request<BrandingConfig>('/branding'),
-    update: (token: string, data: Partial<Omit<BrandingConfig, 'updated_at'>>) =>
+    /** Public. `accountId` picks the account; without it the server uses the
+     *  oldest one, which is what the sign-in page of a single-tenant install
+     *  shows. */
+    get: (accountId?: string | null) =>
+      request<BrandingConfig>(
+        accountId ? `/branding?account=${encodeURIComponent(accountId)}` : '/branding',
+      ),
+    /** An empty string clears an override, so the field follows the theme. */
+    update: (token: string, data: Partial<Record<'brand_name' | 'logo_data_url' | 'accent_color', string | null>>) =>
       request<BrandingConfig>('/branding', {
         method: 'POST',
         headers: authHeaders(token),
         body: JSON.stringify(data),
       }),
+  },
+  themes: {
+    list: (token: string) =>
+      request<ThemeListOut>('/themes', { headers: authHeaders(token) }),
+    /** Multipart upload of a theme ZIP. A rejected theme throws ApiError with
+     *  status 422 and detail `{ code: 'theme_rejected', issues }`. */
+    upload: async (token: string, file: File | Blob, name = 'theme.zip') => {
+      const form = new FormData();
+      form.append('file', file, name);
+      const res = await requestRaw('/themes', token, { method: 'POST', body: form });
+      return res.json() as Promise<ThemeUploadOut>;
+    },
+    activate: (token: string, id: string) =>
+      request<ThemeOut>(`/themes/${encodeURIComponent(id)}/activate`, {
+        method: 'POST', headers: authHeaders(token),
+      }),
+    deactivate: (token: string, id: string) =>
+      request<ThemeOut>(`/themes/${encodeURIComponent(id)}/deactivate`, {
+        method: 'POST', headers: authHeaders(token),
+      }),
+    remove: (token: string, id: string) =>
+      request<void>(`/themes/${encodeURIComponent(id)}`, {
+        method: 'DELETE', headers: authHeaders(token),
+      }),
+    /** The example theme ZIP, generated by the server. */
+    template: async (token: string) => (await requestRaw('/themes/template', token)).blob(),
+    /** A theme asset by its path relative to the API root. An inactive
+     *  theme's assets need the bearer token, which an <img> cannot send. */
+    asset: async (token: string, relativePath: string) =>
+      (await requestRaw(`/${relativePath.replace(/^\/+/, '')}`, token)).blob(),
   },
   apiKeys: {
     list: (token: string) =>

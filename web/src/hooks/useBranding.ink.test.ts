@@ -52,3 +52,38 @@ describe('applyBranding accent ink', () => {
     expect(contrast(hex, ink)).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe('applyBranding with the override layer', () => {
+  const theme = { id: 't', name: 'Ocean', brand_name: 'Ocean', accent_color: '#1166cc', logo_url: null };
+  const none = { brand_name: null, logo_data_url: null, accent_color: null };
+
+  it('leaves a theme-supplied accent to the theme stylesheet', () => {
+    // Writing it inline would flatten the theme's separate dark and light accents.
+    applyBranding({ brand_name: 'Ocean', logo_data_url: null, accent_color: '#1166cc', overrides: none, theme });
+    expect(root.style.getPropertyValue('--accent')).toBe('');
+  });
+
+  it('writes an overriding accent inline, beating the theme', () => {
+    applyBranding({
+      brand_name: 'Ocean', logo_data_url: null, accent_color: '#e63946',
+      overrides: { ...none, accent_color: '#e63946' }, theme,
+    });
+    expect(root.style.getPropertyValue('--accent')).toBe('#e63946');
+  });
+
+  it('an explicit default teal still overrides a theme', () => {
+    applyBranding({
+      brand_name: 'Ocean', logo_data_url: null, accent_color: '#22c5b0',
+      overrides: { ...none, accent_color: '#22c5b0' }, theme,
+    });
+    expect(root.style.getPropertyValue('--accent')).toBe('#22c5b0');
+  });
+
+  it('with no theme, our own teal stands aside even when set explicitly', () => {
+    applyBranding({
+      brand_name: 'PeerDesk', logo_data_url: null, accent_color: '#22c5b0',
+      overrides: { ...none, accent_color: '#22c5b0' }, theme: null,
+    });
+    expect(root.style.getPropertyValue('--accent')).toBe('');
+  });
+});

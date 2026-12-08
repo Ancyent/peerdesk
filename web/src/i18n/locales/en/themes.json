@@ -1,0 +1,88 @@
+{
+  "title": "Appearance",
+  "back": "Back",
+  "gallery": {
+    "heading": "Themes",
+    "intro": "A theme changes colours, fonts and the look of buttons, fields and machine cards for everyone in this account. Themes contain no code.",
+    "loading": "Loading themes…",
+    "loadFailed": "Could not load themes",
+    "usage": "{{count}} of {{max}} themes · {{used}} of {{maxBytes}} used",
+    "builtinBadge": "Built-in",
+    "activeBadge": "Active",
+    "invalidBadge": "Needs an update",
+    "meta": "v{{version}} · {{author}}",
+    "open": "Details for {{name}}",
+    "empty": "No uploaded themes yet. Download the example template to start one."
+  },
+  "actions": {
+    "downloadTemplate": "Download example template",
+    "activate": "Activate",
+    "delete": "Delete",
+    "close": "Close"
+  },
+  "upload": {
+    "dropHint": "Drop a theme ZIP here, or",
+    "choose": "choose a file",
+    "limit": "ZIP archive, at most {{size}}",
+    "uploading": "Uploading and validating…",
+    "notZip": "Choose a .zip file",
+    "tooLarge": "The archive is larger than {{size}}",
+    "rejected": "The theme was not installed. Fix these problems and upload it again:",
+    "line": "line {{line}}",
+    "installed": "Theme \"{{name}}\" installed",
+    "replaced": "Theme \"{{name}}\" updated",
+    "replacedActive": "Theme \"{{name}}\" updated; the new version is live",
+    "ignored": "Not part of the theme, not stored: {{files}}",
+    "failed": "Upload failed"
+  },
+  "detail": {
+    "tabs": {
+      "web": "Web",
+      "appViewer": "Session",
+      "desktop": "Desktop"
+    },
+    "previewsLabel": "Screenshots",
+    "noPreviews": "This theme has no screenshots for this view.",
+    "authorImage": "Screenshot supplied by the theme's author",
+    "generated": "Generated from the colours this theme actually applies",
+    "previous": "Previous screenshot",
+    "next": "Next screenshot",
+    "slide": "{{index}} of {{total}}",
+    "imageFailed": "Could not load this screenshot",
+    "provenance": "Provenance",
+    "installed": "Installed {{date}}",
+    "updated": "Updated {{date}}",
+    "checksum": "Checksum {{checksum}}",
+    "surface": "Validated for theme surface {{surface}}",
+    "size": "Size {{size}}",
+    "builtinProvenance": "Ships with this server. Cannot be deleted.",
+    "invalidTitle": "This theme no longer passes validation on this server",
+    "invalidBody": "It was switched off automatically when the server was updated. Upload a fixed version to use it again."
+  },
+  "notify": {
+    "activated": "Theme \"{{name}}\" is now active",
+    "activateFailed": "Could not activate the theme",
+    "reverted": "Back to the default theme",
+    "revertFailed": "Could not revert to the default theme",
+    "deleted": "Theme \"{{name}}\" deleted",
+    "deleteFailed": "Could not delete the theme",
+    "templateFailed": "Could not download the template"
+  },
+  "confirmDelete": {
+    "title": "Delete theme?",
+    "message": "\"{{name}}\" will be removed from this account.",
+    "messageActive": "\"{{name}}\" will be removed from this account. It is active, so everyone goes back to the default theme.",
+    "confirm": "Delete",
+    "cancel": "Cancel"
+  },
+  "escape": {
+    "heading": "If a theme breaks a page",
+    "body": "Add ?theme=off to the address to load the web app without the theme, in this tab only. Open a page with ?theme=on to bring it back.",
+    "example": "For this page:",
+    "turnOff": "Turn the theme off in this tab",
+    "offNotice": "The theme is off in this tab (?theme=off).",
+    "turnOn": "Turn it back on",
+    "revert": "Revert to default theme",
+    "revertHint": "Switches the whole account back to the built-in theme."
+  }
+}

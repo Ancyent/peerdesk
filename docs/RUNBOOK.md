@@ -424,6 +424,17 @@ together and restore them together: a database without the volume serves
 themes whose files 404, and a volume without the database holds files nothing
 references.
 
+Restore the database before the api container starts. At startup the API
+moves theme directories that no row points at into `.orphaned/` on the volume
+(after an hour of age), and deletes them from there after 7 days. If the API
+did start against the wrong or an empty database, every theme lands in
+`.orphaned/` as `<account>--<key>--<suffix>`: stop the API, restore the
+database, and move each directory back to `<account>/<key>` before starting it
+again. At the same startup, themes validated against an older theme surface
+are checked again; one that no longer passes is deactivated and marked
+invalid (the Appearance page lists the reasons), and the built-in look takes
+its place until a corrected package is uploaded.
+
 A self-built client and an official client are separate trust domains. Each
 verifies updates against the public key baked into it at build time, so a
 self-built client cannot be updated to an official release, and an official

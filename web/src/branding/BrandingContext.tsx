@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type BrandingConfig } from '../api/client';
 import { applyBranding, DEFAULT_BRANDING as DEFAULT } from '../hooks/useBranding';
 
@@ -9,27 +9,47 @@ import { applyBranding, DEFAULT_BRANDING as DEFAULT } from '../hooks/useBranding
 
 export const BrandingContext = createContext<BrandingConfig>(DEFAULT);
 
+/** Reload the branding, for an account or (undefined) the one last asked
+ *  for. Branding is public, so this works before sign-in as well. */
+type Reload = (accountId?: string | null) => Promise<void>;
+
+const ReloadContext = createContext<Reload>(async () => {});
+
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const [branding, setBranding] = useState<BrandingConfig>(DEFAULT);
+  const account = useRef<string | null>(null);
+  // Only the latest request may land: switching accounts quickly must not let
+  // a slow answer for the previous account overwrite the current one.
+  const seq = useRef(0);
 
-  useEffect(() => {
-    api.branding.get()
-      .then(b => {
-        setBranding(b);
-        applyBranding(b);
-      })
-      .catch(() => {
-        applyBranding(DEFAULT);
-      });
+  const reload = useCallback<Reload>(async (accountId) => {
+    if (accountId !== undefined) account.current = accountId;
+    const mine = ++seq.current;
+    try {
+      const b = await api.branding.get(account.current);
+      if (mine !== seq.current) return;
+      setBranding(b);
+      applyBranding(b);
+    } catch {
+      if (mine === seq.current) applyBranding(DEFAULT);
+    }
   }, []);
 
+  useEffect(() => { void reload(); }, [reload]);
+
   return (
-    <BrandingContext.Provider value={branding}>
-      {children}
-    </BrandingContext.Provider>
+    <ReloadContext.Provider value={reload}>
+      <BrandingContext.Provider value={branding}>
+        {children}
+      </BrandingContext.Provider>
+    </ReloadContext.Provider>
   );
 }
 
 export function useBrandingContext(): BrandingConfig {
   return useContext(BrandingContext);
+}
+
+export function useBrandingReload(): Reload {
+  return useContext(ReloadContext);
 }

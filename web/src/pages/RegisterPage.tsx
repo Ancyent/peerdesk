@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/useAuth';
 import { localizeError } from '../api/errors';
 import { useBrandingContext } from '../branding/BrandingContext';
+import { brandLogo } from '../hooks/useBranding';
 import { InlineError } from '@pd/ui';
 
 interface Props {
@@ -12,7 +13,10 @@ interface Props {
 export function RegisterPage({ onGoLogin }: Props) {
   const { t } = useTranslation('auth');
   const { register } = useAuth();
-  const { brand_name, logo_data_url } = useBrandingContext();
+  const branding = useBrandingContext();
+  const { brand_name } = branding;
+  // The override logo, else the active theme's, else null for the built-in mark.
+  const logo_data_url = brandLogo(branding);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

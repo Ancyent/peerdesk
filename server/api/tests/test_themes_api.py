@@ -286,6 +286,11 @@ async def test_slow_validation_does_not_block_other_requests(auth_client, monkey
     assert (await pending).status_code == 201
 
 
+async def _no_maintenance(_session_factory):
+    """Startup maintenance needs the production database; tested on its own
+    in test_theme_maintenance.py."""
+
+
 async def test_startup_sweeps_the_theme_volume(monkeypatch):
     import main
     import release_cache
@@ -293,6 +298,7 @@ async def test_startup_sweeps_the_theme_volume(monkeypatch):
     swept = []
     monkeypatch.setattr(theme_store, "sweep", lambda: swept.append(True))
     monkeypatch.setattr(release_cache, "mirrors_github", lambda: False)
+    monkeypatch.setattr(main.theme_maintenance, "run_startup_maintenance", _no_maintenance)
     async with main.lifespan(main.app):
         pass
     assert swept == [True]
@@ -307,6 +313,7 @@ async def test_a_broken_volume_does_not_stop_startup(monkeypatch):
 
     monkeypatch.setattr(theme_store, "sweep", broken)
     monkeypatch.setattr(release_cache, "mirrors_github", lambda: False)
+    monkeypatch.setattr(main.theme_maintenance, "run_startup_maintenance", _no_maintenance)
     async with main.lifespan(main.app):
         pass
 
