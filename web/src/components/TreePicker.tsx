@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '@pd/ui';
 import { useAuth } from '../auth/useAuth';
@@ -25,7 +25,7 @@ const field: CSSProperties = {
 const searchInput: CSSProperties = {
   width: '100%', boxSizing: 'border-box', padding: '7px 10px', fontSize: 12,
   border: '1px solid var(--border-dim)', borderRadius: 5,
-  background: 'var(--bg-surface)', color: 'var(--text-1)', outline: 'none',
+  background: 'var(--bg-surface)', color: 'var(--text-1)',
 };
 const icon: Record<PickerNode['type'], string> = { company: '🏢', location: '📍', group: '📁' };
 
@@ -38,7 +38,12 @@ export function TreePicker({ value, onChange, disabled }: Props) {
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState('');
+  // Index of the highlighted option: 0 is "no placement", then the shown nodes.
+  const [active, setActive] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const optionId = (i: number) => `${listId}-opt-${i}`;
 
   // Shared by every load below so a failed request always tells the user
   // something went wrong instead of quietly rendering an empty tree, which
@@ -79,24 +84,86 @@ export function TreePicker({ value, onChange, disabled }: Props) {
     const onDown = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
   }, [open]);
 
-  const pick = (node: PickerNode | null) => { onChange(node); setOpen(false); setQuery(''); };
-
   const shown = filterNodes(nodes, query);
+  const options: (PickerNode | null)[] = [null, ...nodes.filter(n => shown.has(n.key))];
+  const current = Math.min(active, options.length - 1);
   const label = value ? value.path.join(' / ') : t('organization:picker.noPlacement');
+
+  // Keep the highlighted option in view while arrowing through a long list.
+  useEffect(() => {
+    if (!open) return;
+    document.getElementById(optionId(current))?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, current]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pick = (node: PickerNode | null) => {
+    onChange(node); setOpen(false); setQuery('');
+    triggerRef.current?.focus();
+  };
+
+  const openPicker = () => {
+    if (disabled) return;
+    if (open) { setOpen(false); return; }
+    // Start on the current choice, so Enter straight away keeps it.
+    const at = value ? nodes.findIndex(n => n.key === value.key) : -1;
+    setActive(at >= 0 ? at + 1 : 0);
+    setOpen(true);
+  };
+
+  // The search field is a combobox: focus stays in it while the arrow keys
+  // move the highlight through the listbox and Enter picks.
+  const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') setActive(Math.min(current + 1, options.length - 1));
+    else if (e.key === 'ArrowUp') setActive(Math.max(current - 1, 0));
+    else if (e.key === 'PageDown') setActive(Math.min(current + 8, options.length - 1));
+    else if (e.key === 'PageUp') setActive(Math.max(current - 8, 0));
+    else if (e.key === 'Enter') pick(options[current]);
+    else return;
+    e.preventDefault();
+  };
+
+  const option = (node: PickerNode | null, i: number) => {
+    const selected = node ? value?.key === node.key : value === null;
+    const highlighted = i === current;
+    return (
+      <div key={node?.key ?? '__none__'} id={optionId(i)} role="option" aria-selected={selected}
+        onClick={() => pick(node)}
+        onMouseMove={() => { if (!highlighted) setActive(i); }}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 6,
+          padding: '6px 10px', paddingLeft: 10 + (node?.depth ?? 0) * 16, fontSize: 12,
+          borderRadius: 5, cursor: 'pointer',
+          color: selected ? 'var(--accent)' : 'var(--text-2)',
+          fontWeight: selected ? 500 : 400,
+          background: selected ? 'var(--bg-active)' : highlighted ? 'var(--bg-hover)' : 'transparent',
+          boxShadow: highlighted ? 'inset 0 0 0 1px var(--accent)' : 'none',
+        }}>
+        {node && <span aria-hidden style={{ flexShrink: 0 }}>{icon[node.type]}</span>}
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {node ? node.name : t('organization:picker.noPlacement')}
+        </span>
+      </div>
+    );
+  };
 
   return (
     <div ref={wrapRef} style={{ position: 'relative', flex: 1, minWidth: 180 }}>
-      <button type="button" onClick={() => !disabled && setOpen(o => !o)} disabled={disabled}
+      <button type="button" ref={triggerRef} onClick={openPicker} disabled={disabled}
+        aria-haspopup="listbox" aria-expanded={open}
+        aria-label={t('organization:picker.triggerLabel', { value: label })}
         style={{ ...field, opacity: disabled ? 0.5 : 1, cursor: disabled ? 'not-allowed' : 'pointer' }}>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           color: value ? 'var(--text-1)' : 'var(--text-3)' }}>{label}</span>
-        <span style={{ color: 'var(--text-3)', fontSize: 10, flexShrink: 0 }}>▾</span>
+        <span aria-hidden style={{ color: 'var(--text-3)', fontSize: 10, flexShrink: 0 }}>▾</span>
       </button>
 
       {open && (
@@ -106,37 +173,24 @@ export function TreePicker({ value, onChange, disabled }: Props) {
           borderRadius: 8, boxShadow: '0 8px 24px rgba(0,0,0,0.35)', overflow: 'hidden',
         }}>
           <div style={{ padding: 8, borderBottom: '1px solid var(--border-dim)' }}>
-            <input autoFocus value={query} onChange={e => setQuery(e.target.value)}
+            <input autoFocus value={query}
+              onChange={e => { setQuery(e.target.value); setActive(e.target.value.trim() ? 1 : 0); }}
+              onKeyDown={onSearchKeyDown}
+              role="combobox" aria-expanded aria-controls={listId} aria-autocomplete="list"
+              aria-activedescendant={optionId(current)}
+              aria-label={t('organization:picker.searchLabel')}
               placeholder={t('organization:picker.search')} style={searchInput} />
           </div>
           <div style={{ maxHeight: 260, overflow: 'auto', padding: 4 }}>
-            <div onClick={() => pick(null)}
-              style={{ padding: '6px 10px', fontSize: 12, borderRadius: 5, cursor: 'pointer',
-                color: value === null ? 'var(--accent)' : 'var(--text-2)',
-                background: value === null ? 'var(--bg-active)' : 'transparent' }}>
-              {t('organization:picker.noPlacement')}
+            <div id={listId} role="listbox" aria-label={t('organization:picker.searchLabel')}>
+              {options.map((n, i) => option(n, i))}
             </div>
             {loading && <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-3)' }}>{t('organization:picker.loading')}</div>}
             {!loading && loaded && nodes.length === 0 && (
               <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-3)' }}>{t('organization:picker.noOrganizations')}</div>
             )}
-            {nodes.filter(n => shown.has(n.key)).map(n => {
-              const selected = value?.key === n.key;
-              return (
-                <div key={n.key} onClick={() => pick(n)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 6,
-                    padding: '6px 10px', paddingLeft: 10 + n.depth * 16, fontSize: 12,
-                    borderRadius: 5, cursor: 'pointer',
-                    color: selected ? 'var(--accent)' : 'var(--text-2)',
-                    fontWeight: selected ? 500 : 400,
-                    background: selected ? 'var(--bg-active)' : 'transparent' }}>
-                  <span style={{ flexShrink: 0 }}>{icon[n.type]}</span>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.name}</span>
-                </div>
-              );
-            })}
-            {!loading && loaded && query.trim() && !nodes.some(n => shown.has(n.key)) && (
-              <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-3)' }}>{t('organization:picker.noResults')}</div>
+            {!loading && loaded && query.trim() && options.length === 1 && (
+              <div role="status" style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-3)' }}>{t('organization:picker.noResults')}</div>
             )}
           </div>
         </div>
