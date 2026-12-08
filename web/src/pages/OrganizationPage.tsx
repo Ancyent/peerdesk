@@ -6,6 +6,8 @@ import { api, type MachineOut } from '../api/client';
 import { localizeError } from '../api/errors';
 import { type OrgNode } from '../components/OrgTree';
 import { MachineCard } from '../components/MachineCard';
+import { MACHINE_GRID } from '../components/machineGrid';
+import { PageHeader } from '../components/PageHeader';
 
 interface Props {
   onConnect: (machine: MachineOut) => void;
@@ -17,12 +19,16 @@ export function OrganizationPage({ onConnect, orgNode }: Props) {
   const { accessToken } = useAuth();
   const { notify } = useNotify();
   const [machines, setMachines] = useState<MachineOut[]>([]);
+  // `machines` starts empty, so without this the empty state flashed while
+  // the first request was still in flight.
+  const [loading, setLoading] = useState(true);
 
   const load = () => {
     if (!accessToken) return;
     api.machines.list(accessToken)
       .then(setMachines)
-      .catch((e) => notify.error(t('notify:loadFailed'), { detail: localizeError(e) }));
+      .catch((e) => notify.error(t('notify:loadFailed'), { detail: localizeError(e) }))
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => { load(); }, [accessToken]);
@@ -50,15 +56,17 @@ export function OrganizationPage({ onConnect, orgNode }: Props) {
 
   return (
     <div style={{ padding: '20px 24px', maxWidth: 900, minHeight: '100%' }}>
-      <h2 style={{ margin: '0 0 16px', fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>
-        {orgNode.type === 'all' ? t('organization:page.allMachines') : t('organization:page.machinesCount', { count: filtered.length })}
-      </h2>
-      {filtered.length === 0 ? (
+      <PageHeader
+        title={orgNode.type === 'all' ? t('organization:page.allMachines') : t('organization:page.machinesCount', { count: filtered.length })}
+      />
+      {loading ? (
+        <p role="status" style={{ color: 'var(--text-3)' }}>{t('organization:page.loading')}</p>
+      ) : filtered.length === 0 ? (
         <div style={{ padding: 32, border: '1px dashed var(--border)', borderRadius: 8, textAlign: 'center', color: 'var(--text-3)' }}>
           {t('organization:page.empty')}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={MACHINE_GRID}>
           {filtered.map(m => <MachineCard key={m.id} machine={m} onConnect={onConnect} onForget={handleForget} />)}
         </div>
       )}

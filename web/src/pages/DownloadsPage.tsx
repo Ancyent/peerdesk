@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { useNotify } from '@pd/ui';
+import { Button, Input, useNotify } from '@pd/ui';
+import { PageHeader } from '../components/PageHeader';
 import { useAuth } from '../auth/useAuth';
 import { api, ApiError, type RegistrationTokenOut, type Release, type ReleaseAsset } from '../api/client';
 import { localizeError } from '../api/errors';
@@ -15,6 +16,9 @@ type Asset = ReleaseAsset;
 
 const card: React.CSSProperties = { border: '1px solid var(--border-dim)', borderRadius: 10, padding: 18, background: 'var(--bg-surface)' };
 const h: React.CSSProperties = { fontSize: 13, fontWeight: 600, color: 'var(--text-1)', marginBottom: 8 };
+// A choice in a row of options (OS, distro, install mode): the kit's primary
+// skin when chosen, secondary otherwise.
+const choice = (padding: string, fontSize: number) => ({ padding, fontSize, borderRadius: 6, fontWeight: 400 });
 
 export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: OsId) => void }) {
   const { t } = useTranslation('downloads');
@@ -33,6 +37,8 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
   const [pw, setPw] = useState('');
   const [mode, setMode] = useState<InstallMode>('auto');
   const [machineName, setMachineName] = useState('');
+  const machineNameId = useId();
+  const passwordId = useId();
 
   useEffect(() => {
     // Our own API mirrors GitHub releases. Calling api.github.com from the
@@ -93,39 +99,43 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
   );
 
   return (
-    <div style={{ padding: '24px', maxWidth: 760, minHeight: '100%' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 6 }}>
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>{t('downloads:page.title')}</h2>
-        {release && (
+    <div style={{ padding: '20px 24px', maxWidth: 760, minHeight: '100%' }}>
+      <PageHeader
+        title={t('downloads:page.title')}
+        meta={release && (
           <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', background: 'var(--green-bg)', border: '1px solid var(--green-glow)', borderRadius: 20, padding: '2px 10px' }}>
             {release.tag_name}
           </span>
         )}
-      </div>
-      <p style={{ margin: '0 0 20px', fontSize: 13, color: 'var(--text-2)' }}>
-        {/* `||`, not `??`: a manifest can carry html_url as an empty string, not
-            just as a missing key. A locally built release has no release page at
-            all, and even the GitHub mirror stores `rel.get("html_url", "")`. `??`
-            passes "" straight through and renders href="", which reloads the
-            current page instead of opening the releases list. */}
-        <a href={release?.html_url || releasesUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>
-          {t('downloads:page.allReleasesLink')}
-        </a>
-      </p>
+        // `||`, not `??`: a manifest can carry html_url as an empty string, not
+        // just as a missing key. A locally built release has no release page at
+        // all, and even the GitHub mirror stores `rel.get("html_url", "")`. `??`
+        // passes "" straight through and renders href="", which reloads the
+        // current page instead of opening the releases list.
+        subtitle={
+          <a href={release?.html_url || releasesUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>
+            {t('downloads:page.allReleasesLink')}
+          </a>
+        }
+      />
 
       <div style={{ ...card, marginBottom: 16 }}>
         {!token ? (
           <>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 500, marginBottom: 6, color: 'var(--text-2)' }}>{t('downloads:page.tokenLabel')}</label>
-            <input value={machineName} onChange={e => setMachineName(e.target.value)}
-              placeholder={t('downloads:page.machineNamePlaceholder')}
-              style={{ width: '100%', boxSizing: 'border-box', marginBottom: 8, padding: '8px 12px', fontSize: 13, border: '1px solid var(--border-dim)', borderRadius: 6, background: 'var(--bg-surface)', color: 'var(--text-1)', outline: 'none' }} />
+            {/* The card's heading; the name field below gets its own label. */}
+            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 6, color: 'var(--text-2)' }}>{t('downloads:page.tokenLabel')}</div>
+            <label htmlFor={machineNameId} className="pd-sr-only">{t('downloads:page.machineNameLabel')}</label>
+            <div style={{ marginBottom: 8 }}>
+              <Input id={machineNameId} value={machineName} onChange={setMachineName}
+                placeholder={t('downloads:page.machineNamePlaceholder')} autoComplete="off"
+                style={{ padding: '8px 12px', fontSize: 13, borderRadius: 6, background: 'var(--bg-surface)' }} />
+            </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <TreePicker value={placement} onChange={setPlacement} disabled={!accessToken} />
-              <button onClick={generate} disabled={generating || !accessToken}
-                style={{ padding: '8px 18px', background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 6, fontSize: 14, fontWeight: 500, cursor: accessToken ? 'pointer' : 'not-allowed', opacity: accessToken ? 1 : 0.5 }}>
+              <Button onClick={generate} disabled={generating || !accessToken}
+                style={{ padding: '8px 18px', borderRadius: 6, fontSize: 14, fontWeight: 500 }}>
                 {generating ? t('downloads:page.generating') : t('downloads:page.generateToken')}
-              </button>
+              </Button>
             </div>
             <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--text-3)' }}>{t('downloads:page.tokenHint')}</p>
           </>
@@ -135,9 +145,9 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
               <div style={{ fontFamily: 'monospace', fontSize: 22, fontWeight: 700, letterSpacing: 3, color: 'var(--green)' }}>{token.token}</div>
               <div style={{ fontSize: 12, color: 'var(--green)' }}>{secondsLeft > 0 ? t('downloads:page.expiresIn', { time: fmt(secondsLeft) }) : t('downloads:page.expired')} · {t('downloads:page.usedOnce')}</div>
             </div>
-            <button onClick={() => setToken(null)} style={{ padding: '6px 14px', fontSize: 12, border: '1px solid var(--border-dim)', borderRadius: 6, background: 'var(--bg-hover)', cursor: 'pointer', color: 'var(--text-2)' }}>
+            <Button variant="secondary" onClick={() => setToken(null)} style={{ padding: '6px 14px', fontSize: 12, borderRadius: 6, color: 'var(--text-2)' }}>
               {t('downloads:page.anotherToken')}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -155,18 +165,13 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
 
       {state === 'ok' && release && (
         <>
-          <div style={{ display: 'flex', gap: 4, marginBottom: 12 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 12 }}>
             {OS_TABS.map(tab => (
-              <button key={tab.id} disabled={!tab.enabled} onClick={() => tab.enabled && onOsChange(tab.id)}
-                style={{
-                  padding: '6px 16px', fontSize: 13, borderRadius: 6, cursor: tab.enabled ? 'pointer' : 'not-allowed',
-                  background: os === tab.id ? 'var(--accent)' : 'var(--bg-hover)',
-                  color: os === tab.id ? 'var(--accent-ink)' : 'var(--text-2)',
-                  border: os === tab.id ? 'none' : '1px solid var(--border-dim)',
-                  opacity: tab.enabled ? 1 : 0.5,
-                }}>
+              <Button key={tab.id} variant={os === tab.id ? 'primary' : 'secondary'} aria-pressed={os === tab.id}
+                disabled={!tab.enabled} onClick={() => tab.enabled && onOsChange(tab.id)}
+                style={{ ...choice('6px 16px', 13), ...(os === tab.id ? {} : { color: 'var(--text-2)' }) }}>
                 {t(tab.label)}
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -181,15 +186,11 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
                 {isLinux && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {LINUX_DISTROS.map(x => (
-                      <button key={x.id} onClick={() => setDistro(x.id)}
-                        style={{
-                          padding: '5px 14px', fontSize: 12, borderRadius: 5, cursor: 'pointer',
-                          background: distro === x.id ? 'var(--accent)' : 'var(--bg-hover)',
-                          color: distro === x.id ? 'var(--accent-ink)' : 'var(--text-2)',
-                          border: distro === x.id ? 'none' : '1px solid var(--border-dim)',
-                        }}>
+                      <Button key={x.id} variant={distro === x.id ? 'primary' : 'secondary'} aria-pressed={distro === x.id}
+                        onClick={() => setDistro(x.id)}
+                        style={{ ...choice('5px 14px', 12), ...(distro === x.id ? {} : { color: 'var(--text-2)' }) }}>
                         {t(x.label)}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 )}
@@ -223,25 +224,26 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
                   <div>
                     <div style={h}>{t('downloads:page.deploy')}</div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
-                      <input
-                        value={pw}
-                        onChange={(e) => setPw(e.target.value)}
-                        placeholder={t('downloads:page.passwordPlaceholder')}
-                        style={{ flex: '1 1 200px', minWidth: 160, padding: '7px 10px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border-dim)', background: 'var(--bg-hover)', color: 'var(--text-1)', outline: 'none' }}
-                      />
+                      <div style={{ flex: '1 1 200px', minWidth: 160 }}>
+                        <label htmlFor={passwordId} className="pd-sr-only">{t('downloads:page.passwordLabel')}</label>
+                        <Input
+                          id={passwordId}
+                          value={pw}
+                          onChange={setPw}
+                          placeholder={t('downloads:page.passwordPlaceholder')}
+                          autoComplete="off"
+                          style={{ padding: '7px 10px', fontSize: 12, borderRadius: 6 }}
+                        />
+                      </div>
                       {isLinux && (
                         <div style={{ display: 'flex', gap: 4 }}>
                           {(['auto', 'headless', 'gui'] as const).map((mo) => (
-                            <button key={mo} type="button" onClick={() => setMode(mo)}
+                            <Button key={mo} variant={mode === mo ? 'primary' : 'secondary'} aria-pressed={mode === mo}
+                              onClick={() => setMode(mo)}
                               title={mo === 'auto' ? t('downloads:page.modeAutoTitle') : mo === 'headless' ? t('downloads:page.modeHeadlessTitle') : t('downloads:page.modeGuiTitle')}
-                              style={{
-                                padding: '6px 12px', fontSize: 12, borderRadius: 5, cursor: 'pointer',
-                                background: mode === mo ? 'var(--accent)' : 'var(--bg-hover)',
-                                color: mode === mo ? 'var(--accent-ink)' : 'var(--text-2)',
-                                border: mode === mo ? 'none' : '1px solid var(--border-dim)',
-                              }}>
+                              style={{ ...choice('6px 12px', 12), ...(mode === mo ? {} : { color: 'var(--text-2)' }) }}>
                               {mo === 'auto' ? t('downloads:page.modeAuto') : mo === 'headless' ? t('downloads:page.modeHeadless') : t('downloads:page.modeGui')}
-                            </button>
+                            </Button>
                           ))}
                         </div>
                       )}

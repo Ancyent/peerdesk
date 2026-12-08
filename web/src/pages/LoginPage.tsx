@@ -4,7 +4,7 @@ import { useAuth } from '../auth/useAuth';
 import { localizeError } from '../api/errors';
 import { useBrandingContext } from '../branding/BrandingContext';
 import { brandLogo } from '../hooks/useBranding';
-import { InlineError } from '@pd/ui';
+import { Button, InlineError, Input } from '@pd/ui';
 
 interface Props {
   onGoRegister: () => void;
@@ -37,7 +37,7 @@ export function LoginPage({ onGoRegister }: Props) {
   };
 
   return (
-    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', minHeight:'100vh', gap:16 }}>
+    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', minHeight:'100vh', gap:16, padding:16, boxSizing:'border-box' }}>
       {/* A white-labelled deployment keeps its own logo, or its own name as
           text. The PeerDesk wordmark is only for un-branded deployments —
           putting it above someone else's product name would be wrong. */}
@@ -49,19 +49,20 @@ export function LoginPage({ onGoRegister }: Props) {
       }
       <p style={{ color:'var(--text-2)', margin:0 }}>{t('auth:login.subtitle')}</p>
       <InlineError>{error}</InlineError>
-      <form onSubmit={handleSubmit} style={{ display:'flex', flexDirection:'column', gap:12, width:300, background:'var(--bg-surface)', padding:24, borderRadius:10, border:'1px solid var(--border-dim)' }}>
-        <input type="email" placeholder={t('auth:fields.email')} value={email} onChange={e => setEmail(e.target.value)}
-          style={{ padding:'10px 12px', fontSize:15, borderRadius:6, border:'1px solid var(--border-dim)', background:'var(--bg-surface)', color:'var(--text-1)' }} required />
-        <input type="password" placeholder={t('auth:fields.password')} value={password} onChange={e => setPassword(e.target.value)}
-          style={{ padding:'10px 12px', fontSize:15, borderRadius:6, border:'1px solid var(--border-dim)', background:'var(--bg-surface)', color:'var(--text-1)' }} required />
+      <form onSubmit={handleSubmit} style={{ display:'flex', flexDirection:'column', gap:12, width:'min(300px, 100%)', boxSizing:'border-box', background:'var(--bg-surface)', padding:24, borderRadius:10, border:'1px solid var(--border-dim)' }}>
+        <Input type="email" label={t('auth:fields.email')} value={email} onChange={setEmail} autoComplete="email"
+          style={{ padding:'10px 12px', fontSize:15, borderRadius:6 }} />
+        <Input type="password" label={t('auth:fields.password')} value={password} onChange={setPassword} autoComplete="current-password"
+          style={{ padding:'10px 12px', fontSize:15, borderRadius:6 }} />
         <label style={{ display:'flex', alignItems:'center', gap:8, color:'var(--text-2)', fontSize:14, cursor:'pointer' }}>
           <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
           {t('auth:login.rememberMe')}
         </label>
-        <button type="submit" disabled={loading}
-          style={{ padding:10, fontSize:15, borderRadius:6, background:'var(--accent)', color: 'var(--accent-ink)', border:'none', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1 }}>
+        {/* The kit Input takes no `required`, so the button waits for both
+            fields instead of the browser's own validation. */}
+        <Button type="submit" disabled={loading || !email || !password} style={{ padding: 10, fontSize: 15, borderRadius: 6 }}>
           {loading ? t('auth:login.submitting') : t('auth:login.submit')}
-        </button>
+        </Button>
       </form>
       <p style={{ color:'var(--text-2)', fontSize:14, margin:0 }}>
         {t('auth:login.noAccount')}{' '}

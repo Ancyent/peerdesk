@@ -137,6 +137,19 @@ describe('MachineCard uninstalled label', () => {
   });
 });
 
+describe('MachineCard delete button', () => {
+  it('shows a delete icon, not a "more" ellipsis, and keeps its accessible name', () => {
+    const onDelete = vi.fn();
+    render(<MachineCard machine={MACHINE} onConnect={vi.fn()} onDelete={onDelete} />);
+    const btn = document.querySelector<HTMLButtonElement>('button[aria-label="Delete machine"]')!;
+    expect(btn).not.toBeNull();
+    expect(btn.textContent).not.toContain('···');
+    expect(btn.querySelector('svg[aria-hidden]')).not.toBeNull();
+    act(() => btn.click());
+    expect(onDelete).toHaveBeenCalledWith(MACHINE.id);
+  });
+});
+
 describe('MachineCard update policy', () => {
   it('shows the agent version', () => {
     render(<MachineCard machine={MACHINE} onConnect={vi.fn()} />);

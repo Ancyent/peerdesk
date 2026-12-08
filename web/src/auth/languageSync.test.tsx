@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { NotifyProvider } from '@pd/ui';
 import i18n from '../i18n';
 import { applyUserLanguage } from './AuthContext';
 
@@ -75,7 +76,7 @@ describe('SettingsPage language switcher write-through', () => {
 
   function mountSettingsPage() {
     const root = createRoot(container);
-    act(() => { root.render(<SettingsPage />); });
+    act(() => { root.render(<NotifyProvider><SettingsPage /></NotifyProvider>); });
     return root;
   }
 

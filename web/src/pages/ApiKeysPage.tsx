@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, useConfirm, useNotify, Modal, InlineError } from '@pd/ui';
+import { Button, Input, useConfirm, useNotify, Modal, InlineError } from '@pd/ui';
+import { PageHeader } from '../components/PageHeader';
 import { useAuth } from '../auth/useAuth';
 import { api, ApiError, type ApiKeyListOut } from '../api/client';
 import { localizeError } from '../api/errors';
@@ -36,6 +37,7 @@ export function ApiKeysPage({ onNavigateToMachines }: Props) {
   // a-time reality of the UI.
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const revealTitleId = useId();
+  const nameFieldId = useId();
 
   const load = () => {
     if (!accessToken) return;
@@ -123,20 +125,22 @@ export function ApiKeysPage({ onNavigateToMachines }: Props) {
 
   return (
     <div style={{ padding: '20px 24px', maxWidth: 700, minHeight: '100%' }}>
-      <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>{t('apikeys:title')}</h2>
-      <p style={{ margin: '0 0 20px', fontSize: 13, color: 'var(--text-2)' }}>
-        {t('apikeys:subtitle')}
-      </p>
+      <PageHeader title={t('apikeys:title')} subtitle={t('apikeys:subtitle')} />
 
       {/* Create form */}
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 20, padding: 16, background: 'var(--bg-surface)', borderRadius: 8, border: '1px solid var(--border-dim)' }}>
-        <input
-          value={newName}
-          onChange={e => setNewName(e.target.value)}
-          placeholder={t('apikeys:namePlaceholder')}
-          style={{ flex: 1, padding: '7px 12px', fontSize: 13, border: '1px solid var(--border-dim)', borderRadius: 6, background: 'var(--bg-hover)', color: 'var(--text-1)' }}
-          onKeyDown={e => e.key === 'Enter' && handleCreate()}
-        />
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 20, padding: 16, background: 'var(--bg-surface)', borderRadius: 8, border: '1px solid var(--border-dim)' }}>
+        <div className="pd-form-row-field">
+          <label htmlFor={nameFieldId} className="pd-sr-only">{t('apikeys:nameLabel')}</label>
+          <Input
+            id={nameFieldId}
+            value={newName}
+            onChange={setNewName}
+            placeholder={t('apikeys:namePlaceholder')}
+            autoComplete="off"
+            style={{ padding: '7px 12px', fontSize: 13 }}
+            onKeyDown={e => { if (e.key === 'Enter') void handleCreate(); }}
+          />
+        </div>
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-2)', whiteSpace: 'nowrap', cursor: 'pointer' }}>
           <input type="checkbox" checked={autoApprove} onChange={e => setAutoApprove(e.target.checked)} />
           {t('apikeys:autoApprove')}
@@ -156,16 +160,16 @@ export function ApiKeysPage({ onNavigateToMachines }: Props) {
           <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600, color: 'var(--green)' }}>
             ✓ {t('apikeys:created.notice')}
           </p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <code style={{ flex: 1, padding: '6px 10px', background: 'rgba(0,229,160,0.15)', borderRadius: 4, fontSize: 12, fontFamily: 'monospace', wordBreak: 'break-all', color: 'var(--text-1)' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <code style={{ flex: '1 1 220px', minWidth: 0, padding: '6px 10px', background: 'rgba(0,229,160,0.15)', borderRadius: 4, fontSize: 12, fontFamily: 'monospace', wordBreak: 'break-all', color: 'var(--text-1)' }}>
               {newKey}
             </code>
-            <button onClick={() => handleCopy('new', newKey)} style={{ padding: '6px 12px', fontSize: 12, background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+            <Button onClick={() => handleCopy('new', newKey)} style={{ padding: '6px 12px', fontSize: 12, borderRadius: 6 }}>
               {copiedId === 'new' ? t('apikeys:copied') : t('apikeys:copy')}
-            </button>
-            <button onClick={() => setNewKey(null)} style={{ padding: '6px 12px', fontSize: 12, background: 'var(--bg-hover)', color: 'var(--text-2)', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+            </Button>
+            <Button variant="secondary" onClick={() => setNewKey(null)} style={{ padding: '6px 12px', fontSize: 12, borderRadius: 6, color: 'var(--text-2)' }}>
               {t('apikeys:dismiss')}
-            </button>
+            </Button>
           </div>
           <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--text-2)' }}>
             {t('apikeys:created.deployLabel')} <code style={{ background: 'rgba(0,229,160,0.15)', padding: '2px 4px', borderRadius: 3, fontSize: 11, color: 'var(--text-1)' }}>
@@ -185,8 +189,8 @@ export function ApiKeysPage({ onNavigateToMachines }: Props) {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {keys.map(k => (
-          <div key={k.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'var(--bg-surface)', border: '1px solid var(--border-dim)', borderRadius: 8 }}>
-            <div style={{ flex: 1 }}>
+          <div key={k.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'var(--bg-surface)', border: '1px solid var(--border-dim)', borderRadius: 8 }}>
+            <div style={{ flex: '1 1 220px', minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{k.name}</span>
                 {k.auto_approve && (
@@ -219,15 +223,15 @@ export function ApiKeysPage({ onNavigateToMachines }: Props) {
               </div>
             </div>
             {revealedKeys[k.id] ? (
-              <button onClick={() => handleCopy(k.id, revealedKeys[k.id])} style={{ padding: '5px 10px', fontSize: 12, background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+              <Button onClick={() => handleCopy(k.id, revealedKeys[k.id])} style={{ padding: '5px 10px', fontSize: 12, borderRadius: 6 }}>
                 {copiedId === k.id ? t('apikeys:copied') : t('apikeys:copy')}
-              </button>
+              </Button>
             ) : (
-              <button onClick={() => openReveal(k)} style={{ padding: '5px 10px', fontSize: 12, background: 'var(--bg-hover)', color: 'var(--text-2)', border: '1px solid var(--border-dim)', borderRadius: 6, cursor: 'pointer' }}>
+              <Button variant="secondary" onClick={() => openReveal(k)} style={{ padding: '5px 10px', fontSize: 12, borderRadius: 6, color: 'var(--text-2)' }}>
                 {t('apikeys:reveal.action')}
-              </button>
+              </Button>
             )}
-            <button onClick={() => handleRevoke(k)} style={{ padding: '5px 10px', fontSize: 12, background: 'var(--red-bg)', color: 'var(--red)', border: '1px solid var(--red)', borderRadius: 6, cursor: 'pointer' }}>{t('apikeys:revoke')}</button>
+            <Button variant="secondary" onClick={() => handleRevoke(k)} style={{ padding: '5px 10px', fontSize: 12, borderRadius: 6, background: 'var(--red-bg)', color: 'var(--red)', borderColor: 'var(--red)' }}>{t('apikeys:revoke')}</Button>
           </div>
         ))}
       </div>
@@ -239,14 +243,14 @@ export function ApiKeysPage({ onNavigateToMachines }: Props) {
         <p style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 14, lineHeight: 1.5 }}>
           {t('apikeys:reveal.prompt')}
         </p>
-        <input
+        <Input
           type="password"
+          label={t('apikeys:reveal.password')}
           autoComplete="current-password"
           value={revealPassword}
-          onChange={e => setRevealPassword(e.target.value)}
-          placeholder={t('apikeys:reveal.password')}
-          style={{ width: '100%', boxSizing: 'border-box', padding: '7px 12px', fontSize: 13, border: '1px solid var(--border-dim)', borderRadius: 6, background: 'var(--bg-hover)', color: 'var(--text-1)' }}
-          onKeyDown={e => e.key === 'Enter' && !revealSubmitting && handleRevealSubmit()}
+          onChange={setRevealPassword}
+          style={{ padding: '7px 12px', fontSize: 13 }}
+          onKeyDown={e => { if (e.key === 'Enter' && !revealSubmitting) void handleRevealSubmit(); }}
         />
         <div style={{ marginTop: 8 }}>
           <InlineError>{revealError}</InlineError>

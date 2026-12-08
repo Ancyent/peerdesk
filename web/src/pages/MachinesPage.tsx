@@ -5,6 +5,8 @@ import { useAuth } from '../auth/useAuth';
 import { api, type MachineOut } from '../api/client';
 import { localizeError } from '../api/errors';
 import { MachineCard } from '../components/MachineCard';
+import { MACHINE_GRID } from '../components/machineGrid';
+import { PageHeader } from '../components/PageHeader';
 import { formatDate } from '../i18n/format';
 import { DEFAULT_INACTIVE_AFTER_DAYS, machineCategory, type MachineCategory } from '../machines/lifecycle';
 
@@ -213,23 +215,30 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
 
   return (
     <div style={{ padding: '20px 24px', maxWidth: 900, minHeight: '100%' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>{t('machines:page.title')}</h2>
-        <span style={{ fontSize: 12, color: 'var(--green)', background: 'var(--green-bg)', border: '1px solid var(--green-glow)', padding: '2px 8px', borderRadius: 10 }}>
-          {t('machines:page.onlineCount', { count: machines.filter(m => m.is_online).length })}
-        </span>
-        {pending.length > 0 && (
-          <span style={{ fontSize: 12, color: 'var(--yellow)', background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.2)', padding: '2px 8px', borderRadius: 10, cursor: 'pointer' }} onClick={() => setTab('pending')}>
-            {t('machines:page.pendingApproval', { count: pending.length })}
-          </span>
-        )}
-        <div style={{ marginLeft: 'auto' }}>
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('machines:page.search')} style={{ padding: '6px 12px', fontSize: 13, border: '1px solid var(--border-dim)', borderRadius: 6, width: 200, background: 'var(--bg-surface)', color: 'var(--text-1)', outline: 'none' }} />
-        </div>
-      </div>
+      <PageHeader
+        title={t('machines:page.title')}
+        meta={
+          <>
+            <span style={{ fontSize: 12, color: 'var(--green)', background: 'var(--green-bg)', border: '1px solid var(--green-glow)', padding: '2px 8px', borderRadius: 10 }}>
+              {t('machines:page.onlineCount', { count: machines.filter(m => m.is_online).length })}
+            </span>
+            {pending.length > 0 && (
+              <button type="button" onClick={() => setTab('pending')}
+                style={{ font: 'inherit', fontSize: 12, color: 'var(--yellow)', background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.2)', padding: '2px 8px', borderRadius: 10, cursor: 'pointer' }}>
+                {t('machines:page.pendingApproval', { count: pending.length })}
+              </button>
+            )}
+          </>
+        }
+        actions={
+          <input className="pd-search" value={search} onChange={e => setSearch(e.target.value)}
+            placeholder={t('machines:page.search')} aria-label={t('machines:page.searchLabel')}
+            style={{ boxSizing: 'border-box', padding: '6px 12px', fontSize: 13, border: '1px solid var(--border-dim)', borderRadius: 6, background: 'var(--bg-surface)', color: 'var(--text-1)' }} />
+        }
+      />
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 0, marginBottom: 16, borderBottom: '1px solid var(--border-dim)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 0, marginBottom: 16, borderBottom: '1px solid var(--border-dim)' }}>
         {TABS.map(tabKey => (
           <button key={tabKey} onClick={() => setTab(tabKey)} style={{ padding: '8px 16px', fontSize: 13, fontWeight: tab === tabKey ? 600 : 400, color: tab === tabKey ? 'var(--accent-2)' : 'var(--text-2)', background: 'none', border: 'none', borderBottom: tab === tabKey ? '2px solid var(--accent-2)' : '2px solid transparent', cursor: 'pointer' }}>
             {tabLabel(tabKey)}
@@ -266,7 +275,7 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
                   : t('machines:page.emptyNone')}
             </div>
           )}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(265px, 1fr))', gap: 14 }}>
+          <div style={MACHINE_GRID}>
             {filtered.map(m => <MachineCard key={m.id} machine={m} onConnect={onConnect} onDelete={handleDelete} onForget={handleForget} />)}
           </div>
         </>
@@ -287,7 +296,7 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
               {search ? t('machines:page.emptySearch') : (cleanupTab === 'inactive' ? t('machines:page.noInactive', { count: inactiveAfterDays }) : t('machines:page.noUninstalled'))}
             </div>
           )}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(265px, 1fr))', gap: 14 }}>
+          <div style={MACHINE_GRID}>
             {cleanupShown.map(m => <MachineCard key={m.id} machine={m} onConnect={onConnect} onDelete={handleDelete} onForget={handleForget} cleanup={cleanupTab} />)}
           </div>
         </>
@@ -303,8 +312,8 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
           )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {shownPending.map(m => (
-              <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.25)', borderRadius: 8 }}>
-                <div style={{ flex: 1 }}>
+              <div key={m.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.25)', borderRadius: 8 }}>
+                <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{m.name}</div>
                     {m.approval_status === 'pending' && (
