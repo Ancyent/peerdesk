@@ -2,10 +2,10 @@
   "nav": {
     "label": "Settings sections",
     "groups": {
-      "application": "APPLICATION",
-      "security": "SECURITY",
-      "session": "SESSION",
-      "account": "ACCOUNT"
+      "application": "Application",
+      "security": "Security",
+      "session": "Session",
+      "account": "Account"
     },
     "items": {
       "general": "General",
@@ -13,7 +13,7 @@
       "access": "Access",
       "permissions": "Permissions",
       "display": "Display",
-      "account": "My Device"
+      "account": "My machine"
     }
   },
   "chrome": {
@@ -34,7 +34,7 @@
     "theme": { "label": "Theme", "system": "System", "light": "Light", "dark": "Dark" },
     "sectionLocalization": "Localization",
     "language": "Language",
-    "sectionUpdates": "UPDATES",
+    "sectionUpdates": "Updates",
     "autoUpdate": { "label": "Automatic updates", "desc": "Check for new versions and prompt to install" },
     "checkNow": "Check for updates",
     "checking": "Checking…",
@@ -44,19 +44,19 @@
   },
   "network": {
     "title": "Network",
-    "sectionServer": "PeerDesk Server",
-    "serverUrlLabel": "SERVER URL",
-    "apiKeyLabel": "API KEY",
+    "sectionServer": "PeerDesk server",
+    "serverUrlLabel": "Server URL",
+    "apiKeyLabel": "API key",
     "apiKeyPlaceholderSaved": "••• key saved — enter new key to replace",
     "showKey": "Show",
     "hideKey": "Hide",
     "pasteConfigLink": "Paste config link",
-    "applyReconnect": "Apply & Reconnect",
+    "applyReconnect": "Apply and reconnect",
     "unsavedChanges": "Unsaved changes",
-    "toastApplied": "✓ Config applied — reconnecting...",
-    "toastNoConfigLink": "✗ No valid config link found in clipboard",
-    "toastError": "✗ {{message}}",
-    "sectionConnectionStatus": "Connection Status",
+    "toastApplied": "Configuration applied. Reconnecting…",
+    "toastNoConfigLink": "No valid configuration link in the clipboard",
+    "toastError": "{{message}}",
+    "sectionConnectionStatus": "Connection status",
     "statusLabel": "Status",
     "status": {
       "pending": "Pending",
@@ -68,22 +68,22 @@
   },
   "access": {
     "title": "Access",
-    "sectionAccessMode": "Access Mode",
+    "sectionAccessMode": "Access mode",
     "modes": {
       "full": {
-        "label": "Full Access",
-        "desc": "Remote users can control your device completely"
+        "label": "Full access",
+        "desc": "Remote users can control your machine completely"
       },
       "viewOnly": {
-        "label": "View Only / Cast",
+        "label": "View only / cast",
         "desc": "Remote users see your screen but cannot control it"
       },
       "noIncoming": {
-        "label": "No Incoming",
+        "label": "No incoming",
         "desc": "Reject all incoming session requests"
       }
     },
-    "sectionIncomingRequests": "Incoming Requests",
+    "sectionIncomingRequests": "Incoming requests",
     "showApprovalDialog": {
       "label": "Show approval dialog",
       "desc": "Ask before accepting each connection"
@@ -96,14 +96,14 @@
       "desc": "Close session after idle",
       "minutes": "{{n}} min"
     },
-    "sectionUnattendedAccess": "Unattended Access",
-    "permanentPasswordLabel": "PERMANENT PASSWORD",
+    "sectionUnattendedAccess": "Unattended access",
+    "permanentPasswordLabel": "Permanent password",
     "permanentPasswordPlaceholder": "At least 8 characters",
     "password": {
       "statusSet": "A permanent password is set",
       "statusGenerated": "Using the generated password shown on the home screen",
       "statusNone": "No password is set yet",
-      "desc": "Choose your own password for connecting to this device. It replaces the generated password and is never shown. Generating a new password on the home screen replaces it again.",
+      "desc": "Choose your own password for connecting to this machine. It replaces the generated password and is never shown. Generating a new password on the home screen replaces it again.",
       "newLabel": "New password",
       "confirmLabel": "Repeat password",
       "set": "Set password",
@@ -111,7 +111,7 @@
       "saving": "Saving…",
       "appliesNow": "Applies at once: the previous password stops working and an open session is disconnected.",
       "saved": "Password saved. Connect with the new password from now on.",
-      "serviceIntro": "The PeerDesk service hosts this device, so only an administrator can change its password.",
+      "serviceIntro": "The PeerDesk service hosts this machine, so only an administrator can change its password.",
       "serviceRun": "Open PowerShell as administrator and run:",
       "serviceAfter": "You are asked for the new password twice; it is not shown or saved anywhere else. The service restarts to apply it.",
       "copyCommand": "Copy",
@@ -126,7 +126,7 @@
         "password_edge_whitespace": "The password must not start or end with a space.",
         "password_control_char": "The password must not contain tabs or line breaks.",
         "password_mismatch": "The two passwords do not match.",
-        "service_managed": "The PeerDesk service hosts this device; only an administrator can change its password.",
+        "service_managed": "The PeerDesk service hosts this machine; only an administrator can change its password.",
         "generic": "Could not save the password: {{message}}"
       }
     }
@@ -146,9 +146,9 @@
         "when": "Applies when someone connects with the permanent password you set under Access, or to the PeerDesk service installed on this computer."
       }
     },
-    "accessModeNote": "The access mode under Access applies to both profiles: View Only / Cast turns keyboard and mouse off in each.",
+    "accessModeNote": "The access mode under Access applies to both profiles: View only / cast turns keyboard and mouse off in each.",
     "items": {
-      "keyboardMouse": { "label": "Keyboard & Mouse control", "desc": "Also requires access mode to be Full" },
+      "keyboardMouse": { "label": "Keyboard and mouse control", "desc": "Also requires the Full access mode" },
       "clipboard": { "label": "Clipboard sync", "desc": "Text copied on either side can be pasted on the other" },
       "fileTransfer": { "label": "File transfer" },
       "audio": { "label": "Audio transmission", "desc": "The sound this computer plays, sent to the person connected. Off until you turn it on." },
@@ -163,26 +163,26 @@
   "display": {
     "title": "Display",
     "imageQuality": {
-      "label": "Image Quality",
+      "label": "Image quality",
       "best": "Best quality",
       "balanced": "Balanced",
       "performance": "Best performance"
     },
     "codec": {
-      "label": "Default Codec",
+      "label": "Default codec",
       "auto": "Auto",
       "h264": "H264",
       "vp9": "VP9",
       "av1": "AV1"
     },
     "viewMode": {
-      "label": "View Mode",
+      "label": "View mode",
       "fit": "Scale to fit",
       "original": "Original size",
       "stretch": "Stretch"
     },
     "toolbarPosition": {
-      "label": "Session Toolbar Position",
+      "label": "Session toolbar position",
       "top": "Top",
       "left": "Left",
       "bottom": "Bottom",
@@ -192,8 +192,8 @@
     "hardwareAcceleration": "Hardware acceleration"
   },
   "account": {
-    "title": "My Device",
-    "sectionDeviceInfo": "Device Info",
+    "title": "My machine",
+    "sectionDeviceInfo": "Machine info",
     "peerIdLabel": "Peer ID",
     "copy": "Copy",
     "platformLabel": "Platform",
@@ -202,6 +202,6 @@
     "sectionPassword": "Password",
     "generatePassword": "Generate new password",
     "newPasswordHint": "New password — copy it now:",
-    "copyAndClose": "Copy & Close"
+    "copyAndClose": "Copy and close"
   }
 }

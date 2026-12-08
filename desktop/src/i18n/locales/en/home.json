@@ -1,6 +1,6 @@
 {
   "thisDevice": {
-    "title": "This Device",
+    "title": "This machine",
     "password": "Password",
     "passwordHidden": "•••••• — permanent password (not shown)",
     "show": "Show",
@@ -17,13 +17,13 @@
     "accessMode": "Access mode",
     "agentNotRunning": "Agent not running",
     "starting": "Starting…",
-    "startAgent": "Start Agent"
+    "startAgent": "Start agent"
   },
   "connect": {
-    "title": "Connect to Remote",
-    "placeholder": "Enter Peer ID  (e.g. 987 654 321)",
+    "title": "Connect to a machine",
+    "placeholder": "Enter peer ID (e.g. 987 654 321)",
     "button": "Connect",
-    "idLabel": "Remote device ID"
+    "idLabel": "Remote machine ID"
   },
   "recent": {
     "title": "Recent",

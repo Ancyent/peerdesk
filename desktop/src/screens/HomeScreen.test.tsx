@@ -149,7 +149,7 @@ describe('HomeScreen controls', () => {
   it('labels the remote ID field', () => {
     render(BASE);
     const input = document.body.querySelector('input') as HTMLInputElement;
-    expect(input.closest('label')?.textContent).toContain('Remote device ID');
+    expect(input.closest('label')?.textContent).toContain('Remote machine ID');
   });
 
   it('colours the approval pill by status', () => {

@@ -2,10 +2,10 @@
   "nav": {
     "label": "Secțiuni setări",
     "groups": {
-      "application": "APLICAȚIE",
-      "security": "SECURITATE",
-      "session": "SESIUNE",
-      "account": "CONT"
+      "application": "Aplicație",
+      "security": "Securitate",
+      "session": "Sesiune",
+      "account": "Cont"
     },
     "items": {
       "general": "General",
@@ -13,7 +13,7 @@
       "access": "Acces",
       "permissions": "Permisiuni",
       "display": "Afișare",
-      "account": "Dispozitivul meu"
+      "account": "Mașina mea"
     }
   },
   "chrome": {
@@ -34,7 +34,7 @@
     "theme": { "label": "Temă", "system": "Sistem", "light": "Luminoasă", "dark": "Întunecată" },
     "sectionLocalization": "Localizare",
     "language": "Limbă",
-    "sectionUpdates": "ACTUALIZĂRI",
+    "sectionUpdates": "Actualizări",
     "autoUpdate": { "label": "Actualizări automate", "desc": "Verifică versiuni noi și propune instalarea" },
     "checkNow": "Verifică actualizări",
     "checking": "Se verifică…",
@@ -45,17 +45,17 @@
   "network": {
     "title": "Rețea",
     "sectionServer": "Server PeerDesk",
-    "serverUrlLabel": "URL SERVER",
-    "apiKeyLabel": "CHEIE API",
+    "serverUrlLabel": "URL server",
+    "apiKeyLabel": "Cheie API",
     "apiKeyPlaceholderSaved": "••• cheie salvată — introdu o cheie nouă pentru a o înlocui",
     "showKey": "Arată",
     "hideKey": "Ascunde",
     "pasteConfigLink": "Lipește linkul de configurare",
     "applyReconnect": "Aplică și reconectează",
     "unsavedChanges": "Modificări nesalvate",
-    "toastApplied": "✓ Configurație aplicată — se reconectează...",
-    "toastNoConfigLink": "✗ Niciun link de configurare valid găsit în clipboard",
-    "toastError": "✗ {{message}}",
+    "toastApplied": "Configurație aplicată. Se reconectează…",
+    "toastNoConfigLink": "Niciun link de configurare valid în clipboard",
+    "toastError": "{{message}}",
     "sectionConnectionStatus": "Stare conexiune",
     "statusLabel": "Stare",
     "status": {
@@ -64,7 +64,7 @@
       "denied": "Refuzat",
       "standalone": "Conectat (independent)"
     },
-    "peerIdLabel": "ID Peer"
+    "peerIdLabel": "ID peer"
   },
   "access": {
     "title": "Acces",
@@ -72,10 +72,10 @@
     "modes": {
       "full": {
         "label": "Acces complet",
-        "desc": "Utilizatorii de la distanță pot controla complet dispozitivul tău"
+        "desc": "Utilizatorii de la distanță pot controla complet mașina ta"
       },
       "viewOnly": {
-        "label": "Doar vizualizare / Cast",
+        "label": "Doar vizualizare / cast",
         "desc": "Utilizatorii de la distanță văd ecranul tău, dar nu îl pot controla"
       },
       "noIncoming": {
@@ -97,13 +97,13 @@
       "minutes": "{{n}} min"
     },
     "sectionUnattendedAccess": "Acces neasistat",
-    "permanentPasswordLabel": "PAROLĂ PERMANENTĂ",
+    "permanentPasswordLabel": "Parolă permanentă",
     "permanentPasswordPlaceholder": "Cel puțin 8 caractere",
     "password": {
       "statusSet": "Este setată o parolă permanentă",
       "statusGenerated": "Se folosește parola generată, afișată pe ecranul principal",
       "statusNone": "Nu este setată încă nicio parolă",
-      "desc": "Alege-ți propria parolă pentru conectarea la acest dispozitiv. Ea înlocuiește parola generată și nu este afișată niciodată. Dacă generezi o parolă nouă pe ecranul principal, aceasta o înlocuiește din nou.",
+      "desc": "Alege-ți propria parolă pentru conectarea la această mașină. Ea înlocuiește parola generată și nu este afișată niciodată. Dacă generezi o parolă nouă pe ecranul principal, aceasta o înlocuiește din nou.",
       "newLabel": "Parolă nouă",
       "confirmLabel": "Repetă parola",
       "set": "Setează parola",
@@ -111,7 +111,7 @@
       "saving": "Se salvează…",
       "appliesNow": "Se aplică imediat: parola anterioară nu mai funcționează, iar sesiunea deschisă este deconectată.",
       "saved": "Parola a fost salvată. De acum conectează-te cu parola nouă.",
-      "serviceIntro": "Serviciul PeerDesk găzduiește acest dispozitiv, așa că doar un administrator îi poate schimba parola.",
+      "serviceIntro": "Serviciul PeerDesk găzduiește această mașină, așa că doar un administrator îi poate schimba parola.",
       "serviceRun": "Deschide PowerShell ca administrator și rulează:",
       "serviceAfter": "Parola nouă îți este cerută de două ori; nu este afișată și nu este salvată în altă parte. Serviciul repornește pentru a o aplica.",
       "copyCommand": "Copiază",
@@ -126,7 +126,7 @@
         "password_edge_whitespace": "Parola nu trebuie să înceapă sau să se termine cu un spațiu.",
         "password_control_char": "Parola nu trebuie să conțină tab-uri sau rânduri noi.",
         "password_mismatch": "Cele două parole nu coincid.",
-        "service_managed": "Serviciul PeerDesk găzduiește acest dispozitiv; doar un administrator îi poate schimba parola.",
+        "service_managed": "Serviciul PeerDesk găzduiește această mașină; doar un administrator îi poate schimba parola.",
         "generic": "Parola nu a putut fi salvată: {{message}}"
       }
     }
@@ -146,9 +146,9 @@
         "when": "Se aplică atunci când cineva se conectează cu parola permanentă setată la Acces sau la serviciul PeerDesk instalat pe acest calculator."
       }
     },
-    "accessModeNote": "Modul de acces de la Acces se aplică ambelor profiluri: Doar vizualizare / Cast dezactivează tastatura și mouse-ul în fiecare.",
+    "accessModeNote": "Modul de acces de la Acces se aplică ambelor profiluri: Doar vizualizare / cast dezactivează tastatura și mouse-ul în fiecare.",
     "items": {
-      "keyboardMouse": { "label": "Control tastatură și mouse", "desc": "Necesită și modul de acces Complet" },
+      "keyboardMouse": { "label": "Control tastatură și mouse", "desc": "Necesită și modul Acces complet" },
       "clipboard": { "label": "Sincronizare clipboard", "desc": "Textul copiat pe oricare parte poate fi lipit pe cealaltă" },
       "fileTransfer": { "label": "Transfer de fișiere" },
       "audio": { "label": "Transmisie audio", "desc": "Sunetul redat de acest calculator, trimis persoanei conectate. Oprit până îl pornești." },
@@ -192,9 +192,9 @@
     "hardwareAcceleration": "Accelerare hardware"
   },
   "account": {
-    "title": "Dispozitivul meu",
-    "sectionDeviceInfo": "Informații dispozitiv",
-    "peerIdLabel": "ID Peer",
+    "title": "Mașina mea",
+    "sectionDeviceInfo": "Informații mașină",
+    "peerIdLabel": "ID peer",
     "copy": "Copiază",
     "platformLabel": "Platformă",
     "platformUnknown": "Necunoscut",

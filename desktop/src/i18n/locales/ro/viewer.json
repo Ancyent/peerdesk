@@ -14,17 +14,17 @@
   "errors": {
     "crypto": "Eroare criptografică",
     "wrongPassword": "Parolă greșită",
-    "machineNotFound": "Dispozitiv negăsit",
-    "connectionDenied": "Conexiune refuzată de dispozitivul de la distanță",
+    "machineNotFound": "Mașină negăsită",
+    "connectionDenied": "Conexiune refuzată de mașina de la distanță",
     "takenOver": "Sesiunea a fost preluată de un alt utilizator",
     "takenOverBy": "Sesiunea a fost preluată de {{name}}",
-    "remoteDisconnected": "Dispozitivul de la distanță s-a deconectat",
+    "remoteDisconnected": "Mașina de la distanță s-a deconectat",
     "signalingUnreachable": "Serverul de semnalizare nu poate fi contactat",
-    "remoteUnreachable": "Dispozitivul de la distanță nu poate fi contactat",
-    "hmacNotConfigured": "Acest dispozitiv nu poate verifica încă parolele. Repornește PeerDesk pe el sau actualizează-l.",
+    "remoteUnreachable": "Mașina de la distanță nu poate fi contactată",
+    "hmacNotConfigured": "Această mașină nu poate verifica încă parolele. Repornește PeerDesk pe ea sau actualizează-l.",
     "challengeExpired": "Cererea de conectare a expirat. Încearcă din nou.",
-    "accessRequired": "Nu ai acces la acest dispozitiv. Autentifică-te cu un cont căruia i s-a acordat acces la el sau cere-l administratorului său.",
-    "accessNotConfirmed": "Accesul tău la acest dispozitiv nu a putut fi confirmat. Încearcă din nou.",
+    "accessRequired": "Nu ai acces la această mașină. Autentifică-te cu un cont căruia i s-a acordat acces la el sau cere-l administratorului său.",
+    "accessNotConfirmed": "Accesul tău la această mașină nu a putut fi confirmat. Încearcă din nou.",
     "accessCheckFailed": "Serverul nu a putut verifica accesul tău acum. Încearcă din nou peste câteva momente.",
     "generic": "Nu s-a putut conecta ({{code}})."
   },
@@ -92,8 +92,8 @@
     "note": "Codurile trebuie să coincidă pe ambele părți. Dacă diferă, deconectează-te imediat."
   },
   "mode": {
-    "full": { "label": "Acces complet", "desc": "Utilizatorii de la distanță pot controla dispozitivul tău" },
-    "viewOnly": { "label": "Doar vizualizare / Cast", "desc": "Partajare ecran fără control" },
+    "full": { "label": "Acces complet", "desc": "Utilizatorii de la distanță pot controla mașina ta" },
+    "viewOnly": { "label": "Doar vizualizare / cast", "desc": "Partajare ecran fără control" },
     "noIncoming": { "label": "Fără conexiuni primite", "desc": "Refuză toate conexiunile" }
   },
   "log": {

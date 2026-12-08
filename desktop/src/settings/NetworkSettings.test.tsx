@@ -60,7 +60,7 @@ const field = (label: string) =>
   Array.from(document.querySelectorAll('label')).find((l) => l.textContent?.startsWith(label))!
     .querySelector('input') as HTMLInputElement;
 const apply = () =>
-  Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Apply & Reconnect') as HTMLButtonElement;
+  Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Apply and reconnect') as HTMLButtonElement;
 
 function type(el: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
@@ -86,49 +86,49 @@ describe('NetworkSettings connection status pill', () => {
 describe('NetworkSettings unsaved changes', () => {
   it('labels both fields', () => {
     render(BASE);
-    expect(field('SERVER URL')).toBeDefined();
-    expect(field('API KEY')).toBeDefined();
+    expect(field('Server URL')).toBeDefined();
+    expect(field('API key')).toBeDefined();
   });
 
   it('shows no hint while the fields hold the saved values', () => {
     render(BASE);
-    expect(field('SERVER URL').value).toBe('https://pd.example.test');
+    expect(field('Server URL').value).toBe('https://pd.example.test');
     expect(unsaved()).toBeNull();
   });
 
   it('shows the hint once the URL is edited, and drops it when reverted', () => {
     render(BASE);
-    type(field('SERVER URL'), 'https://other.example.test');
+    type(field('Server URL'), 'https://other.example.test');
     expect(unsaved()?.textContent).toBe('Unsaved changes');
-    type(field('SERVER URL'), 'https://pd.example.test');
+    type(field('Server URL'), 'https://pd.example.test');
     expect(unsaved()).toBeNull();
   });
 
   it('shows the hint while a new API key is typed', () => {
     render(BASE);
-    type(field('API KEY'), 'pd_new');
+    type(field('API key'), 'pd_new');
     expect(unsaved()).not.toBeNull();
   });
 
   it('clears the hint once the edits are applied', async () => {
     vi.useFakeTimers();
     render(BASE);
-    type(field('SERVER URL'), 'https://other.example.test');
-    type(field('API KEY'), 'pd_new');
+    type(field('Server URL'), 'https://other.example.test');
+    type(field('API key'), 'pd_new');
     await act(async () => { apply().click(); });
     await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
     expect(invokeMock).toHaveBeenCalledWith('apply_config_link', {
       url: 'peerdesk://setup?server=https%3A%2F%2Fother.example.test&api_key=pd_new',
     });
     expect(unsaved()).toBeNull();
-    expect(field('API KEY').value).toBe('');
+    expect(field('API key').value).toBe('');
   });
 
   it('keeps the hint when applying fails', async () => {
     invokeMock.mockImplementation((cmd: string) =>
       cmd === 'apply_config_link' ? Promise.reject('bad link') : Promise.resolve([]));
     render(BASE);
-    type(field('SERVER URL'), 'https://other.example.test');
+    type(field('Server URL'), 'https://other.example.test');
     await act(async () => { apply().click(); });
     await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
     expect(unsaved()).not.toBeNull();

@@ -207,7 +207,7 @@ describe('FileTransferModal', () => {
   it('is a labelled dialog that closes on Esc and from its close button', () => {
     const onClose = vi.fn();
     render(<FileTransferModal ftChannel={null} onClose={onClose} />);
-    expect(document.getElementById(dialog().getAttribute('aria-labelledby')!)!.textContent).toBe('File Transfer');
+    expect(document.getElementById(dialog().getAttribute('aria-labelledby')!)!.textContent).toBe('File transfer');
     act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(onClose).toHaveBeenCalledTimes(1);
     act(() => { (dialog().querySelector('button[aria-label="Close"]') as HTMLButtonElement).click(); });

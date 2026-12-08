@@ -96,25 +96,25 @@ describe('AccountSettings', () => {
     expect(text()).toContain('Could not copy to the clipboard');
   });
 
-  it('keeps the new password on screen when "Copy & Close" cannot copy', async () => {
+  it('keeps the new password on screen when "Copy and close" cannot copy', async () => {
     invokeMock.mockResolvedValue('newpw234');
     writeText.mockRejectedValue(new Error('denied'));
     await render(BASE);
     await act(async () => { button('Generate new password').click(); });
     await flush();
-    await act(async () => { button('Copy & Close').click(); });
+    await act(async () => { button('Copy and close').click(); });
     await flush();
     expect(text()).toContain('newpw234');
     expect(text()).toContain('Could not copy to the clipboard');
   });
 
-  it('closes the new password once "Copy & Close" has copied it', async () => {
+  it('closes the new password once "Copy and close" has copied it', async () => {
     invokeMock.mockResolvedValue('newpw234');
     writeText.mockResolvedValue(undefined);
     await render(BASE);
     await act(async () => { button('Generate new password').click(); });
     await flush();
-    await act(async () => { button('Copy & Close').click(); });
+    await act(async () => { button('Copy and close').click(); });
     await flush();
     expect(writeText).toHaveBeenCalledWith('newpw234');
     expect(Array.from(document.querySelectorAll('code')).some((c) => c.textContent === 'newpw234')).toBe(false);
