@@ -15,10 +15,10 @@ interface Props {
 }
 
 const inputStyle = {
-  width: '100%', background: '#21262d', border: '1px solid #30363d', borderRadius: 6,
-  padding: '8px 12px', fontSize: 12, color: '#e6ebf1', boxSizing: 'border-box' as const,
+  width: '100%', background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 6,
+  padding: '8px 12px', fontSize: 12, color: 'var(--text-1)', boxSizing: 'border-box' as const,
 };
-const labelStyle = { fontSize: 10, color: '#93a0b2', marginBottom: 5, textTransform: 'uppercase' as const };
+const labelStyle = { fontSize: 10, color: 'var(--text-3)', marginBottom: 5, textTransform: 'uppercase' as const };
 
 /**
  * Generating a new password replaces a permanent one the host chose, which
@@ -67,24 +67,24 @@ export function PermanentPassword({ visiblePassword, passwordSet, managedByServi
   if (managedByService) {
     return (
       <div>
-        <div style={{ fontSize: 12, color: '#b3bdca', marginBottom: 8 }}>{t('settings:access.password.serviceIntro')}</div>
+        <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 8 }}>{t('settings:access.password.serviceIntro')}</div>
         {command && (
           <>
-            <div style={{ fontSize: 12, color: '#b3bdca', marginBottom: 6 }}>{t('settings:access.password.serviceRun')}</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#0d1117', border: '1px solid #30363d', borderRadius: 6, padding: '8px 10px' }}>
-              <code data-testid="service-password-command" style={{ flex: 1, fontSize: 11, color: '#26c6da', fontFamily: 'monospace', wordBreak: 'break-all' }}>{command}</code>
+            <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>{t('settings:access.password.serviceRun')}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--bg-base)', border: '1px solid var(--border-dim)', borderRadius: 6, padding: '8px 10px' }}>
+              <code data-testid="service-password-command" style={{ flex: 1, fontSize: 11, color: 'var(--accent)', fontFamily: 'monospace', wordBreak: 'break-all' }}>{command}</code>
               <button
                 onClick={() => {
                   navigator.clipboard.writeText(command)
                     .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })
                     .catch(() => notify.error(t('notify:clipboardFailed')));
                 }}
-                style={{ background: '#21262d', border: '1px solid #30363d', borderRadius: 4, padding: '2px 8px', fontSize: 10, color: '#b3bdca', cursor: 'pointer', flexShrink: 0 }}
+                style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 4, padding: '2px 8px', fontSize: 10, color: 'var(--text-2)', cursor: 'pointer', flexShrink: 0 }}
               >
                 {copied ? '✓' : t('settings:access.password.copyCommand')}
               </button>
             </div>
-            <div style={{ fontSize: 10, color: '#93a0b2', marginTop: 6 }}>{t('settings:access.password.serviceAfter')}</div>
+            <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 6 }}>{t('settings:access.password.serviceAfter')}</div>
           </>
         )}
       </div>
@@ -124,10 +124,10 @@ export function PermanentPassword({ visiblePassword, passwordSet, managedByServi
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-        <span style={{ width: 7, height: 7, borderRadius: '50%', background: chosenIsSet ? '#56d364' : '#93a0b2', flexShrink: 0 }} />
-        <div data-testid="permanent-password-status" style={{ fontSize: 12, color: '#e6ebf1' }}>{statusText}</div>
+        <span style={{ width: 7, height: 7, borderRadius: '50%', background: chosenIsSet ? 'var(--green)' : 'var(--text-3)', flexShrink: 0 }} />
+        <div data-testid="permanent-password-status" style={{ fontSize: 12, color: 'var(--text-1)' }}>{statusText}</div>
       </div>
-      <div style={{ fontSize: 10, color: '#b3bdca', marginBottom: 12 }}>{t('settings:access.password.desc')}</div>
+      <div style={{ fontSize: 10, color: 'var(--text-2)', marginBottom: 12 }}>{t('settings:access.password.desc')}</div>
 
       <div style={{ marginBottom: 10 }}>
         <div style={labelStyle}>{chosenIsSet ? t('settings:access.password.newLabel') : t('settings:access.permanentPasswordLabel')}</div>
@@ -157,13 +157,13 @@ export function PermanentPassword({ visiblePassword, passwordSet, managedByServi
       <button
         onClick={submit}
         disabled={busy || !password}
-        style={{ background: '#26c6da', border: 'none', padding: '6px 14px', borderRadius: 5, fontSize: 11, color: '#0d1117', fontWeight: 700, cursor: busy || !password ? 'not-allowed' : 'pointer', opacity: busy || !password ? 0.6 : 1 }}
+        style={{ background: 'var(--accent)', border: 'none', padding: '6px 14px', borderRadius: 5, fontSize: 11, color: 'var(--accent-ink)', fontWeight: 700, cursor: busy || !password ? 'not-allowed' : 'pointer', opacity: busy || !password ? 0.6 : 1 }}
       >
         {busy
           ? t('settings:access.password.saving')
           : chosenIsSet ? t('settings:access.password.change') : t('settings:access.password.set')}
       </button>
-      <div style={{ fontSize: 10, color: '#93a0b2', marginTop: 8 }}>{t('settings:access.password.appliesNow')}</div>
+      <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 8 }}>{t('settings:access.password.appliesNow')}</div>
     </div>
   );
 }

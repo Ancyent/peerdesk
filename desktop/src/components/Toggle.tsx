@@ -39,11 +39,11 @@ export function Toggle({ value, onChange, disabled, label }: ToggleProps) {
           width: 34,
           height: 18,
           boxSizing: 'border-box',
-          background: value ? '#26c6da' : '#21262d',
+          background: value ? 'var(--accent)' : 'var(--bg-hover)',
           borderRadius: 9,
-          // The off-state border has to stand out from the dark panel at 3:1
-          // or more (WCAG non-text contrast); #30363d was about 1.4:1.
-          border: `1px solid ${value ? '#00acc1' : '#6e7681'}`,
+          // The off-state border has to stand out from the panel at 3:1 or
+          // more (WCAG non-text contrast); a --border-dim outline does not.
+          border: `1px solid ${value ? 'var(--accent)' : 'var(--text-3)'}`,
         }}
       >
         <span
@@ -51,7 +51,7 @@ export function Toggle({ value, onChange, disabled, label }: ToggleProps) {
             position: 'absolute',
             width: 12,
             height: 12,
-            background: value ? '#fff' : '#b3bdca',
+            background: value ? 'var(--accent-ink)' : 'var(--text-2)',
             borderRadius: '50%',
             top: 2,
             left: value ? 18 : 2,

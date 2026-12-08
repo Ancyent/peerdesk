@@ -133,8 +133,8 @@ export function FileTransferModal({ ftChannel, onClose }: Props) {
 
   const tabBtn = (t: 'send' | 'receive'): CSSProperties => ({
     flex: 1, background: 'none', border: 'none',
-    borderBottom: tab === t ? '2px solid #26c6da' : '2px solid transparent',
-    color: tab === t ? '#26c6da' : '#b3bdca',
+    borderBottom: tab === t ? '2px solid var(--accent)' : '2px solid transparent',
+    color: tab === t ? 'var(--accent)' : 'var(--text-2)',
     padding: '8px', fontSize: 12, cursor: 'pointer', fontWeight: 500,
   });
 
@@ -144,15 +144,15 @@ export function FileTransferModal({ ftChannel, onClose }: Props) {
       onClick={onClose}
     >
       <div
-        style={{ background: '#161b22', border: '1px solid #21262d', borderRadius: 10, width: 380, maxHeight: '70vh', display: 'flex', flexDirection: 'column' }}
+        style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-dim)', borderRadius: 10, width: 380, maxHeight: '70vh', display: 'flex', flexDirection: 'column' }}
         onClick={e => e.stopPropagation()}
       >
-        <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', borderBottom: '1px solid #21262d' }}>
-          <span style={{ fontSize: 13, fontWeight: 600, color: '#e6edf3', flex: 1 }}>{t('viewer:fileTransfer.title')}</span>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#93a0b2', cursor: 'pointer', fontSize: 18 }}>×</button>
+        <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', borderBottom: '1px solid var(--border-dim)' }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)', flex: 1 }}>{t('viewer:fileTransfer.title')}</span>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', fontSize: 18 }}>×</button>
         </div>
 
-        <div style={{ display: 'flex', borderBottom: '1px solid #21262d' }}>
+        <div style={{ display: 'flex', borderBottom: '1px solid var(--border-dim)' }}>
           <button style={tabBtn('send')} onClick={() => setTab('send')}>{t('viewer:fileTransfer.send')}</button>
           <button style={tabBtn('receive')} onClick={() => setTab('receive')}>{t('viewer:fileTransfer.receive')}</button>
         </div>
@@ -160,15 +160,15 @@ export function FileTransferModal({ ftChannel, onClose }: Props) {
         <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
           {tab === 'send' && (
             <>
-              <label style={{ display: 'block', border: '2px dashed #30363d', borderRadius: 8, padding: '20px 16px', textAlign: 'center', cursor: 'pointer', color: '#93a0b2', fontSize: 12, marginBottom: 12 }}>
+              <label style={{ display: 'block', border: '2px dashed var(--border-dim)', borderRadius: 8, padding: '20px 16px', textAlign: 'center', cursor: 'pointer', color: 'var(--text-3)', fontSize: 12, marginBottom: 12 }}>
                 <input type="file" style={{ display: 'none' }} onChange={e => e.target.files?.[0] && handlePickFile(e.target.files[0])} />
                 📁 {t('viewer:fileTransfer.pickFile')}
               </label>
               {outgoing.map(f => (
-                <div key={f.id} style={{ background: '#0d1117', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
-                  <div style={{ fontSize: 11, color: '#e6ebf1', marginBottom: 4, display: 'flex', justifyContent: 'space-between' }}>
+                <div key={f.id} style={{ background: 'var(--bg-base)', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-1)', marginBottom: 4, display: 'flex', justifyContent: 'space-between' }}>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{f.name}</span>
-                    <span style={{ color: f.status === 'done' ? '#56d364' : f.status === 'error' ? '#f85149' : '#b3bdca', flexShrink: 0 }}>
+                    <span style={{ color: f.status === 'done' ? 'var(--green)' : f.status === 'error' ? 'var(--red)' : 'var(--text-2)', flexShrink: 0 }}>
                       {f.status === 'done' ? `✓ ${t('viewer:fileTransfer.done')}`
                         : f.status === 'error' ? `✗ ${f.errorNote ?? t('viewer:fileTransfer.error')}`
                         : f.status === 'pending' ? t('viewer:fileTransfer.waiting')
@@ -176,8 +176,8 @@ export function FileTransferModal({ ftChannel, onClose }: Props) {
                     </span>
                   </div>
                   {(f.status === 'sending' || f.status === 'pending') && (
-                    <div style={{ height: 3, background: '#21262d', borderRadius: 2 }}>
-                      <div style={{ height: '100%', background: '#26c6da', borderRadius: 2, width: `${(f.sent / f.size) * 100}%`, transition: 'width 0.1s' }} />
+                    <div style={{ height: 3, background: 'var(--bg-hover)', borderRadius: 2 }}>
+                      <div style={{ height: '100%', background: 'var(--accent)', borderRadius: 2, width: `${(f.sent / f.size) * 100}%`, transition: 'width 0.1s' }} />
                     </div>
                   )}
                 </div>
@@ -187,21 +187,21 @@ export function FileTransferModal({ ftChannel, onClose }: Props) {
           {tab === 'receive' && (
             <>
               {incoming.length === 0 && (
-                <div style={{ textAlign: 'center', color: '#93a0b2', fontSize: 12, paddingTop: 20 }}>{t('viewer:fileTransfer.noIncoming')}</div>
+                <div style={{ textAlign: 'center', color: 'var(--text-3)', fontSize: 12, paddingTop: 20 }}>{t('viewer:fileTransfer.noIncoming')}</div>
               )}
               {incoming.map(f => (
-                <div key={f.id} style={{ background: '#0d1117', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
-                  <div style={{ fontSize: 11, color: '#e6ebf1', marginBottom: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div key={f.id} style={{ background: 'var(--bg-base)', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-1)', marginBottom: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{f.name}</span>
                     {f.status === 'done' && f.url ? (
-                      <a href={f.url} download={f.name} style={{ color: '#26c6da', fontSize: 11, textDecoration: 'none', flexShrink: 0 }}>⬇ {t('viewer:fileTransfer.download')}</a>
+                      <a href={f.url} download={f.name} style={{ color: 'var(--accent)', fontSize: 11, textDecoration: 'none', flexShrink: 0 }}>⬇ {t('viewer:fileTransfer.download')}</a>
                     ) : (
-                      <span style={{ color: '#b3bdca', flexShrink: 0 }}>{Math.round((f.received / f.size) * 100)}%</span>
+                      <span style={{ color: 'var(--text-2)', flexShrink: 0 }}>{Math.round((f.received / f.size) * 100)}%</span>
                     )}
                   </div>
                   {f.status === 'receiving' && (
-                    <div style={{ height: 3, background: '#21262d', borderRadius: 2 }}>
-                      <div style={{ height: '100%', background: '#26c6da', borderRadius: 2, width: `${(f.received / f.size) * 100}%`, transition: 'width 0.1s' }} />
+                    <div style={{ height: 3, background: 'var(--bg-hover)', borderRadius: 2 }}>
+                      <div style={{ height: '100%', background: 'var(--accent)', borderRadius: 2, width: `${(f.received / f.size) * 100}%`, transition: 'width 0.1s' }} />
                     </div>
                   )}
                 </div>

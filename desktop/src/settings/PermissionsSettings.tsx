@@ -61,20 +61,20 @@ export function PermissionsSettings({ settings, updateSetting, managedByService 
     }
   };
 
-  const sectionTitle = { fontSize: 10, color: '#b3bdca', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid #21262d', textTransform: 'uppercase' as const };
+  const sectionTitle = { fontSize: 10, color: 'var(--text-2)', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase' as const };
   const toggleColumn = { width: 92, display: 'flex', justifyContent: 'center', flexShrink: 0 };
 
   return (
     <div style={{ padding: '20px 24px' }}>
-      <div style={{ fontSize: 15, fontWeight: 600, color: '#e6edf3', marginBottom: 20 }}>{t('settings:permissions.title')}</div>
+      <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 20 }}>{t('settings:permissions.title')}</div>
       {managedByService ? (
         <>
           <div style={sectionTitle}>{t('settings:permissions.sectionTitle')}</div>
-          <div style={{ fontSize: 12, color: '#b3bdca', padding: '10px 0' }}>{t('home:serviceManaged')}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-2)', padding: '10px 0' }}>{t('home:serviceManaged')}</div>
         </>
       ) : (
         <>
-          <div style={{ fontSize: 12, color: '#b3bdca', marginBottom: 14, lineHeight: 1.5 }}>{t('settings:permissions.intro')}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 14, lineHeight: 1.5 }}>{t('settings:permissions.intro')}</div>
 
           <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
             {PROFILES.map(p => (
@@ -83,19 +83,19 @@ export function PermissionsSettings({ settings, updateSetting, managedByService 
                 data-profile={p}
                 style={{
                   flex: '1 1 200px', padding: '10px 12px', borderRadius: 8,
-                  border: `1px solid ${profileInUse === p ? '#26c6da' : '#30363d'}`,
-                  background: '#161b22',
+                  border: `1px solid ${profileInUse === p ? 'var(--accent)' : 'var(--border-dim)'}`,
+                  background: 'var(--bg-surface)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: '#e6ebf1' }}>{t(`settings:permissions.profiles.${p}.name`)}</div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-1)' }}>{t(`settings:permissions.profiles.${p}.name`)}</div>
                   {profileInUse === p && (
-                    <div style={{ fontSize: 9, fontWeight: 700, color: '#0d1117', background: '#26c6da', borderRadius: 4, padding: '1px 6px', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                    <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--accent-ink)', background: 'var(--accent)', borderRadius: 4, padding: '1px 6px', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                       {t('settings:permissions.inUse')}
                     </div>
                   )}
                 </div>
-                <div style={{ fontSize: 10, color: '#b3bdca', lineHeight: 1.5 }}>{t(`settings:permissions.profiles.${p}.when`)}</div>
+                <div style={{ fontSize: 10, color: 'var(--text-2)', lineHeight: 1.5 }}>{t(`settings:permissions.profiles.${p}.when`)}</div>
               </div>
             ))}
           </div>
@@ -107,10 +107,10 @@ export function PermissionsSettings({ settings, updateSetting, managedByService 
             ))}
           </div>
           {ROWS.map((r, i) => (
-            <div key={r.key} style={{ display: 'flex', alignItems: 'center', padding: '10px 0', borderBottom: i < ROWS.length - 1 ? '1px solid #1c2128' : 'none' }}>
+            <div key={r.key} style={{ display: 'flex', alignItems: 'center', padding: '10px 0', borderBottom: i < ROWS.length - 1 ? '1px solid var(--border-dim)' : 'none' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 12, color: '#e6ebf1' }}>{r.label}</div>
-                {r.desc && <div style={{ fontSize: 10, color: '#b3bdca', marginTop: 2 }}>{r.desc}</div>}
+                <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{r.label}</div>
+                {r.desc && <div style={{ fontSize: 10, color: 'var(--text-2)', marginTop: 2 }}>{r.desc}</div>}
               </div>
               {PROFILES.map(p => (
                 <div key={p} style={toggleColumn}>
@@ -123,7 +123,7 @@ export function PermissionsSettings({ settings, updateSetting, managedByService 
               ))}
             </div>
           ))}
-          <div style={{ fontSize: 10, color: '#7d8590', marginTop: 12, lineHeight: 1.5 }}>{t('settings:permissions.accessModeNote')}</div>
+          <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 12, lineHeight: 1.5 }}>{t('settings:permissions.accessModeNote')}</div>
         </>
       )}
     </div>

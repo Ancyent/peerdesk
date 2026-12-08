@@ -78,7 +78,7 @@ export function DisplaySelector({ displays, current, onChange }: Props) {
                   position: 'absolute',
                   bottom: -4,
                   right: -4,
-                  background: '#f59e0b',
+                  background: 'var(--yellow)',
                   color: '#1a1f29',
                   fontSize: 9,
                   fontWeight: 800,

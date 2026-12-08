@@ -3,15 +3,12 @@ import ReactDOM from 'react-dom/client'
 import './i18n'
 import App from './App.tsx'
 import './styles.css'
-import { applyTheme } from '@pd/ui'
+import { startAppearance } from './theme/appearance'
 import { startDesktopTheme } from './theme/desktopTheme'
 
-// Pinned to dark, matching the inline script in index.html. Most desktop
-// screens still paint hardcoded dark colours instead of the theme tokens, so
-// following a light OS would turn only the token-driven parts (dialogs,
-// toasts, login) white inside an otherwise dark window. Go back to
-// watchSystemTheme() once the screens read the tokens.
-applyTheme('dark')
+// Light/dark choice from Settings > General; dark until the user picks
+// otherwise (src/theme/appearance.ts). Matches the inline script in index.html.
+startAppearance()
 
 // The account's uploaded theme, fetched by Rust and cached for offline starts
 // (src/theme/desktopTheme.ts). Without one the bundled styles are the look.

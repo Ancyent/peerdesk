@@ -20,16 +20,16 @@ export function UpdateBadge() {
           title={t('app:updateBadge.updateTooltip', { version: latest })}
           style={{
             display: 'flex', alignItems: 'center', gap: 6,
-            background: 'rgba(38,198,218,0.12)', border: '1px solid rgba(38,198,218,0.45)',
+            background: 'color-mix(in srgb, var(--accent) 12%, transparent)', border: '1px solid var(--border)',
             borderRadius: 20, padding: '3px 10px', cursor: 'pointer',
-            fontSize: 10.5, fontWeight: 600, color: '#26c6da',
+            fontSize: 10.5, fontWeight: 600, color: 'var(--accent)',
           }}
         >
-          <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#26c6da', boxShadow: '0 0 6px #26c6da', animation: 'pulsedot 2s infinite' }} />
+          <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--accent)', boxShadow: '0 0 6px color-mix(in srgb, var(--accent) 60%, transparent)', animation: 'pulsedot 2s infinite' }} />
           {t('app:updateBadge.updateAvailable', { version: latest })}
         </button>
       ) : (
-        <span style={{ fontSize: 10, color: '#5b6675', padding: '3px 8px' }}>
+        <span style={{ fontSize: 10, color: 'var(--text-3)', padding: '3px 8px' }}>
           {status === 'checking' ? t('app:updateBadge.checking') : `v${current || '—'}`}
         </span>
       )}

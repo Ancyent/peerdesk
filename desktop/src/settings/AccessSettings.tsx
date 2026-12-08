@@ -17,7 +17,7 @@ interface Props {
 }
 
 const SectionTitle = ({ children }: { children: string }) => (
-  <div style={{ fontSize: 10, color: '#b3bdca', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid #21262d', textTransform: 'uppercase' }}>{children}</div>
+  <div style={{ fontSize: 10, color: 'var(--text-2)', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase' }}>{children}</div>
 );
 
 export function AccessSettings({
@@ -31,7 +31,7 @@ export function AccessSettings({
     { value: 'no_incoming' as const, label: t('settings:access.modes.noIncoming.label'), desc: t('settings:access.modes.noIncoming.desc') },
   ];
 
-  const title = <div style={{ fontSize: 15, fontWeight: 600, color: '#e6edf3', marginBottom: 20 }}>{t('settings:access.title')}</div>;
+  const title = <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 20 }}>{t('settings:access.title')}</div>;
 
   const unattended = (
     <div>
@@ -49,7 +49,7 @@ export function AccessSettings({
     return (
       <div style={{ padding: '20px 24px' }}>
         {title}
-        <div style={{ fontSize: 12, color: '#b3bdca', padding: '10px 0', marginBottom: 10 }}>{t('home:serviceManaged')}</div>
+        <div style={{ fontSize: 12, color: 'var(--text-2)', padding: '10px 0', marginBottom: 10 }}>{t('home:serviceManaged')}</div>
         {unattended}
       </div>
     );
@@ -63,10 +63,10 @@ export function AccessSettings({
         <SectionTitle>{t('settings:access.sectionAccessMode')}</SectionTitle>
         {MODES.map(m => (
           <div key={m.value} onClick={() => updateSetting('access_mode', m.value)} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 10, cursor: 'pointer' }}>
-            <div style={{ width: 14, height: 14, borderRadius: '50%', border: `2px solid ${settings.access_mode === m.value ? '#26c6da' : '#30363d'}`, background: settings.access_mode === m.value ? '#26c6da' : 'transparent', marginTop: 2, flexShrink: 0 }} />
+            <div style={{ width: 14, height: 14, borderRadius: '50%', border: `2px solid ${settings.access_mode === m.value ? 'var(--accent)' : 'var(--border-dim)'}`, background: settings.access_mode === m.value ? 'var(--accent)' : 'transparent', marginTop: 2, flexShrink: 0 }} />
             <div>
-              <div style={{ fontSize: 12, color: '#e6ebf1' }}>{m.label}</div>
-              <div style={{ fontSize: 10, color: '#b3bdca', marginTop: 2 }}>{m.desc}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{m.label}</div>
+              <div style={{ fontSize: 10, color: 'var(--text-2)', marginTop: 2 }}>{m.desc}</div>
             </div>
           </div>
         ))}
@@ -78,22 +78,22 @@ export function AccessSettings({
           { key: 'show_approval_dialog' as const, label: t('settings:access.showApprovalDialog.label'), desc: t('settings:access.showApprovalDialog.desc') },
           { key: 'lock_screen_after_session' as const, label: t('settings:access.lockScreenAfterSession.label'), desc: '' },
         ] as const).map(item => (
-          <div key={item.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #1c2128' }}>
+          <div key={item.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border-dim)' }}>
             <div>
-              <div style={{ fontSize: 12, color: '#e6ebf1' }}>{item.label}</div>
-              {item.desc && <div style={{ fontSize: 10, color: '#b3bdca' }}>{item.desc}</div>}
+              <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{item.label}</div>
+              {item.desc && <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{item.desc}</div>}
             </div>
             <Toggle label={item.label} value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
           </div>
         ))}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0' }}>
           <div>
-            <div style={{ fontSize: 12, color: '#e6ebf1' }}>{t('settings:access.autoDisconnect.label')}</div>
-            <div style={{ fontSize: 10, color: '#b3bdca' }}>{t('settings:access.autoDisconnect.desc')}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:access.autoDisconnect.label')}</div>
+            <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{t('settings:access.autoDisconnect.desc')}</div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {settings.auto_disconnect_minutes !== null && (
-              <select value={settings.auto_disconnect_minutes ?? 10} onChange={e => updateSetting('auto_disconnect_minutes', Number(e.target.value))} style={{ background: '#21262d', border: '1px solid #30363d', borderRadius: 5, padding: '3px 6px', fontSize: 11, color: '#e6ebf1' }}>
+              <select value={settings.auto_disconnect_minutes ?? 10} onChange={e => updateSetting('auto_disconnect_minutes', Number(e.target.value))} style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 5, padding: '3px 6px', fontSize: 11, color: 'var(--text-1)' }}>
                 {[5, 10, 15, 30].map(n => <option key={n} value={n}>{t('settings:access.autoDisconnect.minutes', { n })}</option>)}
               </select>
             )}

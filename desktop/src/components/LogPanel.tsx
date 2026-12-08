@@ -44,24 +44,24 @@ export function LogPanel() {
   };
 
   const color = (l: string) =>
-    /\bERROR\b/.test(l) ? '#f0a0a0' : /\bWARN\b/.test(l) ? '#e3b341' : '#9fb0c3';
+    /\bERROR\b/.test(l) ? 'var(--red)' : /\bWARN\b/.test(l) ? 'var(--yellow)' : 'var(--text-2)';
 
   return (
     <div style={{ marginTop: 20 }}>
-      <div style={{ fontSize: 10, color: '#93a0b2', letterSpacing: 1, fontWeight: 600, marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid #21262d', textTransform: 'uppercase' }}>
+      <div style={{ fontSize: 10, color: 'var(--text-3)', letterSpacing: 1, fontWeight: 600, marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase' }}>
         {t('viewer:log.title')}
       </div>
       <div
         ref={boxRef}
         onScroll={onScroll}
         style={{
-          height: 170, overflow: 'auto', background: '#0a0e14',
-          border: '1px solid #21262d', borderRadius: 6, padding: '8px 10px',
+          height: 170, overflow: 'auto', background: 'var(--bg-sidebar)',
+          border: '1px solid var(--border-dim)', borderRadius: 6, padding: '8px 10px',
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 10.5, lineHeight: 1.5,
         }}
       >
         {lines.length === 0 ? (
-          <div style={{ color: '#93a0b2' }}>{t('viewer:log.empty')}</div>
+          <div style={{ color: 'var(--text-3)' }}>{t('viewer:log.empty')}</div>
         ) : (
           lines.slice(-250).map((l, i) => (
             <div key={i} style={{ color: color(l), whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{l}</div>

@@ -73,7 +73,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
   }, [setSessions]);
 
   return (
-    <div style={{ fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', background: '#0d1117', height: '100%', display: 'flex', flexDirection: 'column', color: '#e6edf3', overflow: 'hidden' }}>
+    <div style={{ fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', background: 'var(--bg-base)', height: '100%', display: 'flex', flexDirection: 'column', color: 'var(--text-1)', overflow: 'hidden' }}>
       <ApprovalDialog />
       <UpdateDialog />
       <UpdateBadge />

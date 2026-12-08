@@ -94,7 +94,7 @@ describe('ViewerToolbar position', () => {
     expect(bar().dataset.position).toBe('top');
     expect(bar().dataset.orientation).toBe('horizontal');
     expect(bar().style.flexDirection).toBe('row');
-    expect(bar().style.borderBottom).toContain('1px solid');
+    expect(bar().style.borderBottom).toContain('var(--border-dim)');
     expect(filesButton()!.textContent).toContain('viewer:toolbar.files');
   });
 
@@ -108,7 +108,7 @@ describe('ViewerToolbar position', () => {
     expect(bar().dataset.position).toBe(position);
     expect(bar().dataset.orientation).toBe(orientation);
     expect(bar().style.flexDirection).toBe(direction);
-    expect(bar().style[border]).toContain('1px solid');
+    expect(bar().style[border]).toContain('var(--border-dim)');
   });
 
   it('wraps a top or bottom strip instead of overflowing a narrow window', () => {

@@ -81,7 +81,10 @@ describe('GeneralSettings language switcher', () => {
     const updateSetting = vi.fn();
     mount(updateSetting);
 
-    const select = container.querySelector('select') as HTMLSelectElement;
+    // General also has the theme picker; the language one is the select that
+    // offers Romanian.
+    const select = Array.from(container.querySelectorAll('select'))
+      .find(s => s.querySelector('option[value="ro"]')) as HTMLSelectElement;
     expect(select).toBeTruthy();
 
     await act(async () => {

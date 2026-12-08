@@ -37,15 +37,15 @@ export function TitleBar() {
     background: 'transparent',
     border: 'none',
     cursor: 'pointer',
-    color: '#b3bdca',
+    color: 'var(--text-2)',
     transition: 'background 120ms ease, color 120ms ease',
     outline: 'none',
   };
 
   const hover = (e: React.MouseEvent<HTMLButtonElement>, on: boolean, danger = false) => {
     const el = e.currentTarget;
-    el.style.background = on ? (danger ? '#e5484d' : '#1f2a3c') : 'transparent';
-    el.style.color = on ? '#ffffff' : '#b3bdca';
+    el.style.background = on ? (danger ? 'var(--red)' : 'var(--bg-hover)') : 'transparent';
+    el.style.color = on ? (danger ? 'var(--danger-ink)' : 'var(--text-1)') : 'var(--text-2)';
   };
 
   return (
@@ -57,8 +57,8 @@ export function TitleBar() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        background: 'linear-gradient(180deg, #131a26 0%, #0f141d 100%)',
-        borderBottom: '1px solid rgba(38, 198, 218, 0.18)',
+        background: 'var(--bg-sidebar)',
+        borderBottom: '1px solid var(--border)',
         userSelect: 'none',
         WebkitUserSelect: 'none',
       }}
@@ -73,12 +73,12 @@ export function TitleBar() {
             width: 9,
             height: 9,
             borderRadius: '50%',
-            background: '#26c6da',
-            boxShadow: '0 0 8px 1px rgba(38, 198, 218, 0.7)',
+            background: 'var(--accent)',
+            boxShadow: '0 0 8px 1px color-mix(in srgb, var(--accent) 70%, transparent)',
           }}
         />
-        <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1.5, color: '#e6edf3' }}>
-          Peer<span style={{ color: '#26c6da' }}>Desk</span>
+        <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1.5, color: 'var(--text-1)' }}>
+          Peer<span style={{ color: 'var(--accent)' }}>Desk</span>
         </span>
       </div>
 
@@ -104,7 +104,7 @@ export function TitleBar() {
         >
           {maximized ? (
             <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.1">
-              <rect x="2.2" y="1.2" width="6.2" height="6.2" /><rect x="1" y="3" width="6.2" height="6.2" fill="#0f141d" />
+              <rect x="2.2" y="1.2" width="6.2" height="6.2" /><rect x="1" y="3" width="6.2" height="6.2" style={{ fill: 'var(--bg-sidebar)' }} />
             </svg>
           ) : (
             <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.1">

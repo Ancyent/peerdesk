@@ -276,18 +276,18 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
     sendRef.current?.({ type: 'switch_display', index });
   };
 
-  const center: CSSProperties = { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0d1117' };
-  const card: CSSProperties = { background: '#161b22', border: '1px solid #21262d', borderRadius: 10, padding: 28, width: 280 };
-  const inp: CSSProperties = { width: '100%', background: '#21262d', border: '1px solid #30363d', borderRadius: 6, padding: '9px 12px', fontSize: 12, color: '#e6ebf1', marginBottom: 10, boxSizing: 'border-box', outline: 'none' };
-  const btnPrimary: CSSProperties = { width: '100%', background: '#26c6da', color: '#0d1117', border: 'none', borderRadius: 6, padding: 9, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginBottom: 8 };
-  const btnGhost: CSSProperties = { width: '100%', background: 'none', border: 'none', color: '#93a0b2', fontSize: 12, cursor: 'pointer', padding: 4 };
+  const center: CSSProperties = { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-base)' };
+  const card: CSSProperties = { background: 'var(--bg-surface)', border: '1px solid var(--border-dim)', borderRadius: 10, padding: 28, width: 280 };
+  const inp: CSSProperties = { width: '100%', background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 6, padding: '9px 12px', fontSize: 12, color: 'var(--text-1)', marginBottom: 10, boxSizing: 'border-box', outline: 'none' };
+  const btnPrimary: CSSProperties = { width: '100%', background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 6, padding: 9, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginBottom: 8 };
+  const btnGhost: CSSProperties = { width: '100%', background: 'none', border: 'none', color: 'var(--text-3)', fontSize: 12, cursor: 'pointer', padding: 4 };
 
   if (viewState === 'connecting') {
     return (
       <div style={center}>
         <div style={card}>
-          <div style={{ fontSize: 9, color: '#93a0b2', letterSpacing: 2, fontWeight: 700, marginBottom: 16, textTransform: 'uppercase' }}>{t('viewer:connecting.eyebrow')}</div>
-          <div style={{ fontSize: 22, fontWeight: 700, color: '#26c6da', letterSpacing: 4, fontFamily: 'monospace', marginBottom: 16 }}>{fmt(session.id)}</div>
+          <div style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: 2, fontWeight: 700, marginBottom: 16, textTransform: 'uppercase' }}>{t('viewer:connecting.eyebrow')}</div>
+          <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--accent)', letterSpacing: 4, fontFamily: 'monospace', marginBottom: 16 }}>{fmt(session.id)}</div>
           <input
             type="password"
             value={password}
@@ -310,8 +310,8 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
     return (
       <div style={center}>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ width: 12, height: 12, borderRadius: '50%', background: '#26c6da', margin: '0 auto 16px', animation: 'pulsedot 1s infinite' }} />
-          <div style={{ color: '#b3bdca', fontSize: 13 }}>{t('viewer:negotiating.establishing')}</div>
+          <div style={{ width: 12, height: 12, borderRadius: '50%', background: 'var(--accent)', margin: '0 auto 16px', animation: 'pulsedot 1s infinite' }} />
+          <div style={{ color: 'var(--text-2)', fontSize: 13 }}>{t('viewer:negotiating.establishing')}</div>
           <button onClick={() => { webrtc.disconnect(); onClose(); }} style={{ ...btnGhost, marginTop: 16 }}>{t('common:cancel')}</button>
         </div>
         <style>{`@keyframes pulsedot{0%,100%{opacity:1}50%{opacity:.3}}`}</style>
@@ -322,12 +322,12 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
   if (viewState === 'error') {
     return (
       <div style={center}>
-        <div style={{ ...card, border: '1px solid #f85149', background: '#1a0a0a', textAlign: 'center' }}>
-          <div style={{ color: '#f85149', fontSize: 13, marginBottom: 16 }}>{errMsg}</div>
+        <div style={{ ...card, border: '1px solid var(--red)', background: 'var(--red-bg)', textAlign: 'center' }}>
+          <div style={{ color: 'var(--red)', fontSize: 13, marginBottom: 16 }}>{errMsg}</div>
           <button onClick={() => { setViewState('connecting'); setErrMsg(''); }} style={{ ...btnPrimary, width: 'auto', padding: '8px 20px', marginRight: 8 }}>
             {t('viewer:error.retry')}
           </button>
-          <button onClick={onClose} style={{ background: 'none', border: '1px solid #30363d', color: '#b3bdca', borderRadius: 6, padding: '8px 20px', fontSize: 12, cursor: 'pointer' }}>
+          <button onClick={onClose} style={{ background: 'none', border: '1px solid var(--border-dim)', color: 'var(--text-2)', borderRadius: 6, padding: '8px 20px', fontSize: 12, cursor: 'pointer' }}>
             {t('viewer:error.close')}
           </button>
         </div>

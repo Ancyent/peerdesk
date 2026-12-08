@@ -11,7 +11,7 @@ export function RecentItem({ name, peerId, online = false, onConnect }: RecentIt
     <div
       onClick={() => onConnect(peerId)}
       style={{
-        background: '#21262d',
+        background: 'var(--bg-hover)',
         borderRadius: 6,
         padding: '7px 10px',
         display: 'flex',
@@ -20,8 +20,8 @@ export function RecentItem({ name, peerId, online = false, onConnect }: RecentIt
         marginBottom: 5,
         cursor: 'pointer',
       }}
-      onMouseEnter={(e) => (e.currentTarget.style.background = '#2d333b')}
-      onMouseLeave={(e) => (e.currentTarget.style.background = '#21262d')}
+      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-active)')}
+      onMouseLeave={(e) => (e.currentTarget.style.background = 'var(--bg-hover)')}
     >
       <div
         style={{
@@ -29,11 +29,11 @@ export function RecentItem({ name, peerId, online = false, onConnect }: RecentIt
           height: 7,
           borderRadius: '50%',
           flexShrink: 0,
-          background: online ? '#56d364' : '#93a0b2',
+          background: online ? 'var(--green)' : 'var(--text-3)',
         }}
       />
-      <div style={{ flex: 1, fontSize: 11, color: '#e6ebf1' }}>{label}</div>
-      <div style={{ fontSize: 10, color: '#93a0b2', fontFamily: 'monospace' }}>
+      <div style={{ flex: 1, fontSize: 11, color: 'var(--text-1)' }}>{label}</div>
+      <div style={{ fontSize: 10, color: 'var(--text-3)', fontFamily: 'monospace' }}>
         {peerId.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')}
       </div>
     </div>
