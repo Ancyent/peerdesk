@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "show": "Afișează {{name}}",
+    "quit": "Ieșire"
+  },
   "titlebar": {
     "minimize": "Minimizează",
     "maximize": "Maximizează",

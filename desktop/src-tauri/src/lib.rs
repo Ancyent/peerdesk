@@ -788,6 +788,35 @@ async fn theme_css_cached(app: tauri::AppHandle) -> Result<Option<String>, Strin
 /// Fetch the theme CSS from the server, cache it, and return it. None when no
 /// server is configured; an error when the server could not be reached, in
 /// which case the page keeps what it already applied.
+/// The tray menu's items, kept so their text can follow the app language.
+#[cfg(desktop)]
+struct TrayMenu {
+    show: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
+/// Retitles the tray menu in the UI language. The frontend owns the strings
+/// (they live in its i18n catalogs) and calls this at start and on every
+/// language change; until then the menu shows the English it was built with.
+/// `show` may contain `{name}`, replaced by the compiled product name so a
+/// branded build names itself.
+#[tauri::command]
+fn set_tray_labels(app: tauri::AppHandle, show: String, quit: String) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        if let Some(menu) = app.try_state::<TrayMenu>() {
+            let name = app.package_info().name.clone();
+            menu.show
+                .set_text(show.replace("{name}", &name))
+                .map_err(|e| e.to_string())?;
+            menu.quit.set_text(quit).map_err(|e| e.to_string())?;
+        }
+    }
+    #[cfg(not(desktop))]
+    let _ = (app, show, quit);
+    Ok(())
+}
+
 #[tauri::command]
 async fn theme_css_refresh(app: tauri::AppHandle) -> Result<Option<String>, String> {
     #[cfg(not(target_os = "android"))]
@@ -1235,6 +1264,7 @@ pub fn run() {
             clipboard::clipboard_write_text,
             theme_css_cached,
             theme_css_refresh,
+            set_tray_labels,
         ])
         .setup(|app| {
             #[cfg(desktop)]
@@ -1249,6 +1279,10 @@ pub fn run() {
                     MenuItem::with_id(app, "show", &show_label, true, None::<&str>)?;
                 let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
                 let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+                app.manage(TrayMenu {
+                    show: show_item.clone(),
+                    quit: quit_item.clone(),
+                });
                 let _tray = TrayIconBuilder::new()
                     .menu(&menu)
                     .on_menu_event(|app, event| match event.id.as_ref() {

@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "show": "Show {{name}}",
+    "quit": "Quit"
+  },
   "titlebar": {
     "minimize": "Minimize",
     "maximize": "Maximize",
