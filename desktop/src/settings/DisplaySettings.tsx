@@ -56,7 +56,7 @@ export function DisplaySettings({ settings, updateSetting }: Props) {
         ]).map((item, i) => (
           <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: i === 0 ? '1px solid #1c2128' : 'none' }}>
             <div style={{ fontSize: 12, color: '#e6ebf1' }}>{item.label}</div>
-            <Toggle value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
+            <Toggle label={item.label} value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
           </div>
         ))}
       </div>

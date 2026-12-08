@@ -85,4 +85,26 @@ describe('ApprovalDialog', () => {
     expect(document.body.textContent).toContain('viewer:approval.title');
     expect(profileLine()).toBeNull();
   });
+
+  it('is an alert dialog that sits above the shared Modal and focuses Reject', async () => {
+    invokeMock.mockResolvedValue(null);
+    await render();
+    request({ viewer_id: 'v1', remote_ip: '203.0.113.7' });
+    const dialog = document.body.querySelector('[role="alertdialog"]') as HTMLElement | null;
+    expect(dialog).not.toBeNull();
+    expect(dialog!.getAttribute('aria-modal')).toBe('true');
+    const overlay = dialog!.parentElement as HTMLElement;
+    // The shared Modal (Login, Confirm) is at 1200.
+    expect(Number(overlay.style.zIndex)).toBeGreaterThan(1200);
+    expect(document.activeElement?.textContent).toBe('viewer:approval.reject');
+  });
+
+  it('rejects on Esc', async () => {
+    invokeMock.mockResolvedValue(null);
+    await render();
+    request({ viewer_id: 'v1', remote_ip: '203.0.113.7' });
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(invokeMock).toHaveBeenCalledWith('respond_approval', { viewerId: 'v1', approved: false });
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+  });
 });

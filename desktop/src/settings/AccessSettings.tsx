@@ -83,7 +83,7 @@ export function AccessSettings({
               <div style={{ fontSize: 12, color: '#e6ebf1' }}>{item.label}</div>
               {item.desc && <div style={{ fontSize: 10, color: '#b3bdca' }}>{item.desc}</div>}
             </div>
-            <Toggle value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
+            <Toggle label={item.label} value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
           </div>
         ))}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0' }}>
@@ -97,7 +97,7 @@ export function AccessSettings({
                 {[5, 10, 15, 30].map(n => <option key={n} value={n}>{t('settings:access.autoDisconnect.minutes', { n })}</option>)}
               </select>
             )}
-            <Toggle value={settings.auto_disconnect_minutes !== null} onChange={v => updateSetting('auto_disconnect_minutes', v ? 10 : null)} />
+            <Toggle label={t('settings:access.autoDisconnect.label')} value={settings.auto_disconnect_minutes !== null} onChange={v => updateSetting('auto_disconnect_minutes', v ? 10 : null)} />
           </div>
         </div>
       </div>

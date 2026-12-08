@@ -8,7 +8,7 @@ import { DisplaySettings } from '../settings/DisplaySettings';
 import { GeneralSettings } from '../settings/GeneralSettings';
 import { AccountSettings } from '../settings/AccountSettings';
 
-type Page = 'general' | 'network' | 'access' | 'permissions' | 'display' | 'audio' | 'account';
+type Page = 'general' | 'network' | 'access' | 'permissions' | 'display' | 'account';
 interface Props { onBack: () => void; }
 
 export function SettingsScreen({ onBack }: Props) {
@@ -30,7 +30,6 @@ export function SettingsScreen({ onBack }: Props) {
     ] },
     { group: t('settings:nav.groups.session'), items: [
       { id: 'display' as Page, icon: '🖥', label: t('settings:nav.items.display') },
-      { id: 'audio' as Page, icon: '🔊', label: t('settings:nav.items.audio') },
     ] },
     { group: t('settings:nav.groups.account'), items: [
       { id: 'account' as Page, icon: '👤', label: t('settings:nav.items.account') },
@@ -45,7 +44,6 @@ export function SettingsScreen({ onBack }: Props) {
       case 'display': return <DisplaySettings settings={settings} updateSetting={updateSetting} />;
       case 'general': return <GeneralSettings settings={settings} updateSetting={updateSetting} />;
       case 'account': return <AccountSettings />;
-      default: return <div style={{ padding: 20, color: '#b3bdca', fontSize: 13 }}>{t('common:comingSoon')}</div>;
     }
   };
 

@@ -5,21 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PeerDesk</title>
     <script>
-      // Before the critical reset below, because that reset now paints a
-      // theme-dependent colour. Same logic as shared/ui/theme.ts, inlined so it
-      // runs ahead of the bundle.
+      // Before the critical reset below, because that reset paints a
+      // theme-dependent colour.
       (function () {
-        try {
-          var t = localStorage.getItem('pd-theme') || 'system';
-          if (t === 'system') {
-            t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
-              ? 'dark' : 'light';
-          }
-          document.documentElement.setAttribute('data-theme', t);
-        } catch (e) {
-          // Storage can throw; bare :root is the dark set, so this is already
-          // the right fallback.
-        }
+        // Pinned to dark for now; see the note in src/main.tsx.
+        document.documentElement.setAttribute('data-theme', 'dark');
       })();
     </script>
     <style>

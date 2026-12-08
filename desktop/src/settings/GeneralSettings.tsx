@@ -27,7 +27,7 @@ export function GeneralSettings({ settings, updateSetting }: Props) {
             <div style={{ fontSize: 12, color: '#e6ebf1' }}>{item.label}</div>
             <div style={{ fontSize: 10, color: '#b3bdca', marginTop: 2 }}>{item.desc}</div>
           </div>
-          <Toggle value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
+          <Toggle label={item.label} value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
         </div>
       ))}
       <div style={{ fontSize: 10, color: '#b3bdca', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid #21262d', textTransform: 'uppercase', marginTop: 24 }}>{t('settings:general.sectionLocalization')}</div>
@@ -53,7 +53,7 @@ export function GeneralSettings({ settings, updateSetting }: Props) {
           <div style={{ fontSize: 12, color: '#e6ebf1' }}>{t('settings:general.autoUpdate.label')}</div>
           <div style={{ fontSize: 10, color: '#b3bdca', marginTop: 2 }}>{t('settings:general.autoUpdate.desc')}</div>
         </div>
-        <Toggle value={settings.auto_update} onChange={v => updateSetting('auto_update', v)} />
+        <Toggle label={t('settings:general.autoUpdate.label')} value={settings.auto_update} onChange={v => updateSetting('auto_update', v)} />
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0' }}>
         <div style={{ fontSize: 11, color: '#b3bdca' }}>
