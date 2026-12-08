@@ -29,6 +29,8 @@
       "label": "Minimize to tray on close",
       "desc": "Keep running in the background when window is closed"
     },
+    "sectionAppearance": "Appearance",
+    "theme": { "label": "Theme", "system": "System", "light": "Light", "dark": "Dark" },
     "sectionLocalization": "Localization",
     "language": "Language",
     "sectionUpdates": "UPDATES",

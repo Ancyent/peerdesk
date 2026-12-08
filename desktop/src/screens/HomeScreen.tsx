@@ -50,41 +50,41 @@ export function HomeScreen({ onConnect }: Props) {
   return (
     <div style={{ flex: 1, display: 'flex', gap: 12, padding: 16, overflow: 'hidden' }}>
       {/* Left: This Device */}
-      <div style={{ flex: 1, background: '#161b22', borderRadius: 10, padding: 18, border: '1px solid #21262d', overflow: 'auto' }}>
-        <div style={{ fontSize: 9, color: '#93a0b2', letterSpacing: 2, fontWeight: 700, marginBottom: 14, textTransform: 'uppercase' }}>
+      <div style={{ flex: 1, background: 'var(--bg-surface)', borderRadius: 10, padding: 18, border: '1px solid var(--border-dim)', overflow: 'auto' }}>
+        <div style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: 2, fontWeight: 700, marginBottom: 14, textTransform: 'uppercase' }}>
           {t('home:thisDevice.title')}
         </div>
 
         {status.peer_id || managed ? (
           <>
             {status.peer_id && (
-              <div style={{ fontSize: 26, fontWeight: 700, color: '#26c6da', letterSpacing: 4, fontFamily: 'monospace', marginBottom: 14 }}>
+              <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--accent)', letterSpacing: 4, fontFamily: 'monospace', marginBottom: 14 }}>
                 {fmt(status.peer_id)}
               </div>
             )}
 
-            <div style={{ fontSize: 10, color: '#93a0b2', marginBottom: 5 }}>{t('home:thisDevice.password')}</div>
+            <div style={{ fontSize: 10, color: 'var(--text-3)', marginBottom: 5 }}>{t('home:thisDevice.password')}</div>
             {managed ? (
               <div style={{ marginBottom: 14 }}>
-                <div style={{ fontSize: 12, color: '#b3bdca' }}>{t('home:serviceManaged')}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('home:serviceManaged')}</div>
                 {managed === 'stopped' && (
-                  <div style={{ fontSize: 12, color: '#e3b341', marginTop: 6 }}>{t('home:serviceStopped')}</div>
+                  <div style={{ fontSize: 12, color: 'var(--yellow)', marginTop: 6 }}>{t('home:serviceStopped')}</div>
                 )}
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 14 }}>
                 {status.password ? (
-                  <div style={{ fontSize: 18, color: '#26c6da', letterSpacing: 2, flex: 1, fontFamily: 'monospace', fontWeight: 600 }}>
+                  <div style={{ fontSize: 18, color: 'var(--accent)', letterSpacing: 2, flex: 1, fontFamily: 'monospace', fontWeight: 600 }}>
                     {showPwd ? status.password : '•'.repeat(status.password.length)}
                   </div>
                 ) : (
-                  <div style={{ fontSize: 13, color: '#b3bdca', flex: 1 }}>{t('home:thisDevice.passwordHidden')}</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-2)', flex: 1 }}>{t('home:thisDevice.passwordHidden')}</div>
                 )}
                 {status.password && (
                   <button
                     onClick={() => setShowPwd((v) => !v)}
                     title={showPwd ? t('home:thisDevice.hide') : t('home:thisDevice.show')}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'rgba(38,198,218,0.10)', border: '1px solid rgba(38,198,218,0.30)', borderRadius: 6, color: '#26c6da', cursor: 'pointer' }}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'color-mix(in srgb, var(--accent) 10%, transparent)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--accent)', cursor: 'pointer' }}
                   >
                     {showPwd ? (
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
@@ -97,7 +97,7 @@ export function HomeScreen({ onConnect }: Props) {
                   <button
                     onClick={() => navigator.clipboard.writeText(status.password!)}
                     title={t('home:thisDevice.copyPassword')}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'rgba(38,198,218,0.10)', border: '1px solid rgba(38,198,218,0.30)', borderRadius: 6, color: '#26c6da', cursor: 'pointer' }}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'color-mix(in srgb, var(--accent) 10%, transparent)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--accent)', cursor: 'pointer' }}
                   >
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                   </button>
@@ -105,7 +105,7 @@ export function HomeScreen({ onConnect }: Props) {
                 <button
                   onClick={handleResetPwd}
                   title={t('home:thisDevice.resetPassword')}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'rgba(38,198,218,0.10)', border: '1px solid rgba(38,198,218,0.30)', borderRadius: 6, color: '#26c6da', cursor: 'pointer' }}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, background: 'color-mix(in srgb, var(--accent) 10%, transparent)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--accent)', cursor: 'pointer' }}
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 4v6h-6" /><path d="M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
                 </button>
@@ -113,11 +113,11 @@ export function HomeScreen({ onConnect }: Props) {
             )}
 
             {newPwd && (
-              <div style={{ background: '#0a2a2e', border: '1px solid #26c6da', borderRadius: 6, padding: 10, marginBottom: 12 }}>
-                <div style={{ fontSize: 10, color: '#b3bdca', marginBottom: 4 }}>{t('home:thisDevice.newPassword')}</div>
+              <div style={{ background: 'color-mix(in srgb, var(--accent) 12%, transparent)', border: '1px solid var(--accent)', borderRadius: 6, padding: 10, marginBottom: 12 }}>
+                <div style={{ fontSize: 10, color: 'var(--text-2)', marginBottom: 4 }}>{t('home:thisDevice.newPassword')}</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <code style={{ flex: 1, fontSize: 12, color: '#26c6da', fontFamily: 'monospace' }}>{newPwd}</code>
-                  <button onClick={() => { navigator.clipboard.writeText(newPwd!); setNewPwd(null); }} style={{ background: '#26c6da', border: 'none', borderRadius: 4, padding: '3px 8px', fontSize: 10, color: '#0d1117', fontWeight: 700, cursor: 'pointer' }}>{t('home:thisDevice.copy')}</button>
+                  <code style={{ flex: 1, fontSize: 12, color: 'var(--accent)', fontFamily: 'monospace' }}>{newPwd}</code>
+                  <button onClick={() => { navigator.clipboard.writeText(newPwd!); setNewPwd(null); }} style={{ background: 'var(--accent)', border: 'none', borderRadius: 4, padding: '3px 8px', fontSize: 10, color: 'var(--accent-ink)', fontWeight: 700, cursor: 'pointer' }}>{t('home:thisDevice.copy')}</button>
                 </div>
               </div>
             )}
@@ -126,14 +126,14 @@ export function HomeScreen({ onConnect }: Props) {
               {status.approval_status !== 'standalone' && (
                 <span style={{
                   padding: '3px 9px', borderRadius: 12, fontSize: 9, fontWeight: 600,
-                  background: denied ? '#3a1a1a' : status.approval_status === 'pending' ? '#3a2a0a' : '#1a3a1a',
-                  color: denied ? '#f85149' : status.approval_status === 'pending' ? '#e3b341' : '#56d364',
+                  background: denied ? 'var(--red-bg)' : status.approval_status === 'pending' ? 'color-mix(in srgb, var(--yellow) 14%, transparent)' : 'var(--green-bg)',
+                  color: denied ? 'var(--red)' : status.approval_status === 'pending' ? 'var(--yellow)' : 'var(--green)',
                 }}>
                   ● {denied ? t('home:thisDevice.status.denied') : status.approval_status === 'pending' ? t('home:thisDevice.status.pending') : t('home:thisDevice.status.approved')}
                 </span>
               )}
               {status.server_url && (
-                <span style={{ padding: '3px 9px', borderRadius: 12, fontSize: 9, background: '#0a2a2e', color: '#26c6da' }}>
+                <span style={{ padding: '3px 9px', borderRadius: 12, fontSize: 9, background: 'color-mix(in srgb, var(--accent) 12%, transparent)', color: 'var(--accent)' }}>
                   {status.server_url.replace(/^https?:\/\//, '')}
                 </span>
               )}
@@ -146,15 +146,15 @@ export function HomeScreen({ onConnect }: Props) {
             {/* A host setting, like the permission toggles: the service does not read it. */}
             {!managed && (
               <>
-                <div style={{ fontSize: 10, color: '#93a0b2', marginBottom: 5 }}>{t('home:thisDevice.accessMode')}</div>
+                <div style={{ fontSize: 10, color: 'var(--text-3)', marginBottom: 5 }}>{t('home:thisDevice.accessMode')}</div>
                 <ModeDropdown value={settings.access_mode} onChange={(m) => updateSetting('access_mode', m)} />
               </>
             )}
           </>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 12, color: '#b3bdca' }}>{t('home:thisDevice.agentNotRunning')}</div>
-            <button onClick={start} disabled={loading} style={{ background: '#26c6da', color: '#0d1117', border: 'none', borderRadius: 6, padding: '8px 0', fontSize: 12, fontWeight: 700, cursor: 'pointer', opacity: loading ? 0.7 : 1 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('home:thisDevice.agentNotRunning')}</div>
+            <button onClick={start} disabled={loading} style={{ background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 6, padding: '8px 0', fontSize: 12, fontWeight: 700, cursor: 'pointer', opacity: loading ? 0.7 : 1 }}>
               {loading ? t('home:thisDevice.starting') : t('home:thisDevice.startAgent')}
             </button>
           </div>
@@ -162,8 +162,8 @@ export function HomeScreen({ onConnect }: Props) {
       </div>
 
       {/* Right: Connect to Remote */}
-      <div style={{ flex: 1, background: '#161b22', borderRadius: 10, padding: 18, border: '1px solid #21262d', overflow: 'auto' }}>
-        <div style={{ fontSize: 9, color: '#93a0b2', letterSpacing: 2, fontWeight: 700, marginBottom: 14, textTransform: 'uppercase' }}>
+      <div style={{ flex: 1, background: 'var(--bg-surface)', borderRadius: 10, padding: 18, border: '1px solid var(--border-dim)', overflow: 'auto' }}>
+        <div style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: 2, fontWeight: 700, marginBottom: 14, textTransform: 'uppercase' }}>
           {t('home:connect.title')}
         </div>
 
@@ -172,19 +172,19 @@ export function HomeScreen({ onConnect }: Props) {
           onChange={e => setConnectId(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && cleanId.length === 9 && handleConnect(cleanId)}
           placeholder={t('home:connect.placeholder')}
-          style={{ width: '100%', background: '#21262d', border: '1px solid #30363d', borderRadius: 6, padding: '9px 12px', fontSize: 12, color: '#e6ebf1', marginBottom: 8, boxSizing: 'border-box', outline: 'none' }}
+          style={{ width: '100%', background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 6, padding: '9px 12px', fontSize: 12, color: 'var(--text-1)', marginBottom: 8, boxSizing: 'border-box', outline: 'none' }}
         />
         <button
           onClick={() => handleConnect(cleanId)}
           disabled={cleanId.length !== 9}
-          style={{ width: '100%', background: '#26c6da', color: '#0d1117', border: 'none', borderRadius: 6, padding: 9, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginBottom: 16, opacity: cleanId.length !== 9 ? 0.5 : 1 }}
+          style={{ width: '100%', background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 6, padding: 9, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginBottom: 16, opacity: cleanId.length !== 9 ? 0.5 : 1 }}
         >
           {t('home:connect.button')}
         </button>
 
-        <div style={{ fontSize: 9, color: '#93a0b2', letterSpacing: 2, marginBottom: 8, textTransform: 'uppercase' }}>{t('home:recent.title')}</div>
+        <div style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: 2, marginBottom: 8, textTransform: 'uppercase' }}>{t('home:recent.title')}</div>
         {recents.length === 0 ? (
-          <div style={{ fontSize: 11, color: '#93a0b2', padding: '10px 0', textAlign: 'center' }}>
+          <div style={{ fontSize: 11, color: 'var(--text-3)', padding: '10px 0', textAlign: 'center' }}>
             {t('home:recent.empty')}
           </div>
         ) : (

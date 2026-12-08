@@ -4,9 +4,7 @@ import { PRESETS, clampCustom, type PresetId, type QualitySettings } from '../qu
 
 const IDS: PresetId[] = ['good', 'balanced', 'reaction', 'custom'];
 
-/** Quality preset menu (used inside the toolbar "Quality" dropdown). Styled to
- *  match the app's dark theme with explicit colors so it also works in the
- *  desktop client, which doesn't define the web CSS variables. */
+/** Quality preset menu (used inside the toolbar "Quality" dropdown). */
 export function QualitySelector({ onChange }: { onChange: (q: QualitySettings) => void }) {
   const { t } = useTranslation('viewer');
   const [preset, setPreset] = useState<PresetId>('balanced');
@@ -23,20 +21,20 @@ export function QualitySelector({ onChange }: { onChange: (q: QualitySettings) =
     cursor: 'pointer',
     fontSize: 12,
     fontWeight: active ? 600 : 400,
-    background: active ? 'rgba(38,198,218,0.15)' : 'transparent',
-    color: active ? '#26c6da' : '#c9d3e0',
-    border: `1px solid ${active ? 'rgba(38,198,218,0.4)' : 'transparent'}`,
+    background: active ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : 'transparent',
+    color: active ? 'var(--accent)' : 'var(--text-1)',
+    border: `1px solid ${active ? 'var(--border)' : 'transparent'}`,
     width: '100%',
     whiteSpace: 'nowrap',
     font: 'inherit',
   });
   const inp: CSSProperties = {
-    background: '#21262d',
-    border: '1px solid #30363d',
+    background: 'var(--bg-hover)',
+    border: '1px solid var(--border-dim)',
     borderRadius: 6,
     padding: '5px 8px',
     fontSize: 12,
-    color: '#e6ebf1',
+    color: 'var(--text-1)',
     width: 70,
     outline: 'none',
   };
@@ -46,7 +44,7 @@ export function QualitySelector({ onChange }: { onChange: (q: QualitySettings) =
     justifyContent: 'space-between',
     gap: 10,
     fontSize: 11,
-    color: '#93a0b2',
+    color: 'var(--text-3)',
   };
 
   return (
@@ -71,7 +69,7 @@ export function QualitySelector({ onChange }: { onChange: (q: QualitySettings) =
             gap: 7,
             marginTop: 6,
             paddingTop: 9,
-            borderTop: '1px solid #21262d',
+            borderTop: '1px solid var(--border-dim)',
           }}
         >
           <label style={lbl}>

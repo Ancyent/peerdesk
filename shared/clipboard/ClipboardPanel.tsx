@@ -26,15 +26,21 @@ export interface ClipboardPanelProps {
 
 const PREVIEW_CHARS = 2000;
 
+// The theme tokens both apps declare (web branding.css, desktop styles.css),
+// so the panel follows light, dark and uploaded themes like the rest of the
+// viewer. It used to read --clip-* names that neither app defines, which left
+// it on fixed fallback colours.
 const C = {
-  bg: 'var(--clip-bg, #0d1117)',
-  border: 'var(--clip-border, #30363d)',
-  text: 'var(--clip-text, #e6ebf1)',
-  dim: 'var(--clip-dim, #93a0b2)',
-  accent: 'var(--clip-accent, #26c6da)',
-  ok: 'var(--clip-ok, #3fb950)',
-  warn: 'var(--clip-warn, #d29922)',
-  bad: 'var(--clip-bad, #f85149)',
+  bg: 'var(--bg-surface)',
+  border: 'var(--border-dim)',
+  text: 'var(--text-1)',
+  dim: 'var(--text-3)',
+  accent: 'var(--accent)',
+  accentInk: 'var(--accent-ink)',
+  field: 'var(--bg-hover)',
+  ok: 'var(--green)',
+  warn: 'var(--yellow)',
+  bad: 'var(--red)',
 };
 
 export function ClipboardPanel({ sync, t, onClose, canReadOnRequest, style }: ClipboardPanelProps) {
@@ -46,7 +52,7 @@ export function ClipboardPanel({ sync, t, onClose, canReadOnRequest, style }: Cl
     padding: '5px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer',
     border: primary ? 'none' : `1px solid ${C.border}`,
     background: primary ? C.accent : 'transparent',
-    color: primary ? '#0d1117' : C.text, fontWeight: primary ? 600 : 400,
+    color: primary ? C.accentInk : C.text, fontWeight: primary ? 600 : 400,
   });
   const label: CSSProperties = { fontSize: 10, letterSpacing: 1, textTransform: 'uppercase', color: C.dim, fontWeight: 600 };
 
@@ -114,7 +120,7 @@ export function ClipboardPanel({ sync, t, onClose, canReadOnRequest, style }: Cl
           <>
             <pre data-role="clipboard-remote" style={{
               margin: 0, maxHeight: 120, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-              background: 'rgba(255,255,255,0.04)', border: `1px solid ${C.border}`, borderRadius: 6, padding: 8,
+              background: C.field, border: `1px solid ${C.border}`, borderRadius: 6, padding: 8,
               fontSize: 11, fontFamily: 'ui-monospace, monospace',
             }}>
               {remote.length > PREVIEW_CHARS ? `${remote.slice(0, PREVIEW_CHARS)}…` : remote}
@@ -142,7 +148,7 @@ export function ClipboardPanel({ sync, t, onClose, canReadOnRequest, style }: Cl
           placeholder={t('viewer:clipboard.placeholder')}
           rows={3}
           style={{
-            resize: 'vertical', background: 'rgba(255,255,255,0.04)', color: C.text,
+            resize: 'vertical', background: C.field, color: C.text,
             border: `1px solid ${C.border}`, borderRadius: 6, padding: 8, fontSize: 12,
             fontFamily: 'ui-monospace, monospace', outline: 'none', boxSizing: 'border-box', width: '100%',
           }}

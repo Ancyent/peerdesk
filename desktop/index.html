@@ -6,10 +6,21 @@
     <title>PeerDesk</title>
     <script>
       // Before the critical reset below, because that reset paints a
-      // theme-dependent colour.
+      // theme-dependent colour. Same logic as src/theme/appearance.ts,
+      // inlined so it runs ahead of the bundle; 'dark' is its default.
       (function () {
-        // Pinned to dark for now; see the note in src/main.tsx.
-        document.documentElement.setAttribute('data-theme', 'dark');
+        try {
+          var t = localStorage.getItem('pd-theme');
+          if (t !== 'light' && t !== 'system') t = 'dark';
+          if (t === 'system') {
+            t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark' : 'light';
+          }
+          document.documentElement.setAttribute('data-theme', t);
+        } catch (e) {
+          // Storage can throw; bare :root is the dark set, so this is already
+          // the right fallback.
+        }
       })();
     </script>
     <style>

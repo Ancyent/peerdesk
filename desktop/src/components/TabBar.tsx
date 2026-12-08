@@ -15,8 +15,8 @@ export function TabBar({ sessions, activeTab, onTabSelect, onTabClose, onSetting
   const tabStyle = (id: string): CSSProperties => ({
     background: 'none',
     border: 'none',
-    borderBottom: activeTab === id ? '2px solid #26c6da' : '2px solid transparent',
-    color: activeTab === id ? '#26c6da' : '#b3bdca',
+    borderBottom: activeTab === id ? '2px solid var(--accent)' : '2px solid transparent',
+    color: activeTab === id ? 'var(--accent)' : 'var(--text-2)',
     padding: '8px 14px',
     fontSize: 12,
     cursor: 'pointer',
@@ -29,7 +29,7 @@ export function TabBar({ sessions, activeTab, onTabSelect, onTabClose, onSetting
   });
 
   return (
-    <div style={{ background: '#161b22', padding: '0 8px', display: 'flex', alignItems: 'center', borderBottom: '1px solid #21262d', flexShrink: 0, overflowX: 'auto' }}>
+    <div style={{ background: 'var(--bg-surface)', padding: '0 8px', display: 'flex', alignItems: 'center', borderBottom: '1px solid var(--border-dim)', flexShrink: 0, overflowX: 'auto' }}>
       <button style={tabStyle('home')} onClick={() => onTabSelect('home')}>
         {t('app:tabbar.home')}
       </button>
@@ -56,7 +56,7 @@ export function TabBar({ sessions, activeTab, onTabSelect, onTabClose, onSetting
       ))}
 
       <button
-        style={{ background: 'none', border: 'none', color: '#93a0b2', fontSize: 11, padding: '8px 10px', cursor: 'default', opacity: 0.3 }}
+        style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: 11, padding: '8px 10px', cursor: 'default', opacity: 0.3 }}
         disabled
         title={t('app:tabbar.sessionsHint')}
       >
@@ -67,7 +67,7 @@ export function TabBar({ sessions, activeTab, onTabSelect, onTabClose, onSetting
 
       <button
         onClick={onSettings}
-        style={{ background: 'none', border: 'none', color: '#93a0b2', cursor: 'pointer', fontSize: 16, padding: '4px 8px', flexShrink: 0 }}
+        style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', fontSize: 16, padding: '4px 8px', flexShrink: 0 }}
         title={t('app:tabbar.settings')}
       >
         ⚙

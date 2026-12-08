@@ -48,21 +48,21 @@ export function SettingsScreen({ onBack }: Props) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: '#0d1117', fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', color: '#e6edf3' }}>
-      <div style={{ background: '#161b22', padding: '8px 14px', display: 'flex', alignItems: 'center', gap: 7, borderBottom: '1px solid #21262d' }}>
-        <button onClick={onBack} style={{ background: 'none', border: 'none', color: '#b3bdca', cursor: 'pointer', fontSize: 13, marginLeft: 4 }}>← {t('common:back')}</button>
-        <div style={{ flex: 1, textAlign: 'center', fontSize: 12, color: '#b3bdca', fontWeight: 500 }}>{t('settings:chrome.title')}</div>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--bg-base)', fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', color: 'var(--text-1)' }}>
+      <div style={{ background: 'var(--bg-surface)', padding: '8px 14px', display: 'flex', alignItems: 'center', gap: 7, borderBottom: '1px solid var(--border-dim)' }}>
+        <button onClick={onBack} style={{ background: 'none', border: 'none', color: 'var(--text-2)', cursor: 'pointer', fontSize: 13, marginLeft: 4 }}>← {t('common:back')}</button>
+        <div style={{ flex: 1, textAlign: 'center', fontSize: 12, color: 'var(--text-2)', fontWeight: 500 }}>{t('settings:chrome.title')}</div>
       </div>
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        <div style={{ width: 158, background: '#161b22', borderRight: '1px solid #21262d', padding: '10px 0', overflowY: 'auto', flexShrink: 0 }}>
+        <div style={{ width: 158, background: 'var(--bg-surface)', borderRight: '1px solid var(--border-dim)', padding: '10px 0', overflowY: 'auto', flexShrink: 0 }}>
           {NAV.map(g => (
             <div key={g.group}>
-              <div style={{ padding: '8px 14px 4px', fontSize: 9, color: '#93a0b2', letterSpacing: 1.5, fontWeight: 700, textTransform: 'uppercase' }}>{g.group}</div>
+              <div style={{ padding: '8px 14px 4px', fontSize: 9, color: 'var(--text-3)', letterSpacing: 1.5, fontWeight: 700, textTransform: 'uppercase' }}>{g.group}</div>
               {g.items.map(item => (
                 <div key={item.id} onClick={() => setActive(item.id)}
-                  style={{ padding: '6px 14px', paddingLeft: active === item.id ? 12 : 14, fontSize: 11, color: active === item.id ? '#26c6da' : '#b3bdca', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 7, background: active === item.id ? '#0a2a2e' : 'transparent', borderLeft: active === item.id ? '2px solid #26c6da' : '2px solid transparent' }}
-                  onMouseEnter={e => { if (active !== item.id) { e.currentTarget.style.background = '#1c2128'; e.currentTarget.style.color = '#e6ebf1'; } }}
-                  onMouseLeave={e => { if (active !== item.id) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#b3bdca'; } }}
+                  style={{ padding: '6px 14px', paddingLeft: active === item.id ? 12 : 14, fontSize: 11, color: active === item.id ? 'var(--accent)' : 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 7, background: active === item.id ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'transparent', borderLeft: active === item.id ? '2px solid var(--accent)' : '2px solid transparent' }}
+                  onMouseEnter={e => { if (active !== item.id) { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text-1)'; } }}
+                  onMouseLeave={e => { if (active !== item.id) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-2)'; } }}
                 >
                   {item.icon} {item.label}
                 </div>

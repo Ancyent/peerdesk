@@ -18,14 +18,13 @@ export function StatusBar({ approvalStatus, serverUrl }: StatusBarProps) {
         ? t('app:statusbar.connectedTo', { host: serverUrl.replace(/^https?:\/\//, '') })
         : t('app:statusbar.standalone');
 
-  const background = isDenied
-    ? '#5c1010'
-    : isPending
-      ? '#7c3a00'
-      : 'linear-gradient(90deg, #005f63, #00838f)';
-
-  const color = isDenied ? '#fca5a5' : isPending ? '#fed7aa' : '#b2ebf2';
-  const dot = isDenied ? '#f85149' : isPending ? '#fb923c' : '#26c6da';
+  // Tints of the theme's own status colours, so the bar follows light, dark
+  // and uploaded themes. The old fixed teal gradient put #b2ebf2 text on
+  // #00838f, about 3.5:1 at 10px.
+  const tone = isDenied ? '--red' : isPending ? '--yellow' : '--accent';
+  const background = `color-mix(in srgb, var(${tone}) 14%, var(--bg-sidebar))`;
+  const color = isDenied ? 'var(--red)' : isPending ? 'var(--yellow)' : 'var(--text-2)';
+  const dot = `var(${tone})`;
 
   return (
     <div

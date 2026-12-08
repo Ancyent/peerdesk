@@ -29,6 +29,8 @@
       "label": "Minimizează în tray la închidere",
       "desc": "Continuă să ruleze în fundal când fereastra este închisă"
     },
+    "sectionAppearance": "Aspect",
+    "theme": { "label": "Temă", "system": "Sistem", "light": "Luminoasă", "dark": "Întunecată" },
     "sectionLocalization": "Localizare",
     "language": "Limbă",
     "sectionUpdates": "ACTUALIZĂRI",

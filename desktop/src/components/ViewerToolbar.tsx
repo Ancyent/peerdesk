@@ -56,7 +56,7 @@ export function ViewerToolbar({
   const btn: CSSProperties = {
     background: 'none',
     border: 'none',
-    color: '#b3bdca',
+    color: 'var(--text-2)',
     fontSize: vertical ? 14 : 11,
     cursor: 'pointer',
     padding: vertical ? 0 : '4px 8px',
@@ -82,10 +82,10 @@ export function ViewerToolbar({
 
   // The border faces the remote screen.
   const borderSide: Record<ToolbarPosition, CSSProperties> = {
-    top: { borderBottom: '1px solid #1a1a1a' },
-    bottom: { borderTop: '1px solid #1a1a1a' },
-    left: { borderRight: '1px solid #1a1a1a' },
-    right: { borderLeft: '1px solid #1a1a1a' },
+    top: { borderBottom: '1px solid var(--border-dim)' },
+    bottom: { borderTop: '1px solid var(--border-dim)' },
+    left: { borderRight: '1px solid var(--border-dim)' },
+    right: { borderLeft: '1px solid var(--border-dim)' },
   };
 
   const audioLabel = audioMuted ? t('viewer:audio.unmute') : t('viewer:audio.mute');
@@ -102,7 +102,7 @@ export function ViewerToolbar({
       {canClipboard === true && onClipboard && (
         <button
           data-role="clipboard-button"
-          style={{ ...btn, position: 'relative', ...(clipboardOpen ? { color: '#26c6da' } : {}) }}
+          style={{ ...btn, position: 'relative', ...(clipboardOpen ? { color: 'var(--accent)' } : {}) }}
           onClick={onClipboard}
           title={clipboardPending ? t('viewer:clipboard.pendingTitle') : t('viewer:clipboard.buttonTitle')}
           aria-label={vertical ? t('viewer:clipboard.button') : undefined}
@@ -111,7 +111,7 @@ export function ViewerToolbar({
           {vertical ? '📋' : `📋 ${t('viewer:clipboard.button')}`}
           {clipboardPending && (
             <span data-role="clipboard-pending-dot" aria-hidden="true" style={{
-              position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: '#d29922',
+              position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: 'var(--yellow)',
             }} />
           )}
         </button>
@@ -128,7 +128,7 @@ export function ViewerToolbar({
           {vertical ? audioIcon : `${audioIcon} ${audioLabel}`}
           {audioBlocked && (
             <span data-role="audio-blocked-dot" aria-hidden="true" style={{
-              position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: '#d29922',
+              position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: 'var(--yellow)',
             }} />
           )}
         </button>
@@ -136,8 +136,8 @@ export function ViewerToolbar({
       {canFileTransfer !== false && button('📁', t('viewer:toolbar.files'), t('viewer:toolbar.filesTitle'), onFiles)}
       <div style={{ position: 'relative' }}>
         {button('⚙', t('viewer:toolbar.quality'), t('viewer:toolbar.quality'), () => setQOpen(o => !o))}
-        <div data-role="quality-menu" style={{ position: 'absolute', ...menuPlacement[position], zIndex: 20, background: '#0d1117',
-          border: '1px solid #30363d', borderRadius: 8, padding: 8, display: qOpen ? 'block' : 'none',
+        <div data-role="quality-menu" style={{ position: 'absolute', ...menuPlacement[position], zIndex: 20, background: 'var(--bg-base)',
+          border: '1px solid var(--border-dim)', borderRadius: 8, padding: 8, display: qOpen ? 'block' : 'none',
           boxShadow: '0 8px 24px rgba(0,0,0,0.5)' }}>
           <QualitySelector onChange={onQualityChange} />
         </div>
@@ -153,7 +153,7 @@ export function ViewerToolbar({
         <span
           title={t('viewer:toolbar.inputDisabledTitle')}
           aria-label={vertical ? t('viewer:toolbar.inputDisabled') : undefined}
-          style={{ color: '#f85149', fontSize: 11, padding: vertical ? '4px 0' : '4px 8px', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}
+          style={{ color: 'var(--red)', fontSize: 11, padding: vertical ? '4px 0' : '4px 8px', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}
         >
           {vertical ? '🔒' : `🔒 ${t('viewer:toolbar.inputDisabled')}`}
         </span>
@@ -167,7 +167,7 @@ export function ViewerToolbar({
       data-position={position}
       data-orientation={vertical ? 'vertical' : 'horizontal'}
       style={{
-        position: 'relative', zIndex: 10, background: '#0d0d0d', flexShrink: 0,
+        position: 'relative', zIndex: 10, background: 'var(--bg-sidebar)', flexShrink: 0,
         display: 'flex', alignItems: 'center', gap: 4,
         ...borderSide[position],
         ...(vertical
@@ -176,11 +176,11 @@ export function ViewerToolbar({
           : { flexDirection: 'row', flexWrap: 'wrap', padding: '4px 10px' }),
       }}
     >
-      <span style={{ width: 6, height: 6, background: '#26c6da', borderRadius: '50%', animation: 'pulsedot 2s infinite', flexShrink: 0 }} />
+      <span style={{ width: 6, height: 6, background: 'var(--accent)', borderRadius: '50%', animation: 'pulsedot 2s infinite', flexShrink: 0 }} />
       <span
         title={peerId}
         style={{
-          color: '#93a0b2', fontSize: 10, fontFamily: 'monospace', whiteSpace: 'nowrap',
+          color: 'var(--text-3)', fontSize: 10, fontFamily: 'monospace', whiteSpace: 'nowrap',
           ...(vertical ? { writingMode: 'vertical-rl', margin: '6px 0' } : { marginRight: 8 }),
         }}
       >
@@ -196,7 +196,7 @@ export function ViewerToolbar({
         title={t('viewer:toolbar.disconnect')}
         aria-label={vertical ? t('viewer:toolbar.disconnect') : undefined}
         style={{
-          background: '#3a1a1a', border: 'none', color: '#f85149', fontSize: 11, borderRadius: 4, cursor: 'pointer', fontWeight: 600,
+          background: 'var(--red-bg)', border: 'none', color: 'var(--red)', fontSize: 11, borderRadius: 4, cursor: 'pointer', fontWeight: 600,
           ...(vertical ? { width: 30, height: 30, padding: 0 } : { padding: '4px 10px' }),
         }}
       >
