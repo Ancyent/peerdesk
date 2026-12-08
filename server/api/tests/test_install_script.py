@@ -136,6 +136,17 @@ UNITS_TEXT = "units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h,
 PS1_SCRIPTS = [REPO / "web/public/install.ps1", REPO / "scripts/deploy/install.ps1"]
 
 
+def _without_root_check(script, tmp_path):
+    """A copy of `script` that runs without root. The installer refuses to run
+    unless root and CI runs as an ordinary user; every other line is as shipped."""
+    body = script.read_text()
+    root_check = "if [[ $EUID -ne 0 ]]; then"
+    assert root_check in body, "the root check moved; update this test"
+    copy = tmp_path / f"unprivileged-{script.parent.name}-{script.name}"
+    copy.write_text(body.replace(root_check, "if false; then"))
+    return copy
+
+
 def _run_installer(script, tmp_path, *args):
     """Run the whole installer with stubbed curl; the downloaded 'agent' just
     records its arguments. Returns (result, recorded_args_text_or_None)."""
@@ -161,8 +172,9 @@ def _run_installer(script, tmp_path, *args):
         "PEERDESK_INSTALL_DIR": str(install_dir),
         "HOME": str(tmp_path),
     }
+    unprivileged = _without_root_check(script, tmp_path)
     res = subprocess.run(
-        ["bash", str(script), "--server=http://server.test", "--headless", *args],
+        ["bash", str(unprivileged), "--server=http://server.test", "--headless", *args],
         capture_output=True, text=True, env=env,
     )
     return res, (record.read_text() if record.exists() else None)
@@ -314,7 +326,8 @@ def _uninstall_env(tmp_path, agent_exit=0):
 
 
 def _sh(script, env, *args):
-    return subprocess.run(["bash", str(script), *args], capture_output=True, text=True, env=env)
+    copy = _without_root_check(script, Path(env["HOME"]))
+    return subprocess.run(["bash", str(copy), *args], capture_output=True, text=True, env=env)
 
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.parent.name)
