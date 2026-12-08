@@ -29,6 +29,8 @@
     "generic": "Nu s-a putut conecta ({{code}})."
   },
   "toolbar": {
+    "keyboard": "Tastatură",
+    "keyboardTitle": "Arată sau ascunde tastatura de pe ecran",
     "fullscreen": "Ecran complet",
     "exitFullscreen": "Ieși din ecran complet",
     "files": "Fișiere",

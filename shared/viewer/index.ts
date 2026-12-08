@@ -4,7 +4,7 @@
 export type { T } from './t';
 export { PRESETS, DEFAULT_PRESET, clampCustom, type QualitySettings, type PresetId } from './quality';
 export { parseStats, type LiveStats } from './stats';
-export { normToPx, type Box } from './viewerGeom';
+export { normToPx, pxToNorm, type Box } from './viewerGeom';
 export { pickerItemColors, type PickerItemColors } from './pickerColors';
 export { viewerErrorKey, isWrongPasswordKey } from './viewerErrors';
 export { formatPeerId } from './peerId';
@@ -16,3 +16,5 @@ export {
   VIEWER_ACTIONS, viewerActions,
   type ViewerAction, type ViewerActionId, type ViewerActionCaps,
 } from './toolbarActions';
+export { TouchGestures, type TouchPoint, type GestureOutput, type GestureOptions } from './touchGestures';
+export { SENTINEL as SOFT_KEYBOARD_SENTINEL, typedKeys, rearm as rearmSoftKeyboard, type KeyPress } from './softKeyboard';

@@ -29,6 +29,8 @@
     "generic": "Could not connect ({{code}})."
   },
   "toolbar": {
+    "keyboard": "Keyboard",
+    "keyboardTitle": "Show or hide the on-screen keyboard",
     "fullscreen": "Fullscreen",
     "exitFullscreen": "Exit fullscreen",
     "files": "Files",

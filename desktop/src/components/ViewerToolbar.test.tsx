@@ -252,3 +252,19 @@ describe('ViewerToolbar toggles and peer ID', () => {
     expect(bar().textContent).toContain('123·456·789');
   });
 });
+
+describe('ViewerToolbar on-screen keyboard', () => {
+  it('has no keyboard button unless the viewer asks for one (touch devices only)', () => {
+    render(<ViewerToolbar {...props({})} />);
+    expect(container!.textContent).not.toContain('viewer:toolbar.keyboard');
+  });
+
+  it('shows a keyboard toggle that reads as pressed while the keyboard is open', () => {
+    const onKeyboard = vi.fn();
+    render(<ViewerToolbar {...props({ onKeyboard, keyboardOpen: true })} />);
+    const b = Array.from(container!.querySelectorAll('button')).find(x => x.textContent?.includes('viewer:toolbar.keyboard'))!;
+    expect(b.getAttribute('aria-pressed')).toBe('true');
+    act(() => { b.click(); });
+    expect(onKeyboard).toHaveBeenCalledTimes(1);
+  });
+});

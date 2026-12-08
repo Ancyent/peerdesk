@@ -37,6 +37,10 @@ interface Props {
   /** The webview refused to start the sound; the next click starts it. */
   audioBlocked?: boolean;
   onToggleAudio?: () => void;
+  /** Opens or closes the phone's on-screen keyboard. Given only on touch
+   *  devices, where there is no physical keyboard to type with. */
+  onKeyboard?: () => void;
+  keyboardOpen?: boolean;
 }
 
 // The toolbar is a strip docked to one edge of the session, beside the remote
@@ -49,6 +53,7 @@ export function ViewerToolbar({
   onDisconnect, canFileTransfer, canInput, position = DEFAULT_TOOLBAR_POSITION, isFullscreen = false,
   canClipboard, onClipboard, clipboardOpen = false, clipboardPending = false,
   canAudio, audioMuted = false, audioBlocked = false, onToggleAudio,
+  onKeyboard, keyboardOpen = false,
 }: Props) {
   const { t } = useTranslation('viewer');
   const [qOpen, setQOpen] = useState(false);
@@ -119,6 +124,7 @@ export function ViewerToolbar({
   const items: ReactNode = (
     <>
       {button('⛶', fullscreenLabel, fullscreenLabel, onFullscreen)}
+      {onKeyboard && button('⌨', t('viewer:toolbar.keyboard'), t('viewer:toolbar.keyboardTitle'), onKeyboard, { pressed: keyboardOpen })}
       {/* The actions both viewers share, in the shared order. */}
       {viewerActions({ canFileTransfer, canClipboard, canAudio }).map(({ id, icon }) => {
         switch (id) {
