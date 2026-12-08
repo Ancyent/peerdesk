@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toToolbarPosition, statsCornerFor, cornerStyle, TOOLBAR_POSITIONS, DEFAULT_TOOLBAR_POSITION } from './toolbarPosition';
+import { toToolbarPosition, statsCornerFor, TOOLBAR_POSITIONS, DEFAULT_TOOLBAR_POSITION } from './toolbarPosition';
 
 describe('toToolbarPosition', () => {
   it('keeps the four known edges', () => {
@@ -20,10 +20,5 @@ describe('statsCornerFor', () => {
     expect(statsCornerFor('right')).toBe('top-left');
     expect(statsCornerFor('top')).toBe('bottom-left');
     expect(statsCornerFor('bottom')).toBe('top-left');
-  });
-
-  it('places a corner 8px in from both of its edges', () => {
-    expect(cornerStyle('bottom-right')).toEqual({ bottom: 8, right: 8 });
-    expect(cornerStyle('top-left')).toEqual({ top: 8, left: 8 });
   });
 });

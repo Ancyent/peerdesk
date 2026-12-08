@@ -1,8 +1,7 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { QualitySelector } from './QualitySelector';
-import type { QualitySettings } from '../quality';
+import { QualitySelector, formatPeerId, viewerActions, type QualitySettings } from '@pd/viewer';
 import { DEFAULT_TOOLBAR_POSITION, isVerticalToolbar, type ToolbarPosition } from '../lib/toolbarPosition';
 
 interface Props {
@@ -10,6 +9,8 @@ interface Props {
   onFullscreen: () => void;
   onFiles: () => void;
   onQualityChange: (q: QualitySettings) => void;
+  /** The stats overlay is showing; its button reads as pressed. */
+  showStats: boolean;
   onToggleStats: () => void;
   showCursor: boolean;
   onToggleCursor: () => void;
@@ -44,7 +45,7 @@ interface Props {
 // labelled buttons; down a side it is a narrow column of icon buttons, each
 // still named through its tooltip and aria-label.
 export function ViewerToolbar({
-  peerId, onFullscreen, onFiles, onQualityChange, onToggleStats, showCursor, onToggleCursor,
+  peerId, onFullscreen, onFiles, onQualityChange, showStats, onToggleStats, showCursor, onToggleCursor,
   onDisconnect, canFileTransfer, canInput, position = DEFAULT_TOOLBAR_POSITION, isFullscreen = false,
   canClipboard, onClipboard, clipboardOpen = false, clipboardPending = false,
   canAudio, audioMuted = false, audioBlocked = false, onToggleAudio,
@@ -65,9 +66,28 @@ export function ViewerToolbar({
     ...(vertical ? { width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center' } : {}),
   };
 
+  // A toggle that is on reads as on: accent text on an accent tint, the same
+  // way the web viewer's controls mark it.
+  const pressedStyle: CSSProperties = {
+    color: 'var(--accent)',
+    background: 'color-mix(in srgb, var(--accent) 15%, transparent)',
+  };
+
   // One button: icon + label across the top/bottom, icon alone down a side.
-  const button = (icon: string, label: string, title: string, onClick: () => void) => (
-    <button style={btn} onClick={onClick} title={title} aria-label={vertical ? label : undefined}>
+  // `pressed` makes it a toggle button (aria-pressed plus the active look);
+  // `expanded` marks a button that opens a menu.
+  const button = (
+    icon: string, label: string, title: string, onClick: () => void,
+    state: { pressed?: boolean; expanded?: boolean } = {},
+  ) => (
+    <button
+      style={{ ...btn, ...(state.pressed || state.expanded ? pressedStyle : {}) }}
+      onClick={onClick}
+      title={title}
+      aria-label={vertical ? label : undefined}
+      aria-pressed={state.pressed}
+      aria-expanded={state.expanded}
+    >
       {vertical ? icon : `${icon} ${label}`}
     </button>
   );
@@ -99,51 +119,66 @@ export function ViewerToolbar({
   const items: ReactNode = (
     <>
       {button('⛶', fullscreenLabel, fullscreenLabel, onFullscreen)}
-      {canClipboard === true && onClipboard && (
-        <button
-          data-role="clipboard-button"
-          style={{ ...btn, position: 'relative', ...(clipboardOpen ? { color: 'var(--accent)' } : {}) }}
-          onClick={onClipboard}
-          title={clipboardPending ? t('viewer:clipboard.pendingTitle') : t('viewer:clipboard.buttonTitle')}
-          aria-label={vertical ? t('viewer:clipboard.button') : undefined}
-          aria-pressed={clipboardOpen}
-        >
-          {vertical ? '📋' : `📋 ${t('viewer:clipboard.button')}`}
-          {clipboardPending && (
-            <span data-role="clipboard-pending-dot" aria-hidden="true" style={{
-              position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: 'var(--yellow)',
-            }} />
-          )}
-        </button>
-      )}
-      {canAudio === true && onToggleAudio && (
-        <button
-          data-role="audio-button"
-          style={{ ...btn, position: 'relative' }}
-          onClick={onToggleAudio}
-          title={audioTitle}
-          aria-label={vertical ? audioLabel : undefined}
-          aria-pressed={audioMuted}
-        >
-          {vertical ? audioIcon : `${audioIcon} ${audioLabel}`}
-          {audioBlocked && (
-            <span data-role="audio-blocked-dot" aria-hidden="true" style={{
-              position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: 'var(--yellow)',
-            }} />
-          )}
-        </button>
-      )}
-      {canFileTransfer !== false && button('📁', t('viewer:toolbar.files'), t('viewer:toolbar.filesTitle'), onFiles)}
-      <div style={{ position: 'relative' }}>
-        {button('⚙', t('viewer:toolbar.quality'), t('viewer:toolbar.quality'), () => setQOpen(o => !o))}
-        <div data-role="quality-menu" style={{ position: 'absolute', ...menuPlacement[position], zIndex: 20, background: 'var(--bg-base)',
-          border: '1px solid var(--border-dim)', borderRadius: 8, padding: 8, display: qOpen ? 'block' : 'none',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.5)' }}>
-          <QualitySelector onChange={onQualityChange} />
-        </div>
-      </div>
-      {button('📊', t('viewer:toolbar.stats'), t('viewer:toolbar.statsTitle'), onToggleStats)}
-      {button('🖱', t('viewer:toolbar.cursor'), t('viewer:toolbar.cursorTitle'), onToggleCursor)}
+      {/* The actions both viewers share, in the shared order. */}
+      {viewerActions({ canFileTransfer, canClipboard, canAudio }).map(({ id, icon }) => {
+        switch (id) {
+          case 'stats':
+            return <Fragment key={id}>{button(icon, t('viewer:toolbar.stats'), t('viewer:toolbar.statsTitle'), onToggleStats, { pressed: showStats })}</Fragment>;
+          case 'cursor':
+            return <Fragment key={id}>{button(icon, t('viewer:toolbar.cursor'), t('viewer:toolbar.cursorTitle'), onToggleCursor, { pressed: showCursor })}</Fragment>;
+          case 'quality':
+            return (
+              <div key={id} style={{ position: 'relative' }}>
+                {button(icon, t('viewer:toolbar.quality'), t('viewer:toolbar.quality'), () => setQOpen(o => !o), { expanded: qOpen })}
+                <div data-role="quality-menu" style={{ position: 'absolute', ...menuPlacement[position], zIndex: 20, background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-dim)', borderRadius: 8, padding: 8, display: qOpen ? 'block' : 'none',
+                  boxShadow: '0 8px 24px rgba(0,0,0,0.5)' }}>
+                  <QualitySelector onChange={onQualityChange} t={t} />
+                </div>
+              </div>
+            );
+          case 'files':
+            return <Fragment key={id}>{button(icon, t('viewer:toolbar.files'), t('viewer:toolbar.filesTitle'), onFiles)}</Fragment>;
+          case 'clipboard':
+            return onClipboard ? (
+              <button
+                key={id}
+                data-role="clipboard-button"
+                style={{ ...btn, position: 'relative', ...(clipboardOpen ? pressedStyle : {}) }}
+                onClick={onClipboard}
+                title={clipboardPending ? t('viewer:clipboard.pendingTitle') : t('viewer:clipboard.buttonTitle')}
+                aria-label={vertical ? t('viewer:clipboard.button') : undefined}
+                aria-pressed={clipboardOpen}
+              >
+                {vertical ? icon : `${icon} ${t('viewer:clipboard.button')}`}
+                {clipboardPending && (
+                  <span data-role="clipboard-pending-dot" aria-hidden="true" style={{
+                    position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: 'var(--yellow)',
+                  }} />
+                )}
+              </button>
+            ) : null;
+          case 'audio':
+            return onToggleAudio ? (
+              <button
+                key={id}
+                data-role="audio-button"
+                style={{ ...btn, position: 'relative' }}
+                onClick={onToggleAudio}
+                title={audioTitle}
+                aria-label={vertical ? audioLabel : undefined}
+                aria-pressed={audioMuted}
+              >
+                {vertical ? audioIcon : `${audioIcon} ${audioLabel}`}
+                {audioBlocked && (
+                  <span data-role="audio-blocked-dot" aria-hidden="true" style={{
+                    position: 'absolute', top: 2, right: 2, width: 7, height: 7, borderRadius: '50%', background: 'var(--yellow)',
+                  }} />
+                )}
+              </button>
+            ) : null;
+        }
+      })}
 
       {/* Parity with the web viewer's overlay: the host denied keyboard and
           mouse, every event is dropped at the agent, and the user is told
@@ -184,7 +219,7 @@ export function ViewerToolbar({
           ...(vertical ? { writingMode: 'vertical-rl', margin: '6px 0' } : { marginRight: 8 }),
         }}
       >
-        {peerId}
+        {formatPeerId(peerId)}
       </span>
 
       {items}

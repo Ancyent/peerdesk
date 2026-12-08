@@ -1,12 +1,18 @@
+// The quality preset menu, shared by the web and desktop viewers. Strings come
+// in through `t`, so this file needs no i18n library of its own.
 import { useState, type CSSProperties } from 'react';
-import { useTranslation } from 'react-i18next';
-import { PRESETS, clampCustom, type PresetId, type QualitySettings } from '../quality';
+import { PRESETS, clampCustom, type PresetId, type QualitySettings } from './quality';
+import type { T } from './t';
 
 const IDS: PresetId[] = ['good', 'balanced', 'reaction', 'custom'];
 
+export interface QualitySelectorProps {
+  onChange: (q: QualitySettings) => void;
+  t: T;
+}
+
 /** Quality preset menu (used inside the toolbar "Quality" dropdown). */
-export function QualitySelector({ onChange }: { onChange: (q: QualitySettings) => void }) {
-  const { t } = useTranslation('viewer');
+export function QualitySelector({ onChange, t }: QualitySelectorProps) {
   const [preset, setPreset] = useState<PresetId>('balanced');
   const [fps, setFps] = useState(30);
   const [kbps, setKbps] = useState(2000);
@@ -53,6 +59,7 @@ export function QualitySelector({ onChange }: { onChange: (q: QualitySettings) =
         <button
           key={id}
           style={row(preset === id)}
+          aria-pressed={preset === id}
           onClick={() => {
             setPreset(id);
             apply(id);
@@ -73,6 +80,7 @@ export function QualitySelector({ onChange }: { onChange: (q: QualitySettings) =
           }}
         >
           <label style={lbl}>
+            {/* Universal abbreviation, the same in every shipped language. */}
             FPS
             <input
               type="number"

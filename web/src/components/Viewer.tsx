@@ -1,5 +1,5 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
-import { normToPx } from '../lib/viewerGeom';
+import { normToPx } from '@pd/viewer';
 import { KeyGate, isPasteShortcut } from '@pd/clipboard';
 
 interface Props {

@@ -1,19 +1,22 @@
-import { useTranslation } from 'react-i18next';
-import { pickerItemColors } from '../lib/pickerColors';
+// The monitor picker, shared by the web and desktop viewers. Strings come in
+// through `t`, so this file needs no i18n library of its own.
+import { pickerItemColors } from './pickerColors';
+import type { T } from './t';
 
-interface DisplayInfo {
+export interface DisplayInfo {
   index: number;
   width: number;
   height: number;
   is_primary: boolean;
 }
 
-interface Props {
+export interface DisplaySelectorProps {
   displays: DisplayInfo[];
   current: number;
   onChange: (index: number) => void;
-  // When true, render as a plain inline row (no absolute overlay positioning) so
-  // a parent (e.g. the controls panel) can place it.
+  t: T;
+  /** When true, render as a plain inline row (no absolute overlay
+   *  positioning) so a parent, such as the web's controls panel, places it. */
   inline?: boolean;
 }
 
@@ -26,8 +29,7 @@ function ordered(displays: DisplayInfo[]): DisplayInfo[] {
   );
 }
 
-export function DisplaySelector({ displays, current, onChange, inline = false }: Props) {
-  const { t } = useTranslation('viewer');
+export function DisplaySelector({ displays, current, onChange, t, inline = false }: DisplaySelectorProps) {
   if (displays.length <= 1) return null;
   const wrap = inline
     ? { display: 'flex', gap: 6 }
@@ -43,6 +45,7 @@ export function DisplaySelector({ displays, current, onChange, inline = false }:
             onClick={() => onChange(d.index)}
             title={label}
             aria-label={label}
+            aria-pressed={d.index === current}
             style={{
               position: 'relative',
               width: 46,
@@ -84,8 +87,9 @@ export function DisplaySelector({ displays, current, onChange, inline = false }:
                   position: 'absolute',
                   bottom: -4,
                   right: -4,
-                  background: '#f59e0b',
-                  color: '#1a1f29',
+                  background: 'var(--yellow)',
+                  // Ink drawn on a filled colour, so it flips with the theme like --yellow.
+                  color: 'var(--accent-ink)',
                   fontSize: 9,
                   fontWeight: 800,
                   borderRadius: 3,
