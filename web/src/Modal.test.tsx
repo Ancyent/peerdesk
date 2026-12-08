@@ -149,6 +149,21 @@ describe('Modal', () => {
     expect(document.activeElement).toBe(dialog);
   });
 
+  it('brings Tab back into the dialog when focus was lost to the page body', () => {
+    render(<Modal open onClose={() => {}} labelledBy="t"><Body /></Modal>);
+    const dialog = document.querySelector<HTMLDivElement>('[role="dialog"]')!;
+    const first = dialog.querySelector('button') as HTMLButtonElement;
+    // The focused control vanished (re-rendered away), so focus sits on <body>.
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+
+    const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    act(() => { document.body.dispatchEvent(event); });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(first);
+  });
+
   it('wraps Shift+Tab from the first focusable back to the last', () => {
     render(<Modal open onClose={() => {}} labelledBy="t"><Body /></Modal>);
     const dialog = document.querySelector<HTMLDivElement>('[role="dialog"]')!;

@@ -86,13 +86,24 @@ export function Modal({ open, onClose, labelledBy, children, width = 380, initia
     };
   }, [open, initialFocus, focusables]);
 
-  // Esc closes, from anywhere.
+  // Esc closes, from anywhere. Tab with focus lost to <body> (the focused
+  // button was replaced while the modal was open, say) comes back into the
+  // dialog: the dialog's own Tab trap only sees keys from inside it.
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') { onClose(); return; }
+      if (e.key !== 'Tab') return;
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      e.preventDefault();
+      const items = focusables();
+      const target = e.shiftKey ? items[items.length - 1] : items[0];
+      (target ?? dialogRef.current)?.focus();
+    };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, focusables]);
 
   // Body scroll lock — reference-counted so concurrently-open Modals don't
   // unlock scroll for each other when one closes first.
