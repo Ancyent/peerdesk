@@ -9,5 +9,9 @@
   "expandSidebar": "Extinde bara laterală",
   "collapseSidebar": "Restrânge bara laterală",
   "accountSettings": "Setări",
-  "mySettings": "Setările mele"
+  "mySettings": "Setările mele",
+  "menu": "Meniu de navigare",
+  "accountMenu": "Meniul contului",
+  "contextPanel": "Arborele organizației",
+  "switchAccount": "Schimbă contul"
 }

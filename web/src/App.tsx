@@ -477,7 +477,7 @@ export default function App() {
       {effectivePage === 'organization'  && <OrganizationPage onConnect={handleDashboardConnect} orgNode={orgNode} />}
       {effectivePage === 'api-keys'      && <ApiKeysPage onNavigateToMachines={goToMachinesFilteredByKey} />}
       {effectivePage === 'downloads'     && <DownloadsPage os={downloadsOs} onOsChange={(o) => go('downloads', o)} />}
-      {effectivePage === 'branding'      && role === 'admin' && <BrandingPage onBack={() => go('machines')} />}
+      {effectivePage === 'branding'      && role === 'admin' && <BrandingPage />}
       {effectivePage === 'settings'      && <SettingsPage />}
       {effectivePage === 'team'          && role === 'admin' && <TeamPage />}
       {effectivePage === 'account-settings' && role === 'admin' && <AccountSettingsPage />}

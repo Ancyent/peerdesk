@@ -37,7 +37,9 @@
     "agentArgsTitle": "Arguments (agent)",
     "agentArgsSubtitle": "Same on Linux and Windows. Use these if you run the binary manually or in portable mode.",
     "webViewerTitle": "Web Viewer",
-    "webViewerSubtitle": "Runs directly in the browser — you're already on it."
+    "webViewerSubtitle": "Runs directly in the browser — you're already on it.",
+    "machineNameLabel": "Machine name",
+    "passwordLabel": "Connection password"
   },
   "osTabs": {
     "linux": "Linux",

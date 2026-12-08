@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { NotifyProvider } from '@pd/ui';
 import i18n from '../i18n';
 
 vi.mock('../api/client', async () => {
@@ -36,7 +37,7 @@ function mount(toolbar_position: string | null) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => { root!.render(<SettingsPage />); });
+  act(() => { root!.render(<NotifyProvider><SettingsPage /></NotifyProvider>); });
 }
 
 const group = () => container!.querySelector('[data-testid="toolbar-position"]')!;
@@ -66,16 +67,16 @@ describe('SettingsPage toolbar position', () => {
 
   it('marks the left edge as current when the user never chose', () => {
     mount(null);
-    expect(optionButton('Left').getAttribute('aria-pressed')).toBe('true');
+    expect(optionButton('Left').getAttribute('aria-checked')).toBe('true');
     for (const other of ['Top', 'Bottom', 'Right']) {
-      expect(optionButton(other).getAttribute('aria-pressed')).toBe('false');
+      expect(optionButton(other).getAttribute('aria-checked')).toBe('false');
     }
   });
 
   it('marks the stored edge as current', () => {
     mount('bottom');
-    expect(optionButton('Bottom').getAttribute('aria-pressed')).toBe('true');
-    expect(optionButton('Left').getAttribute('aria-pressed')).toBe('false');
+    expect(optionButton('Bottom').getAttribute('aria-checked')).toBe('true');
+    expect(optionButton('Left').getAttribute('aria-checked')).toBe('false');
   });
 
   it('saves the choice on the user and applies it at once', async () => {

@@ -29,7 +29,8 @@
     "noInactive_one": "Nicio mașină nu e offline de mai mult de {{count}} zi.",
     "noInactive_few": "Nicio mașină nu e offline de mai mult de {{count}} zile.",
     "noInactive_other": "Nicio mașină nu e offline de mai mult de {{count}} de zile.",
-    "emptyActive": "Nicio mașină activă. Vezi tab-urile Inactive și Dezinstalate."
+    "emptyActive": "Nicio mașină activă. Vezi tab-urile Inactive și Dezinstalate.",
+    "searchLabel": "Caută mașini"
   },
   "card": {
     "online": "Online",

@@ -2,7 +2,8 @@
   "page": {
     "allMachines": "Toate mașinile",
     "machinesCount": "Mașini ({{count}})",
-    "empty": "Nicio mașină în această secțiune."
+    "empty": "Nicio mașină în această secțiune.",
+    "loading": "Se încarcă..."
   },
   "tree": {
     "title": "Organizare",
@@ -30,6 +31,8 @@
     "search": "🔍 Caută...",
     "loading": "Se încarcă...",
     "noOrganizations": "Nicio organizație.",
-    "noResults": "Niciun rezultat."
+    "noResults": "Niciun rezultat.",
+    "searchLabel": "Caută în organizare",
+    "triggerLabel": "Plasare: {{value}}"
   }
 }

@@ -9,5 +9,9 @@
   "expandSidebar": "Expand sidebar",
   "collapseSidebar": "Collapse sidebar",
   "accountSettings": "Settings",
-  "mySettings": "My settings"
+  "mySettings": "My settings",
+  "menu": "Navigation menu",
+  "accountMenu": "Account menu",
+  "contextPanel": "Organization tree",
+  "switchAccount": "Switch account"
 }

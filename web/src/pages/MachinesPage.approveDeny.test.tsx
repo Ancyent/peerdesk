@@ -123,6 +123,20 @@ describe('MachinesPage approve/deny', () => {
     expect(document.body.textContent).toContain('Could not deny the machine');
   });
 
+  it('the pending-approval badge is a button that opens the Pending tab', async () => {
+    await renderPendingTab();
+    // Back to Active first, so the badge has somewhere to take us.
+    await clickByText('Active');
+    expect(document.body.textContent).not.toContain('srv-pending');
+
+    const badge = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '1 pending approval',
+    );
+    expect(badge, 'the badge must be a real button').toBeDefined();
+    await act(async () => { badge!.click(); });
+    expect(document.body.textContent).toContain('srv-pending');
+  });
+
   it('does not show an error toast when approve succeeds', async () => {
     approve.mockResolvedValue(undefined);
     await renderPendingTab();

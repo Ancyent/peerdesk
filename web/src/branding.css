@@ -251,3 +251,54 @@ body::before {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* --- layout helpers ---------------------------------------------------- */
+
+/* Text for assistive technology only: a programmatic label where a visible
+   one would crowd a single-row form (the invite and API key bars). */
+.pd-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* PageHeader: the actions slot sits on the right of the title row. */
+.pd-page-header-actions { margin-left: auto; }
+
+/* The Machines search keeps its 200px on wide screens. */
+.pd-search { width: 200px; }
+
+/* A form row (invite bar, API key bar) whose controls wrap under the field
+   rather than squeezing it to nothing. */
+.pd-form-row-field { flex: 1 1 220px; min-width: 0; }
+
+/* Org tree row actions (add, rename, delete). Shown on hover, and also while
+   the row or one of its buttons has keyboard focus, so they are reachable
+   without a mouse. A touch screen has no hover at all, so there they are
+   always shown. The machine count badge gives way while they are up. */
+.pd-tree-actions { display: none; align-items: center; gap: 2px; margin-left: auto; }
+.pd-tree-row:hover .pd-tree-actions,
+.pd-tree-row:focus-within .pd-tree-actions { display: flex; }
+.pd-tree-row:hover .pd-tree-badge,
+.pd-tree-row:focus-within .pd-tree-badge { display: none; }
+
+@media (hover: none) {
+  .pd-tree-actions { display: flex; }
+  .pd-tree-row .pd-tree-badge,
+  .pd-tree-row:hover .pd-tree-badge,
+  .pd-tree-row:focus-within .pd-tree-badge { display: inline; }
+  .pd-tree-badge + .pd-tree-actions { margin-left: 4px; }
+}
+
+/* Narrow screens. 720px matches NARROW_QUERY in components/useMediaQuery.ts,
+   which turns the AppShell sidebar into an off-canvas drawer. */
+@media (max-width: 720px) {
+  .pd-page-header-actions { margin-left: 0; flex-basis: 100%; }
+  .pd-search { width: 100%; }
+}

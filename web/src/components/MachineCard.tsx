@@ -132,6 +132,17 @@ function UpdatePolicy({ machine }: { machine: MachineOut }) {
   );
 }
 
+/** The card's delete control. It used to read "···", which looks like a
+ *  "more" menu rather than a delete. */
+function TrashIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden style={{ display: 'block' }}>
+      <path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5"
+            fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function MachineCard({ machine: m, onConnect, onDelete, onForget, cleanup }: Props) {
   const { t } = useTranslation('machines');
   const { role } = useAuth();
@@ -220,7 +231,7 @@ export function MachineCard({ machine: m, onConnect, onDelete, onForget, cleanup
           {onDelete && (
             <Button variant="secondary" onClick={() => onDelete(m.id)}
                     title={t('machines:card.deleteMachine')} aria-label={t('machines:card.deleteMachine')}
-                    style={{ fontSize: 12, padding: '8px 12px' }}>···</Button>
+                    style={{ fontSize: 12, padding: '8px 12px' }}><TrashIcon /></Button>
           )}
         </div>
         )}

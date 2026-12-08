@@ -85,3 +85,61 @@ describe('TreePicker load failures', () => {
     expect(document.body.textContent).toContain('Could not load the list');
   });
 });
+
+describe('TreePicker keyboard', () => {
+  function mountWith(onChange: (n: unknown) => void) {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(
+        <NotifyProvider>
+          <TreePicker value={null} onChange={onChange} />
+        </NotifyProvider>,
+      );
+    });
+  }
+
+  const press = async (el: Element, key: string) => {
+    await act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  };
+
+  it('is a combobox over a listbox, and the arrow keys and Enter pick an option', async () => {
+    list.mockResolvedValue([{ id: 'co1', name: 'Client A' }]);
+    locationsList.mockResolvedValue([{ id: 'l1', name: 'Paris' }]);
+    groupsList.mockResolvedValue([]);
+    const onChange = vi.fn();
+    mountWith(onChange);
+
+    const trigger = document.querySelector('button')!;
+    expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
+    await act(async () => { trigger.click(); });
+    await flush();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    const search = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    const options = [...document.querySelectorAll('[role="listbox"] [role="option"]')];
+    expect(options.map(o => o.textContent)).toEqual(['No organization', '🏢Client A', '📍Paris']);
+    expect(search.getAttribute('aria-activedescendant')).toBe(options[0].id);
+
+    await press(search, 'ArrowDown');
+    await press(search, 'ArrowDown');
+    expect(search.getAttribute('aria-activedescendant')).toBe(options[2].id);
+    await press(search, 'Enter');
+
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ type: 'location', name: 'Paris' }));
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('closes on Escape and returns focus to the trigger', async () => {
+    list.mockResolvedValue([]);
+    mountWith(vi.fn());
+    const trigger = document.querySelector('button')!;
+    await act(async () => { trigger.click(); });
+    await flush();
+    await press(document.querySelector('[role="combobox"]')!, 'Escape');
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+});

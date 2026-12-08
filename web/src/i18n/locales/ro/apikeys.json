@@ -35,5 +35,6 @@
     "password": "Parola ta",
     "submit": "Arată cheia",
     "failed": "Parolă greșită"
-  }
+  },
+  "nameLabel": "Numele cheii"
 }
