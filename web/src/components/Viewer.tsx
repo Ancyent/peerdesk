@@ -1,5 +1,5 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
-import { normToPx } from '@pd/viewer';
+import { WheelSteps, normToPx } from '@pd/viewer';
 import { KeyGate, isPasteShortcut } from '@pd/clipboard';
 
 interface Props {
@@ -31,6 +31,7 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const keyGate = useRef(new KeyGate()).current;
+  const wheel = useRef(new WheelSteps()).current;
 
   useImperativeHandle(ref, () => ({ get videoElement() { return videoRef.current; } }));
 
@@ -81,7 +82,7 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
             else keyGate.run(() => onKeyDown(key, code));
           }}
           onKeyUp={e => { if (isViewOnly) return; e.preventDefault(); const { key, code } = e; keyGate.run(() => onKeyUp(key, code)); }}
-          onWheel={e => { if (isViewOnly) return; e.preventDefault(); onScroll(Math.round(e.deltaX), Math.round(e.deltaY)); }}
+          onWheel={e => { if (isViewOnly) return; e.preventDefault(); const s = wheel.push(e.deltaX, e.deltaY, e.deltaMode); if (s) onScroll(s.dx, s.dy); }}
           onMouseEnter={e => { if (!isViewOnly) (e.currentTarget as HTMLDivElement).focus(); }}
           onContextMenu={e => e.preventDefault()}
         />

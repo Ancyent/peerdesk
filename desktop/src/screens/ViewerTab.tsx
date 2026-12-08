@@ -6,7 +6,7 @@ import { useWebRTC } from '../hooks/useWebRTC';
 import { ViewerToolbar } from '../components/ViewerToolbar';
 import { FileTransferModal } from '../components/FileTransferModal';
 import { useStats } from '../hooks/useStats';
-import { DisplaySelector, PRESETS, StatsOverlay, normToPx, pxToNorm, viewerErrorKey, type QualitySettings } from '@pd/viewer';
+import { DisplaySelector, PRESETS, StatsOverlay, WheelSteps, normToPx, pxToNorm, viewerErrorKey, type QualitySettings } from '@pd/viewer';
 import { isTouchDevice, useTouchInput } from '../hooks/useTouchInput';
 import type { Session, SessionState } from '../types';
 import type { SignalingMessage } from '../types/messages';
@@ -82,6 +82,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
   const iceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clipboardReceiveRef = useRef<((raw: unknown) => void) | null>(null);
   const keyGate = useRef(new KeyGate()).current;
+  const wheel = useRef(new WheelSteps()).current;
 
   const webrtc = useWebRTC(
     useCallback((m: SignalingMessage) => { sendRef.current?.(m); }, []),
@@ -424,7 +425,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
             const ev = { type: 'key_up', key: e.key, code: e.code };
             keyGate.run(() => webrtc.sendInput(ev));
           }}
-          onWheel={e => { if (!canInput) return; e.preventDefault(); webrtc.sendInput({ type: 'scroll', delta_x: Math.round(e.deltaX), delta_y: Math.round(e.deltaY) }); }}
+          onWheel={e => { if (!canInput) return; e.preventDefault(); const s = wheel.push(e.deltaX, e.deltaY, e.deltaMode); if (s) webrtc.sendInput({ type: 'scroll', delta_x: s.dx, delta_y: s.dy }); }}
         />
         {showCursor && webrtc.cursor && videoRef.current && (() => {
           const r = videoRef.current.getBoundingClientRect();

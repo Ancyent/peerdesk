@@ -16,5 +16,6 @@ export {
   VIEWER_ACTIONS, viewerActions,
   type ViewerAction, type ViewerActionId, type ViewerActionCaps,
 } from './toolbarActions';
+export { WheelSteps } from './wheelSteps';
 export { TouchGestures, type TouchPoint, type GestureOutput, type GestureOptions } from './touchGestures';
 export { SENTINEL as SOFT_KEYBOARD_SENTINEL, typedKeys, rearm as rearmSoftKeyboard, type KeyPress } from './softKeyboard';
