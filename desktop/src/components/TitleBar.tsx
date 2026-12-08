@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { styleOnce } from '@pd/ui';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
 const appWindow = getCurrentWindow();
@@ -7,7 +8,32 @@ const appWindow = getCurrentWindow();
 /** Custom frameless title bar — replaces the native OS chrome with the
  *  PeerDesk dark theme. Window controls are wired to the Tauri window API;
  *  the bar background is a Tauri drag region so the window stays movable. */
+/* Window controls keep their own look (flat, full bar height) rather than the
+ * shared Button. Hover and focus live in a stylesheet, not in mouse handlers. */
+const CSS = `
+[data-pd-winctl] {
+  width: 46px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--text-2);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+[data-pd-winctl]:hover { background: var(--bg-hover); color: var(--text-1); }
+[data-pd-winctl='danger']:hover { background: var(--red); color: var(--danger-ink); }
+[data-pd-winctl]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  [data-pd-winctl] { transition: none; }
+}
+`;
+
 export function TitleBar() {
+  styleOnce('pd-desktop-winctl', CSS);
   const { t } = useTranslation('app');
   const [maximized, setMaximized] = useState(false);
 
@@ -27,26 +53,6 @@ export function TitleBar() {
       .catch(() => {});
     return () => unlisten?.();
   }, []);
-
-  const ctrlBase: React.CSSProperties = {
-    width: 46,
-    height: 34,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    background: 'transparent',
-    border: 'none',
-    cursor: 'pointer',
-    color: 'var(--text-2)',
-    transition: 'background 120ms ease, color 120ms ease',
-    outline: 'none',
-  };
-
-  const hover = (e: React.MouseEvent<HTMLButtonElement>, on: boolean, danger = false) => {
-    const el = e.currentTarget;
-    el.style.background = on ? (danger ? 'var(--red)' : 'var(--bg-hover)') : 'transparent';
-    el.style.color = on ? (danger ? 'var(--danger-ink)' : 'var(--text-1)') : 'var(--text-2)';
-  };
 
   return (
     <div
@@ -85,9 +91,8 @@ export function TitleBar() {
       {/* Window controls — right */}
       <div style={{ display: 'flex' }}>
         <button
-          style={ctrlBase}
-          onMouseEnter={(e) => hover(e, true)}
-          onMouseLeave={(e) => hover(e, false)}
+          type="button"
+          data-pd-winctl
           onClick={() => appWindow.minimize()}
           title={t('app:titlebar.minimize')}
           aria-label={t('app:titlebar.minimize')}
@@ -95,9 +100,8 @@ export function TitleBar() {
           <svg width="11" height="11" viewBox="0 0 11 11"><rect x="1" y="5" width="9" height="1.2" fill="currentColor" /></svg>
         </button>
         <button
-          style={ctrlBase}
-          onMouseEnter={(e) => hover(e, true)}
-          onMouseLeave={(e) => hover(e, false)}
+          type="button"
+          data-pd-winctl
           onClick={() => appWindow.toggleMaximize()}
           title={maximized ? t('app:titlebar.restore') : t('app:titlebar.maximize')}
           aria-label={maximized ? t('app:titlebar.restore') : t('app:titlebar.maximize')}
@@ -113,9 +117,8 @@ export function TitleBar() {
           )}
         </button>
         <button
-          style={ctrlBase}
-          onMouseEnter={(e) => hover(e, true, true)}
-          onMouseLeave={(e) => hover(e, false)}
+          type="button"
+          data-pd-winctl="danger"
           onClick={() => appWindow.close()}
           title={t('app:titlebar.close')}
           aria-label={t('app:titlebar.close')}
