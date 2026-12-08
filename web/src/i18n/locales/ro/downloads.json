@@ -8,7 +8,7 @@
     "generateToken": "Generează token",
     "tokenHint": "Comenzile de mai jos se completează automat cu token-ul + adresa serverului.",
     "expiresIn": "Expiră în {{time}}",
-    "expired": "EXPIRAT",
+    "expired": "Expirat",
     "usedOnce": "folosit o singură dată",
     "anotherToken": "Alt token",
     "loadingRelease": "Se încarcă ultima versiune…",

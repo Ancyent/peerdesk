@@ -2,7 +2,7 @@
   "branding": "Branding",
   "logout": "Log out",
   "machines": {
-    "heading": "My Machines",
+    "heading": "My machines",
     "idLabel": "ID:",
     "status": {
       "online": "Online",

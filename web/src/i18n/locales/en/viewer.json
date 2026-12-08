@@ -36,7 +36,7 @@
     "default": "Default"
   },
   "fileTransfer": {
-    "sendFile": "Send File",
+    "sendFile": "Send file",
     "sent": "Sent",
     "failed": "Failed"
   },

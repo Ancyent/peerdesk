@@ -53,11 +53,11 @@ Current dev instance: **http://192.168.200.223** (user: andrei@prajina.eu).
 
 ## 4. Connect a machine (the host registration flow)
 
-1. **Dashboard → API Keys** → create a key (`pd_…`). Toggle **auto-approve** on if you want machines
+1. **Dashboard → API keys** → create a key (`pd_…`). Toggle **auto-approve** on if you want machines
    to come online without a manual approval step.
 2. **Install the desktop client** on the machine and open **Settings → Network**.
 3. Enter **Server URL** = `http://<host>` (just the host — the client adds `/api` and `/ws` itself)
-   and paste the **API key**. Click **Apply & Reconnect**.
+   and paste the **API key**. Click **Apply and reconnect**.
 4. The agent registers via `POST /api/machines/register` (header `X-API-Key`). It appears in the
    dashboard:
    - key has **auto-approve** → status **approved**, shows in *My Machines*.

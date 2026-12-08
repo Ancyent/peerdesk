@@ -1,9 +1,9 @@
 {
-  "title": "API Keys",
+  "title": "API keys",
   "subtitle": "Reusable keys for agent deployment. One key can register many machines.",
-  "namePlaceholder": "Key name (e.g. Production Deploy)",
+  "namePlaceholder": "Key name (e.g. production deploy)",
   "autoApprove": "Auto-approve",
-  "create": "Create Key",
+  "create": "Create key",
   "creating": "Creating…",
   "created": {
     "notice": "Key created — copy it now. You can reveal it later with your password.",

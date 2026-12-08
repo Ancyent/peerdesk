@@ -18,7 +18,7 @@
     "emailPlaceholder": "Email (optional — leave blank for a link anyone can use)",
     "submit": "Invite",
     "submitting": "Creating...",
-    "created": "✓ Invitation created — copy the link now, it will not be shown again.",
+    "created": "Invitation created. Copy the link now: it will not be shown again.",
     "copy": "Copy",
     "copied": "Copied!",
     "dismiss": "Dismiss",

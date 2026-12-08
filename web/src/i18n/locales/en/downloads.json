@@ -1,6 +1,6 @@
 {
   "page": {
-    "title": "Download & Deploy",
+    "title": "Download and deploy",
     "allReleasesLink": "All releases on GitHub →",
     "tokenLabel": "Registration token",
     "machineNamePlaceholder": "Machine name (optional — otherwise the hostname)",
@@ -8,7 +8,7 @@
     "generateToken": "Generate token",
     "tokenHint": "The commands below fill in automatically with the token + server address.",
     "expiresIn": "Expires in {{time}}",
-    "expired": "EXPIRED",
+    "expired": "Expired",
     "usedOnce": "used once",
     "anotherToken": "Another token",
     "loadingRelease": "Loading latest release…",
@@ -36,7 +36,7 @@
     "uninstallAndroid": "Uninstall the app from the Android launcher.",
     "agentArgsTitle": "Arguments (agent)",
     "agentArgsSubtitle": "Same on Linux and Windows. Use these if you run the binary manually or in portable mode.",
-    "webViewerTitle": "Web Viewer",
+    "webViewerTitle": "Web viewer",
     "webViewerSubtitle": "Runs directly in the browser — you're already on it.",
     "machineNameLabel": "Machine name",
     "passwordLabel": "Connection password"

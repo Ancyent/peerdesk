@@ -55,7 +55,7 @@
   },
   "terminal": {
     "disabledTitle": "Accesul la terminal este dezactivat",
-    "disabledBody": "Gazda a dezactivat accesul la terminal pe acest dispozitiv, deci nu există niciun shell de afișat. Cere-i să îl permită din setările PeerDesk."
+    "disabledBody": "Gazda a dezactivat accesul la terminal pe această mașină, deci nu există niciun shell de afișat. Cere-i să îl permită din setările PeerDesk."
   },
   "clipboard": {
     "button": "Clipboard",
