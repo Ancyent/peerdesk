@@ -2,7 +2,8 @@
   "page": {
     "allMachines": "All machines",
     "machinesCount": "Machines ({{count}})",
-    "empty": "No machines in this section."
+    "empty": "No machines in this section.",
+    "loading": "Loading..."
   },
   "tree": {
     "title": "Organization",
@@ -30,6 +31,8 @@
     "search": "🔍 Search...",
     "loading": "Loading...",
     "noOrganizations": "No organizations.",
-    "noResults": "No results."
+    "noResults": "No results.",
+    "searchLabel": "Search organizations",
+    "triggerLabel": "Placement: {{value}}"
   }
 }

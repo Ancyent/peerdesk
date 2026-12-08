@@ -22,7 +22,10 @@
     "copy": "Copiază",
     "copied": "Copiat!",
     "dismiss": "Renunță",
-    "oneTimeNotice": "Linkul se afișează o singură dată."
+    "oneTimeNotice": "Linkul se afișează o singură dată.",
+    "emailLabel": "Emailul invitației",
+    "roleLabel": "Rolul pentru invitație",
+    "linkLabel": "Linkul invitației"
   },
   "members": {
     "heading": "Membri",
@@ -30,7 +33,8 @@
     "access": "Acces",
     "remove": "Elimină",
     "removeTitle": "Elimini acest membru?",
-    "removeMessage": "{{name}} ({{email}}) va pierde accesul la acest cont și la mașinile lui."
+    "removeMessage": "{{name}} ({{email}}) va pierde accesul la acest cont și la mașinile lui.",
+    "roleLabel": "Rolul lui {{name}}"
   },
   "invitations": {
     "heading": "Invitații în așteptare",

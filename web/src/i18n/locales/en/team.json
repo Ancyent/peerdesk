@@ -22,7 +22,10 @@
     "copy": "Copy",
     "copied": "Copied!",
     "dismiss": "Dismiss",
-    "oneTimeNotice": "The link is shown only once."
+    "oneTimeNotice": "The link is shown only once.",
+    "emailLabel": "Invitation email",
+    "roleLabel": "Role for the invitation",
+    "linkLabel": "Invitation link"
   },
   "members": {
     "heading": "Members",
@@ -30,7 +33,8 @@
     "access": "Access",
     "remove": "Remove",
     "removeTitle": "Remove this member?",
-    "removeMessage": "{{name}} ({{email}}) will lose access to this account and its machines."
+    "removeMessage": "{{name}} ({{email}}) will lose access to this account and its machines.",
+    "roleLabel": "Role of {{name}}"
   },
   "invitations": {
     "heading": "Pending invitations",

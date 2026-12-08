@@ -37,7 +37,9 @@
     "agentArgsTitle": "Argumente (agent)",
     "agentArgsSubtitle": "Aceleași pe Linux și Windows. Le folosești dacă rulezi binarul manual sau în mod portabil.",
     "webViewerTitle": "Vizualizator web",
-    "webViewerSubtitle": "Rulează direct în browser — ești deja pe el."
+    "webViewerSubtitle": "Rulează direct în browser — ești deja pe el.",
+    "machineNameLabel": "Numele mașinii",
+    "passwordLabel": "Parola de conectare"
   },
   "osTabs": {
     "linux": "Linux",

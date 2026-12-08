@@ -35,5 +35,6 @@
     "password": "Your password",
     "submit": "Show key",
     "failed": "Wrong password"
-  }
+  },
+  "nameLabel": "Key name"
 }
