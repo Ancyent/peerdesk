@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { AgentStatus, AppSettings, PermissionProfile, PermissionToggles } from '../types';
 import { Toggle } from '../components/Toggle';
+import { SectionTitle } from '../components/SectionTitle';
 
 interface Props {
   settings: AppSettings;
@@ -61,7 +62,6 @@ export function PermissionsSettings({ settings, updateSetting, managedByService 
     }
   };
 
-  const sectionTitle = { fontSize: 10, color: 'var(--text-2)', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase' as const };
   const toggleColumn = { width: 92, display: 'flex', justifyContent: 'center', flexShrink: 0 };
 
   return (
@@ -69,7 +69,7 @@ export function PermissionsSettings({ settings, updateSetting, managedByService 
       <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 20 }}>{t('settings:permissions.title')}</div>
       {managedByService ? (
         <>
-          <div style={sectionTitle}>{t('settings:permissions.sectionTitle')}</div>
+          <SectionTitle>{t('settings:permissions.sectionTitle')}</SectionTitle>
           <div style={{ fontSize: 12, color: 'var(--text-2)', padding: '10px 0' }}>{t('home:serviceManaged')}</div>
         </>
       ) : (
@@ -100,12 +100,12 @@ export function PermissionsSettings({ settings, updateSetting, managedByService 
             ))}
           </div>
 
-          <div style={{ ...sectionTitle, display: 'flex', alignItems: 'flex-end' }}>
-            <div style={{ flex: 1 }}>{t('settings:permissions.sectionTitle')}</div>
+          <SectionTitle as="div" style={{ display: 'flex', alignItems: 'flex-end' }}>
+            <h3 style={{ flex: 1, margin: 0, font: 'inherit' }}>{t('settings:permissions.sectionTitle')}</h3>
             {PROFILES.map(p => (
               <div key={p} style={{ ...toggleColumn, textAlign: 'center' }}>{t(`settings:permissions.profiles.${p}.name`)}</div>
             ))}
-          </div>
+          </SectionTitle>
           {ROWS.map((r, i) => (
             <div key={r.key} style={{ display: 'flex', alignItems: 'center', padding: '10px 0', borderBottom: i < ROWS.length - 1 ? '1px solid var(--border-dim)' : 'none' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
