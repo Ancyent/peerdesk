@@ -22,11 +22,13 @@
   "connect": {
     "title": "Conectare la distanță",
     "placeholder": "Introdu ID Peer  (ex. 987 654 321)",
-    "button": "Conectează"
+    "button": "Conectează",
+    "idLabel": "ID-ul dispozitivului la distanță"
   },
   "recent": {
     "title": "Recente",
-    "empty": "Nicio conexiune recentă"
+    "empty": "Nicio conexiune recentă",
+    "connectTo": "Conectează-te la {{id}}"
   },
   "serviceManaged": "Gestionat de serviciul PeerDesk. Parola este setată de administrator.",
   "serviceStopped": "Serviciul PeerDesk nu rulează."

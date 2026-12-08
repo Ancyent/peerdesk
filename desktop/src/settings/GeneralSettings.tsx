@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '@pd/ui';
 import type { Theme } from '@pd/ui';
 import type { AppSettings } from '../types';
 import { Toggle } from '../components/Toggle';
+import { SectionTitle } from '../components/SectionTitle';
+import { COMPACT_BUTTON } from '../components/buttonSizes';
 import i18n from '../i18n';
 import { SUPPORTED_LANGUAGES, LANGUAGE_NAMES } from '../i18n/languages';
 import { useUpdate } from '../update/UpdateManager';
@@ -26,7 +29,7 @@ export function GeneralSettings({ settings, updateSetting }: Props) {
   return (
     <div style={{ padding: '20px 24px' }}>
       <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 20 }}>{t('settings:general.title')}</div>
-      <div style={{ fontSize: 10, color: 'var(--text-2)', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase' }}>{t('settings:general.sectionStartup')}</div>
+      <SectionTitle>{t('settings:general.sectionStartup')}</SectionTitle>
       {ITEMS.map((item, i) => (
         <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: i === 0 ? '1px solid var(--border-dim)' : 'none' }}>
           <div>
@@ -36,7 +39,7 @@ export function GeneralSettings({ settings, updateSetting }: Props) {
           <Toggle label={item.label} value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
         </div>
       ))}
-      <div style={{ fontSize: 10, color: 'var(--text-2)', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase', marginTop: 24 }}>{t('settings:general.sectionAppearance')}</div>
+      <SectionTitle style={{ marginTop: 24 }}>{t('settings:general.sectionAppearance')}</SectionTitle>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0' }}>
         <label htmlFor="pd-theme-select" style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:general.theme.label')}</label>
         <select
@@ -52,10 +55,11 @@ export function GeneralSettings({ settings, updateSetting }: Props) {
           {THEMES.map(opt => <option key={opt} value={opt}>{t(`settings:general.theme.${opt}`)}</option>)}
         </select>
       </div>
-      <div style={{ fontSize: 10, color: 'var(--text-2)', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase', marginTop: 24 }}>{t('settings:general.sectionLocalization')}</div>
+      <SectionTitle style={{ marginTop: 24 }}>{t('settings:general.sectionLocalization')}</SectionTitle>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0' }}>
-        <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:general.language')}</div>
+        <label htmlFor="pd-language-select" style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:general.language')}</label>
         <select
+          id="pd-language-select"
           value={settings.language || i18n.language}
           onChange={e => {
             const v = e.target.value;
@@ -69,7 +73,7 @@ export function GeneralSettings({ settings, updateSetting }: Props) {
           ))}
         </select>
       </div>
-      <div style={{ fontSize: 10, color: 'var(--text-2)', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase', marginTop: 24 }}>{t('settings:general.sectionUpdates')}</div>
+      <SectionTitle style={{ marginTop: 24 }}>{t('settings:general.sectionUpdates')}</SectionTitle>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border-dim)' }}>
         <div>
           <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:general.autoUpdate.label')}</div>
@@ -87,13 +91,14 @@ export function GeneralSettings({ settings, updateSetting }: Props) {
                 ? t('settings:general.checkFailed')
                 : t('settings:general.upToDateNow')}
         </div>
-        <button
+        <Button
+          variant="secondary"
           onClick={() => update.check(true)}
-          disabled={update.status === 'checking'}
-          style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 5, padding: '4px 10px', fontSize: 11, color: 'var(--text-1)', cursor: 'pointer' }}
+          loading={update.status === 'checking'}
+          style={COMPACT_BUTTON}
         >
           {t('settings:general.checkNow')}
-        </button>
+        </Button>
       </div>
     </div>
   );

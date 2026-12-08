@@ -1,6 +1,19 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Modal, styleOnce } from '@pd/ui';
+import { DialogHeader } from './DialogHeader';
+
+const VISUALLY_HIDDEN: CSSProperties = {
+  position: 'absolute', width: 1, height: 1, padding: 0, margin: -1,
+  overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0, opacity: 0,
+};
+
+const CSS = `
+[data-pd-ft-pick]:hover { border-color: var(--text-3) !important; }
+[data-pd-ft-pick]:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+[data-pd-ft-tab]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+`;
 
 interface OutgoingFile {
   id: string;
@@ -30,7 +43,9 @@ function genId(): string {
 }
 
 export function FileTransferModal({ ftChannel, onClose }: Props) {
-  const { t } = useTranslation('viewer');
+  styleOnce('pd-desktop-file-transfer', CSS);
+  const { t } = useTranslation(['viewer', 'common']);
+  const titleId = useId();
   const [tab, setTab] = useState<'send' | 'receive'>('send');
   const [outgoing, setOutgoing] = useState<OutgoingFile[]>([]);
   const [incoming, setIncoming] = useState<IncomingFile[]>([]);
@@ -131,38 +146,36 @@ export function FileTransferModal({ ftChannel, onClose }: Props) {
     });
   };
 
-  const tabBtn = (t: 'send' | 'receive'): CSSProperties => ({
-    flex: 1, background: 'none', border: 'none',
-    borderBottom: tab === t ? '2px solid var(--accent)' : '2px solid transparent',
-    color: tab === t ? 'var(--accent)' : 'var(--text-2)',
+  const tabBtn = (which: 'send' | 'receive'): CSSProperties => ({
+    flex: 1, background: 'none', border: 'none', font: 'inherit',
+    borderBottom: tab === which ? '2px solid var(--accent)' : '2px solid transparent',
+    color: tab === which ? 'var(--accent)' : 'var(--text-2)',
     padding: '8px', fontSize: 12, cursor: 'pointer', fontWeight: 500,
   });
 
   return (
-    <div
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}
-      onClick={onClose}
-    >
-      <div
-        style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-dim)', borderRadius: 10, width: 380, maxHeight: '70vh', display: 'flex', flexDirection: 'column' }}
-        onClick={e => e.stopPropagation()}
-      >
-        <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', borderBottom: '1px solid var(--border-dim)' }}>
-          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)', flex: 1 }}>{t('viewer:fileTransfer.title')}</span>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', fontSize: 18 }}>×</button>
+    <Modal open onClose={onClose} labelledBy={titleId} width={380}>
+      <DialogHeader
+        titleId={titleId}
+        title={t('viewer:fileTransfer.title')}
+        closeLabel={t('common:close')}
+        onClose={onClose}
+      />
+      <div style={{ display: 'flex', flexDirection: 'column', maxHeight: '60vh' }}>
+        <div role="tablist" style={{ display: 'flex', borderBottom: '1px solid var(--border-dim)' }}>
+          <button type="button" role="tab" aria-selected={tab === 'send'} data-pd-ft-tab style={tabBtn('send')} onClick={() => setTab('send')}>{t('viewer:fileTransfer.send')}</button>
+          <button type="button" role="tab" aria-selected={tab === 'receive'} data-pd-ft-tab style={tabBtn('receive')} onClick={() => setTab('receive')}>{t('viewer:fileTransfer.receive')}</button>
         </div>
 
-        <div style={{ display: 'flex', borderBottom: '1px solid var(--border-dim)' }}>
-          <button style={tabBtn('send')} onClick={() => setTab('send')}>{t('viewer:fileTransfer.send')}</button>
-          <button style={tabBtn('receive')} onClick={() => setTab('receive')}>{t('viewer:fileTransfer.receive')}</button>
-        </div>
-
-        <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
+        <div role="tabpanel" style={{ flex: 1, overflow: 'auto', padding: '16px 0 0' }}>
           {tab === 'send' && (
             <>
-              <label style={{ display: 'block', border: '2px dashed var(--border-dim)', borderRadius: 8, padding: '20px 16px', textAlign: 'center', cursor: 'pointer', color: 'var(--text-3)', fontSize: 12, marginBottom: 12 }}>
-                <input type="file" style={{ display: 'none' }} onChange={e => e.target.files?.[0] && handlePickFile(e.target.files[0])} />
-                📁 {t('viewer:fileTransfer.pickFile')}
+              {/* The input is visually hidden but stays in the tab order (a
+                  display:none input cannot be reached from the keyboard); the
+                  drop zone shows its focus ring. */}
+              <label data-pd-ft-pick style={{ display: 'block', position: 'relative', border: '2px dashed var(--border-dim)', borderRadius: 8, padding: '20px 16px', textAlign: 'center', cursor: 'pointer', color: 'var(--text-3)', fontSize: 12, marginBottom: 12 }}>
+                <input type="file" style={VISUALLY_HIDDEN} onChange={e => e.target.files?.[0] && handlePickFile(e.target.files[0])} />
+                <span aria-hidden>📁 </span>{t('viewer:fileTransfer.pickFile')}
               </label>
               {outgoing.map(f => (
                 <div key={f.id} style={{ background: 'var(--bg-base)', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
@@ -210,6 +223,6 @@ export function FileTransferModal({ ftChannel, onClose }: Props) {
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

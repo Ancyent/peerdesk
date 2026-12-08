@@ -3,13 +3,18 @@ import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { useTranslation } from 'react-i18next';
 import { useAgentContext } from '../context/AppContext';
+import { Button, useNotify } from '@pd/ui';
 import { useConfirmPasswordReset } from './PermanentPassword';
+import { SectionTitle } from '../components/SectionTitle';
+import { CopyButton } from '../components/CopyButton';
+import { COMPACT_BUTTON } from '../components/buttonSizes';
 
 export function AccountSettings() {
   const { status } = useAgentContext();
   const { t } = useTranslation('settings');
+  const { notify } = useNotify();
   const [newPwd, setNewPwd] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const confirmReset = useConfirmPasswordReset(status);
 
@@ -19,10 +24,13 @@ export function AccountSettings() {
 
   const handleReset = async () => {
     if (!(await confirmReset())) return;
+    setResetting(true);
     try {
       setNewPwd(await invoke<string>('reset_password'));
-    } catch {
-      /* ignore */
+    } catch (e) {
+      notify.error(t('notify:passwordResetFailed'), { detail: String(e) });
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -30,7 +38,7 @@ export function AccountSettings() {
     <div style={{ padding: '20px 24px' }}>
       <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 20 }}>{t('settings:account.title')}</div>
 
-      <div style={{ fontSize: 10, color: 'var(--text-2)', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase' }}>{t('settings:account.sectionDeviceInfo')}</div>
+      <SectionTitle>{t('settings:account.sectionDeviceInfo')}</SectionTitle>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border-dim)' }}>
         <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('settings:account.peerIdLabel')}</div>
@@ -38,12 +46,7 @@ export function AccountSettings() {
           <div style={{ fontSize: 12, color: 'var(--accent)', fontFamily: 'monospace' }}>
             {status.peer_id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')}
           </div>
-          <button
-            onClick={() => { navigator.clipboard.writeText(status.peer_id); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
-            style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 4, padding: '2px 8px', fontSize: 10, color: 'var(--text-2)', cursor: 'pointer' }}
-          >
-            {copied ? '✓' : t('settings:account.copy')}
-          </button>
+          <CopyButton text={status.peer_id} label={t('settings:account.copy')} style={COMPACT_BUTTON} />
         </div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--border-dim)' }}>
@@ -56,20 +59,27 @@ export function AccountSettings() {
       </div>
 
       <div style={{ marginTop: 20 }}>
-        <div style={{ fontSize: 10, color: 'var(--text-2)', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase' }}>{t('settings:account.sectionPassword')}</div>
+        <SectionTitle>{t('settings:account.sectionPassword')}</SectionTitle>
         {status.managed_by_service ? (
           <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('home:serviceManaged')}</div>
         ) : (
-          <button onClick={handleReset} style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 6, padding: '8px 16px', fontSize: 12, color: 'var(--text-1)', cursor: 'pointer' }}>
+          <Button variant="secondary" loading={resetting} onClick={handleReset}>
             {t('settings:account.generatePassword')}
-          </button>
+          </Button>
         )}
         {newPwd && (
           <div style={{ marginTop: 12, background: 'color-mix(in srgb, var(--accent) 12%, transparent)', border: '1px solid var(--accent)', borderRadius: 6, padding: 12 }}>
             <div style={{ fontSize: 10, color: 'var(--text-2)', marginBottom: 6 }}>{t('settings:account.newPasswordHint')}</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <code style={{ flex: 1, fontSize: 13, color: 'var(--accent)', fontFamily: 'monospace' }}>{newPwd}</code>
-              <button onClick={() => { navigator.clipboard.writeText(newPwd!); setNewPwd(null); }} style={{ background: 'var(--accent)', border: 'none', borderRadius: 4, padding: '5px 12px', fontSize: 11, color: 'var(--accent-ink)', fontWeight: 700, cursor: 'pointer' }}>{t('settings:account.copyAndClose')}</button>
+              <CopyButton
+                text={newPwd}
+                label={t('settings:account.copyAndClose')}
+                variant="primary"
+                style={COMPACT_BUTTON}
+                feedback="toast"
+                onCopied={() => setNewPwd(null)}
+              />
             </div>
           </div>
         )}

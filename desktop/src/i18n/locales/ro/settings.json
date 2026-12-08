@@ -1,5 +1,6 @@
 {
   "nav": {
+    "label": "Secțiuni setări",
     "groups": {
       "application": "APLICAȚIE",
       "security": "SECURITATE",
@@ -51,6 +52,7 @@
     "hideKey": "Ascunde",
     "pasteConfigLink": "Lipește linkul de configurare",
     "applyReconnect": "Aplică și reconectează",
+    "unsavedChanges": "Modificări nesalvate",
     "toastApplied": "✓ Configurație aplicată — se reconectează...",
     "toastNoConfigLink": "✗ Niciun link de configurare valid găsit în clipboard",
     "toastError": "✗ {{message}}",

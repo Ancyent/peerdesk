@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import type { AgentStatus, AppSettings } from '../types';
 import { Toggle } from '../components/Toggle';
+import { RadioGroup } from '../components/RadioGroup';
+import { SectionTitle } from '../components/SectionTitle';
 import { PermanentPassword } from './PermanentPassword';
 
 interface Props {
@@ -15,10 +17,6 @@ interface Props {
   /** Called after a new permanent password was applied. */
   onPasswordChanged?: () => void;
 }
-
-const SectionTitle = ({ children }: { children: string }) => (
-  <div style={{ fontSize: 10, color: 'var(--text-2)', letterSpacing: 1, fontWeight: 600, marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-dim)', textTransform: 'uppercase' }}>{children}</div>
-);
 
 export function AccessSettings({
   settings, updateSetting, managedByService = null, password = null, passwordSet = null, onPasswordChanged,
@@ -59,18 +57,12 @@ export function AccessSettings({
     <div style={{ padding: '20px 24px' }}>
       {title}
 
-      <div style={{ marginBottom: 20 }}>
-        <SectionTitle>{t('settings:access.sectionAccessMode')}</SectionTitle>
-        {MODES.map(m => (
-          <div key={m.value} onClick={() => updateSetting('access_mode', m.value)} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 10, cursor: 'pointer' }}>
-            <div style={{ width: 14, height: 14, borderRadius: '50%', border: `2px solid ${settings.access_mode === m.value ? 'var(--accent)' : 'var(--border-dim)'}`, background: settings.access_mode === m.value ? 'var(--accent)' : 'transparent', marginTop: 2, flexShrink: 0 }} />
-            <div>
-              <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{m.label}</div>
-              <div style={{ fontSize: 10, color: 'var(--text-2)', marginTop: 2 }}>{m.desc}</div>
-            </div>
-          </div>
-        ))}
-      </div>
+      <RadioGroup
+        label={t('settings:access.sectionAccessMode')}
+        value={settings.access_mode}
+        options={MODES}
+        onChange={v => updateSetting('access_mode', v)}
+      />
 
       <div style={{ marginBottom: 20 }}>
         <SectionTitle>{t('settings:access.sectionIncomingRequests')}</SectionTitle>
@@ -93,7 +85,7 @@ export function AccessSettings({
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {settings.auto_disconnect_minutes !== null && (
-              <select value={settings.auto_disconnect_minutes ?? 10} onChange={e => updateSetting('auto_disconnect_minutes', Number(e.target.value))} style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 5, padding: '3px 6px', fontSize: 11, color: 'var(--text-1)' }}>
+              <select aria-label={t('settings:access.autoDisconnect.label')} value={settings.auto_disconnect_minutes ?? 10} onChange={e => updateSetting('auto_disconnect_minutes', Number(e.target.value))} style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 5, padding: '3px 6px', fontSize: 11, color: 'var(--text-1)' }}>
                 {[5, 10, 15, 30].map(n => <option key={n} value={n}>{t('settings:access.autoDisconnect.minutes', { n })}</option>)}
               </select>
             )}

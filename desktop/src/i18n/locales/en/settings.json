@@ -1,5 +1,6 @@
 {
   "nav": {
+    "label": "Settings sections",
     "groups": {
       "application": "APPLICATION",
       "security": "SECURITY",
@@ -51,6 +52,7 @@
     "hideKey": "Hide",
     "pasteConfigLink": "Paste config link",
     "applyReconnect": "Apply & Reconnect",
+    "unsavedChanges": "Unsaved changes",
     "toastApplied": "✓ Config applied — reconnecting...",
     "toastNoConfigLink": "✗ No valid config link found in clipboard",
     "toastError": "✗ {{message}}",
