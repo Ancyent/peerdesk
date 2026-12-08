@@ -160,8 +160,8 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
               <button key={tab.id} disabled={!tab.enabled} onClick={() => tab.enabled && onOsChange(tab.id)}
                 style={{
                   padding: '6px 16px', fontSize: 13, borderRadius: 6, cursor: tab.enabled ? 'pointer' : 'not-allowed',
-                  background: os === tab.id ? 'var(--bg-base)' : 'var(--bg-hover)',
-                  color: os === tab.id ? '#fff' : 'var(--text-2)',
+                  background: os === tab.id ? 'var(--accent)' : 'var(--bg-hover)',
+                  color: os === tab.id ? 'var(--accent-ink)' : 'var(--text-2)',
                   border: os === tab.id ? 'none' : '1px solid var(--border-dim)',
                   opacity: tab.enabled ? 1 : 0.5,
                 }}>
@@ -185,7 +185,7 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
                         style={{
                           padding: '5px 14px', fontSize: 12, borderRadius: 5, cursor: 'pointer',
                           background: distro === x.id ? 'var(--accent)' : 'var(--bg-hover)',
-                          color: distro === x.id ? '#fff' : 'var(--text-2)',
+                          color: distro === x.id ? 'var(--accent-ink)' : 'var(--text-2)',
                           border: distro === x.id ? 'none' : '1px solid var(--border-dim)',
                         }}>
                         {t(x.label)}
@@ -237,7 +237,7 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
                               style={{
                                 padding: '6px 12px', fontSize: 12, borderRadius: 5, cursor: 'pointer',
                                 background: mode === mo ? 'var(--accent)' : 'var(--bg-hover)',
-                                color: mode === mo ? '#fff' : 'var(--text-2)',
+                                color: mode === mo ? 'var(--accent-ink)' : 'var(--text-2)',
                                 border: mode === mo ? 'none' : '1px solid var(--border-dim)',
                               }}>
                               {mo === 'auto' ? t('downloads:page.modeAuto') : mo === 'headless' ? t('downloads:page.modeHeadless') : t('downloads:page.modeGui')}

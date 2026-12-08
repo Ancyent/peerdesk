@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNotify } from '@pd/ui';
+import { useConfirm, useNotify } from '@pd/ui';
 import { useAuth } from '../auth/useAuth';
 import { api, type CompanyOut, type LocationOut, type GroupOut, type GrantOut } from '../api/client';
 import { localizeError } from '../api/errors';
@@ -41,7 +41,7 @@ const iconBtn: CSSProperties = { background: 'none', border: 'none', cursor: 'po
 const checkboxStyle: CSSProperties = { marginRight: 4, flexShrink: 0 };
 const viaLabel: CSSProperties = { fontSize: 10, color: 'var(--text-3)', whiteSpace: 'nowrap' };
 const inputStyle: CSSProperties = { flex: 1, padding: '3px 6px', fontSize: 11, border: '1px solid var(--border-dim)', borderRadius: 4, background: 'var(--bg-hover)', color: 'var(--text-1)' };
-const confirmBtn: CSSProperties = { padding: '3px 6px', fontSize: 11, background: 'var(--accent)', color: 'var(--text-1)', border: 'none', borderRadius: 4, cursor: 'pointer' };
+const confirmBtn: CSSProperties = { padding: '3px 6px', fontSize: 11, background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 4, cursor: 'pointer' };
 
 export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props) {
   const { t } = useTranslation('organization');
@@ -58,7 +58,7 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
   const [editName, setEditName] = useState('');
   const [addingChild, setAddingChild] = useState<{ type: 'company' | 'location'; id: string } | null>(null);
   const [childName, setChildName] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState<{ type: NodeType; id: string } | null>(null);
+  const confirm = useConfirm();
 
   // Shared by every tree fetch/mutation below so a failed request always
   // tells the admin something went wrong instead of quietly rendering an
@@ -128,8 +128,18 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
     cancelAddChild();
   };
 
-  const doDelete = async (type: NodeType, id: string) => {
-    if (!accessToken) { setConfirmDelete(null); return; }
+  const doDelete = async (type: NodeType, id: string, name: string) => {
+    if (!accessToken) return;
+    // Deleting a company or location takes everything under it along, so it
+    // gets the same full confirm dialog as every other destructive action.
+    const ok = await confirm({
+      title: t('organization:tree.deleteTitle'),
+      message: t(`organization:tree.deleteMessage.${type}`, { name }),
+      confirmLabel: t('organization:tree.delete'),
+      cancelLabel: t('notify:cancel'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     if (type === 'company') {
       try {
         await api.companies.delete(accessToken, id);
@@ -148,7 +158,6 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
         setGroups(p => removeFromRecord(p, id));
       } catch (e) { notifySaveFailed(e); /* leave state intact */ }
     }
-    setConfirmDelete(null);
   };
 
   const isSelected = (node: OrgNode) => {
@@ -186,15 +195,6 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
     // hover-away delete button one misclick from cascading a company's
     // locations and groups while someone is just trying to grant access.
     if (selectable) return badge(id);
-    if (confirmDelete && confirmDelete.type === type && confirmDelete.id === id) {
-      return (
-        <span style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', fontSize: 10 }} onClick={e => e.stopPropagation()}>
-          <span style={{ color: 'var(--text-3)' }}>{t('organization:tree.deleteConfirm')}</span>
-          <button title={t('organization:tree.confirmDelete')} aria-label={t('organization:tree.confirmDelete')} style={{ ...iconBtn, color: 'var(--red)' }} onClick={() => doDelete(type, id)}>✓</button>
-          <button title={t('organization:tree.cancel')} aria-label={t('organization:tree.cancel')} style={iconBtn} onClick={() => setConfirmDelete(null)}>✕</button>
-        </span>
-      );
-    }
     if (hovered === id && !(editing && editing.id === id)) {
       const child = childTypeOf(type);
       return (
@@ -204,7 +204,7 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
               style={iconBtn} onClick={() => startAddChild(type as 'company' | 'location', id)}>＋</button>
           )}
           <button title={t('organization:tree.rename')} aria-label={t('organization:tree.rename')} style={iconBtn} onClick={() => startEdit(type, id, name)}>✏️</button>
-          <button title={t('organization:tree.delete')} aria-label={t('organization:tree.delete')} style={iconBtn} onClick={() => setConfirmDelete({ type, id })}>🗑️</button>
+          <button title={t('organization:tree.delete')} aria-label={t('organization:tree.delete')} style={iconBtn} onClick={() => doDelete(type, id, name)}>🗑️</button>
         </span>
       );
     }

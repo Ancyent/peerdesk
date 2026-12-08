@@ -8,9 +8,6 @@
     "title": "Organizare",
     "addCompany": "Adaugă companie",
     "all": "Toate",
-    "deleteConfirm": "Șterge?",
-    "confirmDelete": "Confirmă ștergerea",
-    "cancel": "Anulează",
     "addLocation": "Adaugă locație",
     "addGroup": "Adaugă grup",
     "rename": "Redenumește",
@@ -20,7 +17,13 @@
     "via": "prin {{name}}",
     "companyNamePlaceholder": "Nume companie",
     "locationNamePlaceholder": "Nume locație",
-    "groupNamePlaceholder": "Nume grup"
+    "groupNamePlaceholder": "Nume grup",
+    "deleteTitle": "Ștergi din organizație?",
+    "deleteMessage": {
+      "company": "{{name}} va fi ștearsă împreună cu toate locațiile și grupurile ei.",
+      "location": "{{name}} va fi ștearsă împreună cu toate grupurile ei.",
+      "group": "{{name}} va fi șters."
+    }
   },
   "picker": {
     "noPlacement": "Fără organizare",

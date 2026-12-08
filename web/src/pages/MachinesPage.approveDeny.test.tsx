@@ -69,6 +69,12 @@ const clickByText = async (label: string) => {
   await act(async () => { el.click(); });
 };
 
+const clickByTestId = async (id: string) => {
+  const el = document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
+  if (!el) throw new Error(`no element with data-testid "${id}"`);
+  await act(async () => { el.click(); });
+};
+
 beforeEach(() => {
   list.mockResolvedValue([]);
   listByStatus.mockResolvedValue([PENDING_MACHINE]);
@@ -96,11 +102,22 @@ describe('MachinesPage approve/deny', () => {
     expect(document.body.textContent).toContain('Could not approve the machine');
   });
 
+  it('asks before denying and does nothing when cancelled', async () => {
+    await renderPendingTab();
+
+    await clickByText('Deny');
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await clickByTestId('confirm-cancel');
+
+    expect(deny).not.toHaveBeenCalled();
+  });
+
   it('shows an error toast when deny fails, instead of failing with no feedback', async () => {
     deny.mockRejectedValue(new Error('boom'));
     await renderPendingTab();
 
     await clickByText('Deny');
+    await clickByTestId('confirm-accept');
 
     expect(deny).toHaveBeenCalledWith('test-token', 'm1');
     expect(document.body.textContent).toContain('Could not deny the machine');

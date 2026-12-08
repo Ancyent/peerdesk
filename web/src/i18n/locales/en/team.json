@@ -28,17 +28,19 @@
     "heading": "Members",
     "memberSince": "member since {{date}}",
     "access": "Access",
-    "deleteConfirm": "Delete?",
-    "confirmRemove": "Confirm removal",
-    "cancel": "Cancel",
-    "remove": "Remove"
+    "remove": "Remove",
+    "removeTitle": "Remove this member?",
+    "removeMessage": "{{name}} ({{email}}) will lose access to this account and its machines."
   },
   "invitations": {
     "heading": "Pending invitations",
     "empty": "No pending invitations.",
     "openLink": "Open link — usable by anyone",
     "expires": "expires {{date}}",
-    "revoke": "Revoke"
+    "revoke": "Revoke",
+    "revokeTitle": "Revoke this invitation?",
+    "revokeMessage": "The link sent to {{email}} will stop working.",
+    "revokeMessageOpen": "The open invitation link will stop working for anyone who has it."
   },
   "access": {
     "loading": "Loading access...",

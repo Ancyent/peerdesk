@@ -199,6 +199,13 @@ body::before {
   --pd-sys-danger-ink:  #ffffff;
 }
 
+/* One visible focus ring for keyboard users. !important because several
+   components still set outline: none inline, which would otherwise win. */
+:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+
 /* Dark, slim scrollbars for the inner scroll areas (panels, settings, etc.) */
 ::-webkit-scrollbar {
   width: 9px;

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useConfirm, useNotify, Modal, InlineError } from '@pd/ui';
+import { Button, useConfirm, useNotify, Modal, InlineError } from '@pd/ui';
 import { useAuth } from '../auth/useAuth';
 import { api, ApiError, type ApiKeyListOut } from '../api/client';
 import { localizeError } from '../api/errors';
@@ -141,13 +141,13 @@ export function ApiKeysPage({ onNavigateToMachines }: Props) {
           <input type="checkbox" checked={autoApprove} onChange={e => setAutoApprove(e.target.checked)} />
           {t('apikeys:autoApprove')}
         </label>
-        <button
+        <Button
           onClick={handleCreate}
           disabled={creating || !newName.trim()}
-          style={{ padding: '7px 16px', fontSize: 13, fontWeight: 600, background: 'var(--accent-2)', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', opacity: creating || !newName.trim() ? 0.5 : 1 }}
+          style={{ padding: '7px 16px', fontSize: 13 }}
         >
           {creating ? t('apikeys:creating') : t('apikeys:create')}
-        </button>
+        </Button>
       </div>
 
       {/* Newly created key — show once */}
@@ -252,19 +252,16 @@ export function ApiKeysPage({ onNavigateToMachines }: Props) {
           <InlineError>{revealError}</InlineError>
         </div>
         <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-          <button
-            onClick={closeReveal}
-            style={{ flex: 1, padding: '9px 0', borderRadius: 7, border: '1px solid var(--border-dim)', background: 'transparent', color: 'var(--text-2)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-          >
+          <Button variant="secondary" onClick={closeReveal} style={{ flex: 1, fontSize: 13 }}>
             {t('notify:cancel')}
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={handleRevealSubmit}
             disabled={revealSubmitting || !revealPassword}
-            style={{ flex: 1, padding: '9px 0', borderRadius: 7, border: 'none', background: 'var(--accent-2)', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', opacity: revealSubmitting || !revealPassword ? 0.5 : 1 }}
+            style={{ flex: 1, fontSize: 13 }}
           >
             {t('apikeys:reveal.submit')}
-          </button>
+          </Button>
         </div>
       </Modal>
     </div>

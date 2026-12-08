@@ -8,9 +8,6 @@
     "title": "Organization",
     "addCompany": "Add company",
     "all": "All",
-    "deleteConfirm": "Delete?",
-    "confirmDelete": "Confirm deletion",
-    "cancel": "Cancel",
     "addLocation": "Add location",
     "addGroup": "Add group",
     "rename": "Rename",
@@ -20,7 +17,13 @@
     "via": "via {{name}}",
     "companyNamePlaceholder": "Company name",
     "locationNamePlaceholder": "Location name",
-    "groupNamePlaceholder": "Group name"
+    "groupNamePlaceholder": "Group name",
+    "deleteTitle": "Delete from the organization?",
+    "deleteMessage": {
+      "company": "{{name}} will be deleted together with all its locations and groups.",
+      "location": "{{name}} will be deleted together with all its groups.",
+      "group": "{{name}} will be deleted."
+    }
   },
   "picker": {
     "noPlacement": "No organization",

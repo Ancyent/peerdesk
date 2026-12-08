@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
@@ -30,6 +30,9 @@ export function ApprovalDialog() {
   const [req, setReq] = useState<ApprovalReq | null>(null);
   const [secs, setSecs] = useState(60);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const rejectRef = useRef<HTMLButtonElement | null>(null);
+  const titleId = useId();
+  const messageId = useId();
 
   const reqRef = useRef<ApprovalReq | null>(null);
   reqRef.current = req;
@@ -81,17 +84,41 @@ export function ApprovalDialog() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [req]);
 
+  // Focus lands on Reject, the safe answer, so a stray Enter never lets
+  // someone in. Esc also rejects. It is caught in the capture phase and
+  // stopped there, so a Login or Confirm dialog underneath does not also
+  // treat the same key press as its own Esc.
+  useEffect(() => {
+    if (!req) return;
+    rejectRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      respond(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [req]);
+
   if (!req) return null;
 
   return (
     <div
       style={{
-        position: 'fixed', inset: 0, zIndex: 1000,
+        // Above the shared Modal (1200) and the toasts (1100): an incoming
+        // connection must never wait, unseen, behind a Login or Confirm
+        // dialog while its 60-second auto-reject runs.
+        position: 'fixed', inset: 0, zIndex: 1300,
         background: 'var(--pd-sys-overlay, rgba(5, 8, 13, 0.72))', backdropFilter: 'blur(2px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
       }}
     >
       <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={messageId}
         style={{
           width: 340,
           background: 'var(--pd-sys-surface-bg, #161b22)',
@@ -101,10 +128,10 @@ export function ApprovalDialog() {
           animation: 'pd-pop 140ms ease-out',
         }}
       >
-        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--pd-sys-text-1, #e6edf3)', marginBottom: 6 }}>
+        <div id={titleId} style={{ fontSize: 15, fontWeight: 700, color: 'var(--pd-sys-text-1, #e6edf3)', marginBottom: 6 }}>
           {t('viewer:approval.title')}
         </div>
-        <div style={{ fontSize: 12, color: 'var(--pd-sys-text-2, #b3bdca)', marginBottom: 16, lineHeight: 1.5 }}>
+        <div id={messageId} style={{ fontSize: 12, color: 'var(--pd-sys-text-2, #b3bdca)', marginBottom: 16, lineHeight: 1.5 }}>
           {t('viewer:approval.message')}
           <br />{t('viewer:approval.fromIp')} <span style={{ color: 'var(--pd-sys-accent, #26c6da)', fontFamily: 'monospace' }}>{req.remote_ip}</span>
           {req.profile && KNOWN_PROFILES.includes(req.profile) && (
@@ -113,6 +140,7 @@ export function ApprovalDialog() {
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
           <button
+            ref={rejectRef}
             onClick={() => respond(false)}
             style={{ flex: 1, padding: '9px 0', borderRadius: 7, border: '1px solid var(--pd-sys-border-dim, #30363d)', background: 'transparent', color: 'var(--pd-sys-danger, #f0a0a0)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
           >
