@@ -28,17 +28,19 @@
     "heading": "Membri",
     "memberSince": "membru din {{date}}",
     "access": "Acces",
-    "deleteConfirm": "Șterge?",
-    "confirmRemove": "Confirmă eliminarea",
-    "cancel": "Anulează",
-    "remove": "Elimină"
+    "remove": "Elimină",
+    "removeTitle": "Elimini acest membru?",
+    "removeMessage": "{{name}} ({{email}}) va pierde accesul la acest cont și la mașinile lui."
   },
   "invitations": {
     "heading": "Invitații în așteptare",
     "empty": "Nicio invitație în așteptare.",
     "openLink": "Link deschis — poate fi folosit de oricine",
     "expires": "expiră {{date}}",
-    "revoke": "Revocă"
+    "revoke": "Revocă",
+    "revokeTitle": "Revoci această invitație?",
+    "revokeMessage": "Linkul trimis către {{email}} nu va mai funcționa.",
+    "revokeMessageOpen": "Linkul de invitație deschis nu va mai funcționa pentru nimeni."
   },
   "access": {
     "loading": "Se încarcă accesul...",

@@ -97,7 +97,7 @@ export function AppShell({ page, onNavigate, contextPanel, children }: Props) {
   };
 
   return (
-    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', fontFamily: 'system-ui, sans-serif' }}>
+    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
       {/* Sidebar wrapper — overflow:visible so toggle isn't clipped */}
       <div style={{ width: collapsed ? 64 : 220, flexShrink: 0, position: 'relative', transition: 'width 0.35s cubic-bezier(0.4,0,0.2,1)' }}>
         {/* Toggle button outside overflow:hidden */}
@@ -190,7 +190,7 @@ export function AppShell({ page, onNavigate, contextPanel, children }: Props) {
                   <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>{user?.email}</div>
                 </div>
                 <button onClick={() => { setDropdownOpen(false); onNavigate('settings'); }} style={{ width: '100%', textAlign: 'left', padding: '8px 14px', border: 'none', background: 'none', cursor: 'pointer', fontSize: 13, color: 'var(--text-2)' }}>⚙️ {t('nav:mySettings')}</button>
-                <button onClick={logout} style={{ width: '100%', textAlign: 'left', padding: '8px 14px', border: 'none', background: 'none', cursor: 'pointer', fontSize: 13, color: 'var(--red)', borderTop: '1px solid var(--border-dim)' }}>Logout</button>
+                <button onClick={logout} style={{ width: '100%', textAlign: 'left', padding: '8px 14px', border: 'none', background: 'none', cursor: 'pointer', fontSize: 13, color: 'var(--red)', borderTop: '1px solid var(--border-dim)' }}>{t('dashboard:logout')}</button>
               </div>
             )}
           </div>

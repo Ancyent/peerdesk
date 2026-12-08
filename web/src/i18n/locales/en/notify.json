@@ -3,7 +3,13 @@
   "cancel": "Cancel",
   "confirm": {
     "deleteMachineTitle": "Delete machine?",
-    "deleteMachineAction": "Delete"
+    "deleteMachineAction": "Delete",
+    "denyMachineTitle": "Deny this machine?",
+    "denyMachineMessage": "{{name}} ({{peerId}}) will be marked as denied and removed from the pending list.",
+    "denyMachineAction": "Deny",
+    "forgetPasswordTitle": "Remove the saved password?",
+    "forgetPasswordMessage": "You will have to type the password again the next time you connect to {{name}}.",
+    "forgetPasswordAction": "Remove"
   },
   "machines": {
     "deleted": "Machine deleted",

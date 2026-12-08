@@ -79,6 +79,15 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
 
   const handleDeny = async (id: string) => {
     if (!accessToken) return;
+    const m = pending.find(x => x.id === id);
+    const ok = await confirm({
+      title: t('notify:confirm.denyMachineTitle'),
+      message: t('notify:confirm.denyMachineMessage', { name: m?.name ?? '', peerId: m?.peer_id ?? '' }),
+      confirmLabel: t('notify:confirm.denyMachineAction'),
+      cancelLabel: t('notify:cancel'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.machines.deny(accessToken, id);
       // No success toast: the row disappearing from the pending list is
@@ -113,6 +122,14 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
 
   const handleForget = async (m: MachineOut) => {
     if (!accessToken) return;
+    const ok = await confirm({
+      title: t('notify:confirm.forgetPasswordTitle'),
+      message: t('notify:confirm.forgetPasswordMessage', { name: m.name }),
+      confirmLabel: t('notify:confirm.forgetPasswordAction'),
+      cancelLabel: t('notify:cancel'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.machines.clearSavedPassword(accessToken, m.id);
       notify.success(t('notify:machines.forgotten'));
@@ -303,12 +320,12 @@ export function MachinesPage({ onConnect, filterKeyId }: Props) {
                     {t('machines:page.idLine', { peerId: m.peer_id, os: m.os ?? t('machines:page.unknownOs'), date: formatDate(m.created_at) })}
                   </div>
                 </div>
-                <button onClick={() => handleApprove(m.id)} style={{ padding: '6px 14px', fontSize: 13, fontWeight: 600, background: 'var(--green)', color: 'var(--text-1)', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+                <Button onClick={() => handleApprove(m.id)} style={{ padding: '6px 14px', fontSize: 13 }}>
                   {t('machines:page.approve')}
-                </button>
-                <button onClick={() => handleDeny(m.id)} style={{ padding: '6px 14px', fontSize: 13, fontWeight: 600, background: 'var(--red)', color: 'var(--text-1)', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+                </Button>
+                <Button variant="danger" onClick={() => handleDeny(m.id)} style={{ padding: '6px 14px', fontSize: 13 }}>
                   {t('machines:page.deny')}
-                </button>
+                </Button>
               </div>
             ))}
           </div>

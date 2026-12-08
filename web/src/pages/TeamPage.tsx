@@ -8,7 +8,7 @@ import { localizeError } from '../api/errors';
 import { copyText } from '../lib/clipboard';
 import { MemberAccessEditor } from '../components/MemberAccessEditor';
 import { formatDate } from '../i18n/format';
-import { InlineError } from '@pd/ui';
+import { Button, InlineError, useConfirm } from '@pd/ui';
 
 const rowStyle = {
   display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px',
@@ -32,7 +32,7 @@ export function TeamPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const confirm = useConfirm();
   const [expandedAccess, setExpandedAccess] = useState<string | null>(null);
 
   const [inviteEmail, setInviteEmail] = useState('');
@@ -78,8 +78,17 @@ export function TeamPage() {
     }
   };
 
-  const handleRemove = async (membershipId: string) => {
+  const handleRemove = async (member: TeamMemberOut) => {
     if (!accessToken) return;
+    const membershipId = member.membership_id;
+    const ok = await confirm({
+      title: t('team:members.removeTitle'),
+      message: t('team:members.removeMessage', { name: member.name, email: member.email }),
+      confirmLabel: t('team:members.remove'),
+      cancelLabel: t('notify:cancel'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     setError(null);
     try {
       await api.team.removeMember(accessToken, membershipId);
@@ -87,8 +96,6 @@ export function TeamPage() {
     } catch (e) {
       // Same last-admin guard as above, on the delete path.
       setError(errorMessage(e, t('team:errors.removeFailed')));
-    } finally {
-      setConfirmDelete(null);
     }
   };
 
@@ -110,8 +117,19 @@ export function TeamPage() {
     }
   };
 
-  const handleRevoke = async (id: string) => {
+  const handleRevoke = async (inv: InvitationOut) => {
     if (!accessToken) return;
+    const id = inv.id;
+    const ok = await confirm({
+      title: t('team:invitations.revokeTitle'),
+      message: inv.email
+        ? t('team:invitations.revokeMessage', { email: inv.email })
+        : t('team:invitations.revokeMessageOpen'),
+      confirmLabel: t('team:invitations.revoke'),
+      cancelLabel: t('notify:cancel'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     setError(null);
     try {
       await api.team.revokeInvite(accessToken, id);
@@ -161,13 +179,13 @@ export function TeamPage() {
           <option value="member">{t('team:role.member')}</option>
           <option value="admin">{t('team:role.admin')}</option>
         </select>
-        <button
+        <Button
           onClick={handleInvite}
           disabled={inviting}
-          style={{ padding: '7px 16px', fontSize: 13, fontWeight: 600, background: 'var(--accent-2)', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', opacity: inviting ? 0.5 : 1 }}
+          style={{ padding: '7px 16px', fontSize: 13 }}
         >
           {inviting ? t('team:invite.submitting') : t('team:invite.submit')}
-        </button>
+        </Button>
       </div>
 
       {/* Newly created invitation — shown once, dismissible, never re-fetchable */}
@@ -224,17 +242,9 @@ export function TeamPage() {
                   >
                     {t('team:members.access')}
                   </button>
-                  {confirmDelete === m.membership_id ? (
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-                      <span style={{ color: 'var(--text-3)' }}>{t('team:members.deleteConfirm')}</span>
-                      <button title={t('team:members.confirmRemove')} aria-label={t('team:members.confirmRemove')} style={{ ...iconBtn, color: 'var(--red)' }} onClick={() => handleRemove(m.membership_id)}>✓</button>
-                      <button title={t('team:members.cancel')} aria-label={t('team:members.cancel')} style={iconBtn} onClick={() => setConfirmDelete(null)}>✕</button>
-                    </span>
-                  ) : (
-                    <button onClick={() => setConfirmDelete(m.membership_id)} style={smallBtn('var(--red-bg)', 'var(--red)')}>
-                      {t('team:members.remove')}
-                    </button>
-                  )}
+                  <button onClick={() => handleRemove(m)} style={smallBtn('var(--red-bg)', 'var(--red)')}>
+                    {t('team:members.remove')}
+                  </button>
                 </div>
                 {expandedAccess === m.membership_id && (
                   <div style={{
@@ -268,7 +278,7 @@ export function TeamPage() {
                       {inv.role === 'admin' ? t('team:role.admin') : t('team:role.member')} · {t('team:invitations.expires', { date: formatDate(inv.expires_at) })}
                     </div>
                   </div>
-                  <button onClick={() => handleRevoke(inv.id)} style={smallBtn('var(--red-bg)', 'var(--red)')}>
+                  <button onClick={() => handleRevoke(inv)} style={smallBtn('var(--red-bg)', 'var(--red)')}>
                     {t('team:invitations.revoke')}
                   </button>
                 </div>

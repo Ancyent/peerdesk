@@ -21,6 +21,9 @@ html, body {
   /* Was hardcoded #182030, which duplicated --bg-base and would have kept the
      page dark in the light theme. */
   background: var(--bg-base);
+  /* Set once here so portalled surfaces (Modal, toasts) inherit it too; they
+     render under <body>, outside every page container. */
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 /* The aurora wash. Static gradients, so this costs nothing to composite - but

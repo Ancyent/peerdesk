@@ -3,7 +3,13 @@
   "cancel": "Anulează",
   "confirm": {
     "deleteMachineTitle": "Ștergi mașina?",
-    "deleteMachineAction": "Șterge"
+    "deleteMachineAction": "Șterge",
+    "denyMachineTitle": "Refuzi această mașină?",
+    "denyMachineMessage": "{{name}} ({{peerId}}) va fi marcată ca refuzată și scoasă din lista de așteptare.",
+    "denyMachineAction": "Refuză",
+    "forgetPasswordTitle": "Ștergi parola salvată?",
+    "forgetPasswordMessage": "Va trebui să introduci din nou parola la următoarea conectare la {{name}}.",
+    "forgetPasswordAction": "Șterge"
   },
   "machines": {
     "deleted": "Mașină ștearsă",

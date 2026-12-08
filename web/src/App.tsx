@@ -303,7 +303,7 @@ export default function App() {
   });
 
   if (loading) return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: '#9ca3af', fontFamily: 'sans-serif' }}>{t('common:loading')}</div>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: 'var(--text-3)' }}>{t('common:loading')}</div>
   );
 
   if (!user) {
@@ -326,7 +326,6 @@ export default function App() {
       <div style={{
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
         height: '100vh', background: 'var(--bg-base)', gap: 20,
-        fontFamily: 'system-ui, sans-serif',
       }}>
         <div style={{
           width: 44, height: 44,
@@ -355,7 +354,7 @@ export default function App() {
               ? <div style={{
                   height: '100%', display: 'flex', flexDirection: 'column',
                   alignItems: 'center', justifyContent: 'center', gap: 10,
-                  padding: 24, textAlign: 'center', fontFamily: 'system-ui, sans-serif',
+                  padding: 24, textAlign: 'center', 
                 }}>
                   <div style={{ fontSize: 15, color: 'var(--text-2)' }}>{t('viewer:terminal.disabledTitle')}</div>
                   <div style={{ fontSize: 12, color: 'var(--text-3)', maxWidth: 420 }}>{t('viewer:terminal.disabledBody')}</div>
@@ -440,7 +439,6 @@ export default function App() {
       <div style={{
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
         height: '100vh', background: 'var(--bg-base)', gap: 16,
-        fontFamily: 'system-ui, sans-serif',
       }}>
         <div style={{ color: 'var(--text-2)', fontSize: 14 }}>{errMsg || t('dashboard:viewer.sessionEnded')}</div>
         <button onClick={() => {
