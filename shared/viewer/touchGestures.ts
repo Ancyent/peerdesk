@@ -43,8 +43,10 @@ export class TouchGestures {
   private readonly slop: number;
   private readonly longPressMs: number;
   private readonly step: number;
+  private readonly emit: (o: GestureOutput) => void;
 
-  constructor(private readonly emit: (o: GestureOutput) => void, opts: GestureOptions = {}) {
+  constructor(emit: (o: GestureOutput) => void, opts: GestureOptions = {}) {
+    this.emit = emit;
     this.slop = opts.slop ?? 10;
     this.longPressMs = opts.longPressMs ?? 500;
     this.step = opts.scrollStepPx ?? 40;
