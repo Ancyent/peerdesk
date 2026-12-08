@@ -87,10 +87,6 @@
       "unattended": "Această sesiune va folosi permisiunile Neasistat (parola permanentă)."
     }
   },
-  "securityCode": {
-    "label": "Cod de securitate — verifică verbal cu cealaltă parte",
-    "note": "Codurile trebuie să coincidă pe ambele părți. Dacă diferă, deconectează-te imediat."
-  },
   "mode": {
     "full": { "label": "Acces complet", "desc": "Utilizatorii de la distanță pot controla mașina ta" },
     "viewOnly": { "label": "Doar vizualizare / cast", "desc": "Partajare ecran fără control" },

@@ -5,7 +5,6 @@ import { Button, Input, useNotify } from '@pd/ui';
 import { useAgentContext, useSettingsContext } from '../context/AppContext';
 import { ModeDropdown } from '../components/ModeDropdown';
 import { RecentItem } from '../components/RecentItem';
-import { SecurityCodeBanner } from '../components/SecurityCodeBanner';
 import { CopyButton } from '../components/CopyButton';
 import { StatusPill, approvalTone } from '../components/StatusPill';
 import { COMPACT_BUTTON } from '../components/buttonSizes';
@@ -26,7 +25,6 @@ export function HomeScreen({ onConnect }: Props) {
   const { settings, updateSetting } = useSettingsContext();
   const [connectId, setConnectId] = useState('');
   const [newPwd, setNewPwd] = useState<string | null>(null);
-  const [securityCode, setSecurityCode] = useState<string | null>(null);
   const [showPwd, setShowPwd] = useState(false);
   const [recents, setRecents] = useState(() => getRecents());
   const confirmReset = useConfirmPasswordReset(status);
@@ -154,9 +152,6 @@ export function HomeScreen({ onConnect }: Props) {
               )}
             </div>
 
-            {securityCode && (
-              <SecurityCodeBanner code={securityCode} onDismiss={() => setSecurityCode(null)} />
-            )}
 
             {/* A host setting, like the permission toggles: the service does not read it. */}
             {!managed && (

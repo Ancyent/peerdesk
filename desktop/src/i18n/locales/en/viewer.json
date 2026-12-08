@@ -87,10 +87,6 @@
       "unattended": "This session will use the Unattended permissions (permanent password)."
     }
   },
-  "securityCode": {
-    "label": "Security code — verify verbally with the remote party",
-    "note": "Codes must match on both sides. If they differ, disconnect immediately."
-  },
   "mode": {
     "full": { "label": "Full access", "desc": "Remote users can control your machine" },
     "viewOnly": { "label": "View only / cast", "desc": "Screen sharing without control" },
