@@ -116,9 +116,12 @@ async def test_a_theme_that_no_longer_validates_is_deactivated_and_flagged(
 
 async def test_a_flagged_theme_is_cleared_by_a_fixed_upload(auth_client, db, monkeypatch):
     theme = await _installed(auth_client, db)
-    monkeypatch.setattr(surface, "SURFACE_VERSION", surface.SURFACE_VERSION - 1)
+    current = surface.SURFACE_VERSION
+    monkeypatch.setattr(surface, "SURFACE_VERSION", current - 1)
     await theme_maintenance.revalidate_installed_themes(db)
-    monkeypatch.undo()
+    # Not monkeypatch.undo(): that would also drop THEMES_DIR, and the upload
+    # below would write to the real default volume path.
+    monkeypatch.setattr(surface, "SURFACE_VERSION", current)
 
     r = await upload(auth_client)
     assert r.status_code == 201, r.text
