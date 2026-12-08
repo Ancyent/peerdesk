@@ -22,6 +22,8 @@
       "@pd/clipboard/*": ["../shared/clipboard/*"],
       "@pd/audio": ["../shared/audio/index.ts"],
       "@pd/audio/*": ["../shared/audio/*"],
+      "@pd/viewer": ["../shared/viewer/index.ts"],
+      "@pd/viewer/*": ["../shared/viewer/*"],
       "react": ["./node_modules/@types/react"],
       "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
       "react/jsx-dev-runtime": ["./node_modules/@types/react/jsx-dev-runtime"],
@@ -29,6 +31,6 @@
       "react-dom/client": ["./node_modules/@types/react-dom/client"]
     }
   },
-  "include": ["src", "../shared/ui", "../shared/auth", "../shared/clipboard", "../shared/audio"],
-  "exclude": ["../shared/auth/**/*.test.ts", "../shared/auth/**/*.spec.ts", "../shared/clipboard/**/*.test.ts", "../shared/clipboard/**/*.test.tsx", "../shared/audio/**/*.test.ts", "../shared/audio/**/*.test.tsx"]
+  "include": ["src", "../shared/ui", "../shared/auth", "../shared/clipboard", "../shared/audio", "../shared/viewer"],
+  "exclude": ["../shared/auth/**/*.test.ts", "../shared/auth/**/*.spec.ts", "../shared/clipboard/**/*.test.ts", "../shared/clipboard/**/*.test.tsx", "../shared/audio/**/*.test.ts", "../shared/audio/**/*.test.tsx", "../shared/viewer/**/*.test.ts", "../shared/viewer/**/*.test.tsx"]
 }

@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import type { Corner } from '@pd/viewer';
 
 // Where the in-session viewer controls sit. Stored per user on the server
 // (`users.toolbar_position`, PATCH /users/me) so it follows the user across
@@ -22,8 +23,6 @@ export function isVerticalToolbar(p: ToolbarPosition): boolean {
   return p === 'left' || p === 'right';
 }
 
-export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
-
 /** A corner of the session the toolbar does not use by default, for the
  *  stats overlay, so the two never stack on top of each other. */
 export function statsCornerFor(p: ToolbarPosition): Corner {
@@ -33,12 +32,6 @@ export function statsCornerFor(p: ToolbarPosition): Corner {
     case 'top': return 'bottom-left';
     case 'bottom': return 'top-left';
   }
-}
-
-/** Inline placement for an 8px-inset overlay in the given corner. */
-export function cornerStyle(c: Corner): { top?: number; bottom?: number; left?: number; right?: number } {
-  const [v, h] = c.split('-') as ['top' | 'bottom', 'left' | 'right'];
-  return { [v]: 8, [h]: 8 };
 }
 
 // Inset from the session's edges, so the controls never sit flush on the

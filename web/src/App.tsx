@@ -21,9 +21,8 @@ import { TerminalView } from './components/TerminalView';
 import { OverlayControls } from './components/OverlayControls';
 import type { ViewerHandle } from './components/Viewer';
 import { FileTransferBar } from './components/FileTransferBar';
-import { StatsOverlay } from './components/StatsOverlay';
 import { useStats } from './hooks/useStats';
-import { PRESETS, type QualitySettings } from './quality';
+import { PRESETS, StatsOverlay, viewerErrorKey, isWrongPasswordKey, type QualitySettings } from '@pd/viewer';
 import { useSignaling } from './hooks/useSignaling';
 import { useWebRTC } from './hooks/useWebRTC';
 import { useClipboardSync, browserClipboard, ClipboardPanel } from '@pd/clipboard';
@@ -32,7 +31,6 @@ import { useFileTransfer } from './hooks/useFileTransfer';
 import { getConfig } from './config';
 import type { SignalingMessage } from './types/messages';
 import { parsePath, type RoutablePage } from './routing/paths';
-import { viewerErrorKey, isWrongPasswordKey } from './lib/viewerErrors';
 import { buildJoin } from './lib/joinMessage';
 import { obtainConnectTicket } from '@pd/auth';
 import { useRoute } from './routing/useRoute';
@@ -345,7 +343,7 @@ export default function App() {
     );
     if (viewerState === 'connected') return (
       <div ref={fsRef} style={{ width: '100vw', height: '100vh', background: '#000', position: 'relative', overflow: 'hidden' }}>
-        {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} corner={statsCornerFor(toolbarPosition)} />}
+        {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} t={t} corner={statsCornerFor(toolbarPosition)} />}
         {sessionMode === 'terminal'
           ? (capabilities?.terminal === false
               // A terminal session with the terminal denied has nothing to

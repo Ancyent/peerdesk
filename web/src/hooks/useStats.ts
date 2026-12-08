@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { parseStats, type LiveStats } from '../lib/stats';
+import { parseStats, type LiveStats } from '@pd/viewer';
 
 export function useStats(getPc: () => RTCPeerConnection | null, active: boolean): LiveStats | null {
   const [stats, setStats] = useState<LiveStats | null>(null);

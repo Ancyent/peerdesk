@@ -1,6 +1,10 @@
 // Maps a signaling error code sent to a viewer onto an i18n key.
-const WRONG_PASSWORD = 'dashboard:viewer.errors.wrongCredentials';
-const NOT_FOUND = 'dashboard:viewer.errors.machineNotFound';
+//
+// Both apps carry these keys under `viewer:errors.*` in their own catalogs.
+// The wording may differ per app (the web asks for an ID and a password, the
+// desktop only for a password), the key does not.
+const WRONG_PASSWORD = 'viewer:errors.wrongPassword';
+const NOT_FOUND = 'viewer:errors.machineNotFound';
 
 export function viewerErrorKey(code: string): string {
   switch (code) {
@@ -11,18 +15,18 @@ export function viewerErrorKey(code: string): string {
     case 'agent_not_found':
       return NOT_FOUND;
     case 'hmac_not_configured':
-      return 'dashboard:viewer.errors.hmacNotConfigured';
+      return 'viewer:errors.hmacNotConfigured';
     case 'nonce_expired_or_not_issued':
-      return 'dashboard:viewer.errors.challengeExpired';
+      return 'viewer:errors.challengeExpired';
     // Team access: signaling refused the join on the grant, not the password.
     case 'ticket_required':
-      return 'dashboard:viewer.errors.accessRequired';
+      return 'viewer:errors.accessRequired';
     case 'ticket_invalid':
-      return 'dashboard:viewer.errors.accessNotConfirmed';
+      return 'viewer:errors.accessNotConfirmed';
     case 'ticket_check_failed':
-      return 'dashboard:viewer.errors.accessCheckFailed';
+      return 'viewer:errors.accessCheckFailed';
     default:
-      return 'dashboard:viewer.errors.generic';
+      return 'viewer:errors.generic';
   }
 }
 

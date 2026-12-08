@@ -5,12 +5,8 @@ import { useSignaling } from '../hooks/useSignaling';
 import { useWebRTC } from '../hooks/useWebRTC';
 import { ViewerToolbar } from '../components/ViewerToolbar';
 import { FileTransferModal } from '../components/FileTransferModal';
-import { StatsOverlay } from '../components/StatsOverlay';
-import { DisplaySelector } from '../components/DisplaySelector';
-import { normToPx } from '../lib/viewerGeom';
 import { useStats } from '../hooks/useStats';
-import { PRESETS, type QualitySettings } from '../quality';
-import { viewerErrorKey } from '../lib/viewerErrors';
+import { DisplaySelector, PRESETS, StatsOverlay, normToPx, viewerErrorKey, type QualitySettings } from '@pd/viewer';
 import type { Session, SessionState } from '../types';
 import type { SignalingMessage } from '../types/messages';
 import { useAuth } from '../auth/AuthContext';
@@ -351,10 +347,11 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
       style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: sessionFlexDirection(position), background: '#000', position: 'relative' }}
     >
       <ViewerToolbar
-        peerId={fmt(session.id)}
+        peerId={session.id}
         onFullscreen={handleFullscreen}
         onFiles={() => setShowFiles(true)}
         onQualityChange={(q: QualitySettings) => { webrtc.setQuality(q); setTargetKbps(q.bitrate_kbps); }}
+        showStats={showStats}
         onToggleStats={() => setShowStats((s) => !s)}
         showCursor={showCursor}
         onToggleCursor={() => setShowCursor((s) => !s)}
@@ -373,7 +370,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
         onToggleAudio={audio.toggle}
       />
       <div data-testid="viewer-stage" style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', background: '#000' }}>
-        <DisplaySelector displays={displays} current={currentDisplay} onChange={handleDisplaySwitch} />
+        <DisplaySelector displays={displays} current={currentDisplay} onChange={handleDisplaySwitch} t={t} />
         <video
           ref={videoRef}
           autoPlay
@@ -430,7 +427,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, toolb
           ) : null;
         })()}
         {/* In the stage, so it can never cover the docked toolbar. */}
-        {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} corner={displays.length > 1 ? 'top-right' : 'top-left'} />}
+        {showStats && <StatsOverlay stats={liveStats} targetKbps={targetKbps} t={t} corner={displays.length > 1 ? 'top-right' : 'top-left'} />}
         {clipboardOn && showClipboard && (
           <ClipboardPanel
             sync={clipboard}
