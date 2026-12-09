@@ -189,6 +189,7 @@ pub async fn run(
 
             match latest {
                 Some(frame) => {
+                    let started = std::time::Instant::now();
                     let (w, h) = (frame.width, frame.height);
                     let q = *quality_rx.borrow();
                     let (dw, dh) = scale::target_dims(w, h, q.max_height);
@@ -202,8 +203,7 @@ pub async fn run(
                         height: out_h,
                         data,
                     }));
-                    let frame_ms = (1000 / q.fps.max(1)) as u64;
-                    tokio::time::sleep(Duration::from_millis(frame_ms)).await;
+                    tokio::time::sleep(frame_gap(q.fps, started)).await;
                 }
                 None => tokio::time::sleep(Duration::from_millis(8)).await,
             }
@@ -274,6 +274,7 @@ async fn gdi_capture(
         if rect.is_none() {
             rect = rect_of(display_index);
         }
+        let started = std::time::Instant::now();
         let frame = match rect {
             Some((x, y, w, h)) => gdi::capture_rect(x, y, w, h),
             None => Err(anyhow::anyhow!("no monitor to capture")),
@@ -300,10 +301,9 @@ async fn gdi_capture(
                     f
                 };
                 let _ = tx.send(std::sync::Arc::new(f));
-                let frame_ms = (1000 / q.fps.max(1)) as u64;
                 // Sleep in slices of at most 250 ms so a desktop switch is
                 // picked up quickly even at a low frame rate.
-                let mut left = frame_ms;
+                let mut left = frame_gap(q.fps, started).as_millis() as u64;
                 while left > DESKTOP_POLL_MS {
                     tokio::time::sleep(Duration::from_millis(DESKTOP_POLL_MS)).await;
                     left -= DESKTOP_POLL_MS;
@@ -352,6 +352,7 @@ async fn screenshot_capture(
             Err(TokTryRecv::Empty) => {}
             Err(TokTryRecv::Disconnected) => return None,
         }
+        let started = std::time::Instant::now();
         match monitor.capture_image() {
             Ok(img) => {
                 let (w, h) = (img.width(), img.height());
@@ -368,8 +369,7 @@ async fn screenshot_capture(
                     height: out_h,
                     data,
                 }));
-                let frame_ms = (1000 / q.fps.max(1)) as u64;
-                tokio::time::sleep(Duration::from_millis(frame_ms)).await;
+                tokio::time::sleep(frame_gap(q.fps, started)).await;
             }
             Err(e) => {
                 tracing::warn!("capture_image failed: {}", e);
@@ -379,8 +379,26 @@ async fn screenshot_capture(
     }
 }
 
+/// How long to wait before the next frame so frames start `1000 / fps` ms
+/// apart. The time already spent capturing and scaling this frame counts:
+/// sleeping a full frame interval after the work stretched every frame by
+/// the capture time, and a 30 fps request on a host that needs 40 ms per
+/// capture came out near 14 fps.
+pub fn frame_gap(fps: u32, started: std::time::Instant) -> std::time::Duration {
+    std::time::Duration::from_millis(1000 / fps.max(1) as u64).saturating_sub(started.elapsed())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn frame_gap_subtracts_the_time_already_spent() {
+        let started = std::time::Instant::now() - std::time::Duration::from_millis(20);
+        let gap = super::frame_gap(30, started);
+        assert!(gap <= std::time::Duration::from_millis(14), "{gap:?}");
+        let late = std::time::Instant::now() - std::time::Duration::from_millis(50);
+        assert_eq!(super::frame_gap(30, late), std::time::Duration::ZERO);
+    }
+
     #[cfg(feature = "gui-capture")]
     #[test]
     fn frame_has_correct_dimensions() {
