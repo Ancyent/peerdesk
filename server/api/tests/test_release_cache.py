@@ -202,6 +202,34 @@ async def test_refresh_restores_asset_deleted_out_of_band_even_when_tag_unchange
     assert release_cache.read_manifest()["tag_name"] == "v0.4.32"
 
 
+async def test_refresh_picks_up_assets_added_to_the_same_tag(cache, fake_github):
+    """CI publishes the release as soon as the first job uploads, and the
+    slower desktop builds attach theirs later. A refresh that ran in between
+    must not freeze the release at the assets it saw first."""
+    fake_github(_github_release(), {"agent-linux": b"BINARY"})
+    await release_cache.refresh()
+
+    later = (("agent-linux", b"BINARY"), ("viewer-setup.exe", b"VIEWER"))
+    fake_github(_github_release(assets=later), {"agent-linux": b"BINARY", "viewer-setup.exe": b"VIEWER"})
+    assert await release_cache.refresh() is True
+
+    assert (cache / "viewer-setup.exe").read_bytes() == b"VIEWER"
+    names = [a["name"] for a in release_cache.read_manifest()["assets"]]
+    assert names == ["agent-linux", "viewer-setup.exe"]
+
+
+async def test_refresh_skips_assets_still_uploading(cache, fake_github):
+    rel = _github_release(assets=(("agent-linux", b"BINARY"), ("viewer.msi", b"")))
+    rel["assets"][0]["state"] = "uploaded"
+    rel["assets"][1]["state"] = "open"
+    fake_github(rel, {"agent-linux": b"BINARY"})
+    assert await release_cache.refresh() is True
+
+    names = [a["name"] for a in release_cache.read_manifest()["assets"]]
+    assert names == ["agent-linux"]
+    assert not (cache / "viewer.msi").exists()
+
+
 async def test_refresh_loop_disabled_makes_no_network_call(cache, monkeypatch):
     called = False
 

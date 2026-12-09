@@ -136,28 +136,36 @@ async def refresh() -> bool:
             )
             r.raise_for_status()
             rel = r.json()
+            # An asset GitHub is still receiving is listed with state "open";
+            # only finished uploads can be mirrored. Older payloads (and the
+            # tests) carry no state at all, which means finished.
+            published = [
+                a for a in rel.get("assets", [])
+                if a.get("state", "uploaded") == "uploaded"
+            ]
 
             current = read_manifest()
             if current and current.get("tag_name") == rel["tag_name"]:
                 # Same tag is only a no-op if every asset the manifest advertises
-                # is still actually on disk. If one was deleted out-of-band, the
-                # manifest would otherwise keep advertising a 404 forever -- no
-                # future refresh would ever notice, since a tag bump is the only
-                # thing that normally gets us past this check.
-                missing = [
-                    a["name"] for a in current.get("assets", [])
-                    if not (CACHE_DIR / a["name"]).is_file()
-                ]
-                if not missing:
+                # is still actually on disk, and GitHub lists nothing the
+                # manifest lacks. The first guards against an asset deleted
+                # out-of-band, which would otherwise 404 forever. The second
+                # matters on every release: CI publishes the tag when the first
+                # job uploads and the desktop builds attach theirs minutes later,
+                # so a refresh in between must not freeze the release there.
+                cached = {a["name"] for a in current.get("assets", [])}
+                missing = [n for n in cached if not (CACHE_DIR / n).is_file()]
+                added = [a["name"] for a in published if a["name"] not in cached]
+                if not missing and not added:
                     return False
                 log.info(
-                    "release cache: tag %s unchanged but missing asset(s) %s -- repairing",
-                    rel["tag_name"], missing,
+                    "release cache: tag %s unchanged, missing %s, new %s -- syncing",
+                    rel["tag_name"], missing, added,
                 )
 
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
             assets = []
-            for a in rel.get("assets", []):
+            for a in published:
                 dest = CACHE_DIR / a["name"]
                 # Skip re-downloading a file that is already on disk, so a retry of
                 # the same tag after a partial failure resumes instead of redoing
