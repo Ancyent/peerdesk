@@ -40,7 +40,10 @@
     "takenBy": "{{name}} took over this session",
     "taken": "Someone else took over this session",
     "takenNote": "Only one person can control {{name}} at a time.",
-    "takeBack": "Take it back"
+    "takeBack": "Take it back",
+    "ended": "{{name}} ended the session",
+    "endedNote": "Someone at that machine closed the connection.",
+    "connectAgain": "Connect again"
   },
   "bar": {
     "label": "Session with {{name}}",
@@ -60,7 +63,7 @@
     "sound": "Sound",
     "keyboard": "Show or hide the keyboard",
     "watching": "Only watching",
-    "watchingHost": "That machine does not allow mouse and keyboard in this session.",
+    "watchingHost": "That machine only lets you watch for now.",
     "watchingOwn": "You chose to only watch. Change it under Keys.",
     "fullscreen": "Full screen",
     "leaveFullscreen": "Leave full screen",

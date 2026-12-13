@@ -19,14 +19,18 @@ class FakeSocket {
   send(s: string) { this.sent.push(JSON.parse(s)); }
   close() { this.readyState = 3; }
 }
-class FakeChannel extends EventTarget { readyState = 'connecting'; send = vi.fn(); }
+class FakeChannel extends EventTarget {
+  readyState = 'connecting'; send = vi.fn();
+  onmessage?: (e: { data: string }) => void;
+}
 class FakePc extends EventTarget {
   static all: FakePc[] = [];
   connectionState = 'new'; iceConnectionState = 'new'; closed = false;
   localDescription: { sdp: string } | null = null;
   ontrack?: (e: unknown) => void;
   constructor() { super(); FakePc.all.push(this); }
-  createDataChannel() { return new FakeChannel(); }
+  channels: Record<string, FakeChannel> = {};
+  createDataChannel(label: string) { return (this.channels[label] = new FakeChannel()); }
   async createOffer() { if (this.closed) throw new Error('closed'); return { type: 'offer', sdp: 'v=0' }; }
   async setLocalDescription(d: { sdp: string }) { this.localDescription = d; }
   async setRemoteDescription() {}
@@ -161,6 +165,53 @@ describe('a connection that is lost', () => {
     expect(onLosing).toHaveBeenCalledTimes(2);
     await say({ type: 'session_taken_over' });
     expect(onLosing).toHaveBeenCalledTimes(2);
+  });
+
+  const direct = (msg: object) => act(async () => {
+    pc().channels.control.onmessage?.({ data: JSON.stringify(msg) });
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  const CAPS = { type: 'capabilities', file_transfer: true, terminal: false, input: true };
+
+  it('does not come back by itself after someone there ended it', async () => {
+    await connected();
+    await direct({ type: 'session_ended' });
+    expect(s.phase).toBe('ended');
+    expect(onLosing).toHaveBeenCalledTimes(1);
+    const asked = joins();
+    await tick(GIVE_UP_MS);
+    expect(s.phase).toBe('ended');
+    expect(joins()).toBe(asked);
+  });
+
+  it('hears the end through the server too, and while it was coming back', async () => {
+    await connected();
+    await loseLink();
+    await say({ type: 'session_ended' });
+    expect(s.phase).toBe('ended');
+  });
+
+  it('an end from before does not stop a new request', async () => {
+    await askToJoin();
+    await say({ type: 'session_ended' });
+    expect(s.phase).toBe('asking');
+  });
+
+  it('learns that control was taken back with the server gone', async () => {
+    await connected();
+    await say(CAPS);
+    await dropSocket();
+    await direct({ ...CAPS, input: false });
+    expect(s.capabilities?.input).toBe(false);
+    await direct(CAPS);
+    expect(s.capabilities?.input).toBe(true);
+  });
+
+  it('takes nothing else from the direct link', async () => {
+    await connected();
+    await direct({ type: 'session_taken_over' });
+    await act(async () => { pc().channels.control.onmessage?.({ data: 'not json' }); });
+    expect(s.phase).toBe('connected');
   });
 
   it('a host that let this session in by itself is not asking anyone now', async () => {

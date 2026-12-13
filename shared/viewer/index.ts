@@ -28,6 +28,7 @@ export { SENTINEL as SOFT_KEYBOARD_SENTINEL, typedKeys, rearm as rearmSoftKeyboa
 export { SessionBar, FullscreenPill, type SessionBarProps } from './SessionBar';
 export { SessionNotice, type SessionNoticeProps } from './SessionNotice';
 export { ConnectSheet, type ConnectSheetProps } from './ConnectSheet';
+export { SessionIcon, type SessionIconName } from './SessionIcon';
 export { useSessionStyles } from './sessionStyles';
 export { sendKeyCombo, type KeyCombo } from './keyCombos';
 export { saveScreenshot } from './saveScreenshot';

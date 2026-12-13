@@ -49,6 +49,14 @@ describe('SessionBar', () => {
     bar({ canFiles: false }); expect(named('bar.files')).toBeUndefined();
   });
 
+  it('moves the window by its empty parts only when it is the window\'s frame', () => {
+    bar();
+    expect(host.querySelector('[data-tauri-drag-region]')).toBeNull();
+    bar({ windowControls: <button>close it</button> });
+    expect(host.querySelector('[data-pd-bar][data-tauri-drag-region]')?.textContent).toContain('close it');
+    expect(host.querySelector('button[data-tauri-drag-region]')).toBeNull();
+  });
+
   it('says so when the host refuses mouse and keyboard, and offers no keys', () => {
     bar({ canInput: undefined });
     expect(host.textContent).not.toContain('bar.watching');
@@ -272,7 +280,7 @@ describe('ConnectSheet', () => {
 
 describe('SessionNotice', () => {
   const onAgain = vi.fn(); const onClose = vi.fn();
-  const notice = (kind: 'lost' | 'gaveUp' | 'taken', takenBy: string | null = null) =>
+  const notice = (kind: 'lost' | 'gaveUp' | 'taken' | 'ended', takenBy: string | null = null) =>
     render(<SessionNotice t={t} name="Reception PC" kind={kind} takenBy={takenBy} onAgain={onAgain} onClose={onClose} />);
 
   it('comes back by itself when lost, and only offers to stop', () => {
@@ -290,6 +298,9 @@ describe('SessionNotice', () => {
   it('names who took over, when known, and can take it back', () => {
     notice('taken', 'Ana Pop');
     expect(host.textContent).toContain('notice.takenBy Ana Pop');
+    notice('ended');
+    expect(host.textContent).toContain('notice.ended Reception PC');
+    expect(host.textContent).toContain('notice.connectAgain');
     notice('taken');
     expect(host.querySelector('h1')!.textContent).toBe('notice.taken');
     click('notice.takeBack'); click('sheet.close');

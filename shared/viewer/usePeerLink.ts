@@ -14,6 +14,9 @@ export interface PeerLinkOptions {
   onLink: (e: LinkEvent) => void;
   /** Every message on the clipboard channel, as received (see @pd/clipboard). */
   onClipboard?: (raw: unknown) => void;
+  /** What the host says about the session itself (`control` channel). It gets
+   *  here even when the link to the server is gone. Not for older hosts. */
+  onHost?: (raw: unknown) => void;
 }
 
 const PUBLIC_STUN: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
@@ -96,6 +99,7 @@ export function usePeerLink(options: PeerLinkOptions) {
     linkRef.current = link;
 
     link.clipboard.onmessage = e => opts.current.onClipboard?.(e.data);
+    link.control.onmessage = e => opts.current.onHost?.(e.data);
     cursorCh.onmessage = (e) => {
       try {
         const p = JSON.parse(e.data as string);

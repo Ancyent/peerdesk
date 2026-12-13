@@ -21,6 +21,7 @@ export type ViewerMessage =
   | { type: 'denied'; reason?: string }
   | { type: 'agent_disconnected' }
   | { type: 'session_taken_over'; by_name?: string }
+  | { type: 'session_ended' }
   | { type: 'switch_display'; index: number }
   | { type: 'display_list'; displays: DisplayInfo[] }
   | { type: 'session_mode'; mode: 'gui' | 'terminal' }
@@ -36,8 +37,9 @@ export interface Capabilities {
 
 /** - `asking`: the request is on its way, the password is being checked.
  *  - `opening`: accepted; the direct connection is being made.
- *  - `lost`: it was there and went away; it is being brought back. */
-export type SessionPhase = 'idle' | 'asking' | 'opening' | 'connected' | 'lost' | 'taken' | 'failed';
+ *  - `lost`: it was there and went away; it is being brought back.
+ *  - `taken`: someone else got the machine. `ended`: someone there ended it. */
+export type SessionPhase = 'idle' | 'asking' | 'opening' | 'connected' | 'lost' | 'taken' | 'ended' | 'failed';
 
 /** An answer slower than this comes from a person, not from the server. */
 export const WAITING_AFTER_MS = 2_500;
@@ -117,6 +119,11 @@ export function useViewerSession(options: ViewerSessionOptions) {
     send: m => tell(m),
     iceServers: () => opts.current.iceServers(),
     onClipboard: raw => opts.current.onClipboard?.(raw),
+    onHost: (raw) => {
+      let msg: ViewerMessage;
+      try { msg = JSON.parse(String(raw)); } catch { return; }
+      if (msg?.type === 'capabilities' || msg?.type === 'session_ended') heard(msg);
+    },
     onLink: (e) => {
       if (e === 'up') {
         clearTimers();
@@ -208,7 +215,15 @@ export function useViewerSession(options: ViewerSessionOptions) {
     });
   };
 
-  const signaling = useSignaling<ViewerMessage>(options.url, (msg) => {
+  /** Not asked for, and not coming back by itself: the host's own word. */
+  const over = (why: 'taken' | 'ended') => {
+    reconnector.stop();
+    if (phaseRef.current === 'connected') opts.current.onLosing?.();
+    hangUp();
+    setPhase(why);
+  };
+
+  const heard = (msg: ViewerMessage) => {
     switch (msg.type) {
       case 'challenge': {
         // Nobody is asking any more.
@@ -243,11 +258,12 @@ export function useViewerSession(options: ViewerSessionOptions) {
         if (phaseRef.current !== 'connected') attemptFailed(NO_ANSWER);
         break;
       case 'session_taken_over':
-        reconnector.stop();
-        if (phaseRef.current === 'connected') opts.current.onLosing?.();
-        hangUp();
+        over('taken');
         setTakenBy(msg.by_name ?? null);
-        setPhase('taken');
+        break;
+      case 'session_ended':
+        // Said on both links: the second one finds it over.
+        if (phaseRef.current === 'connected' || phaseRef.current === 'lost') over('ended');
         break;
       case 'capabilities':
         setCapabilities({
@@ -267,7 +283,9 @@ export function useViewerSession(options: ViewerSessionOptions) {
         break;
       }
     }
-  }, () => {
+  };
+
+  const signaling = useSignaling<ViewerMessage>(options.url, m => heard(m), () => {
     setLinked(false);
     if (phaseRef.current !== 'connected') attemptFailed(UNREACHABLE);
   }, () => {

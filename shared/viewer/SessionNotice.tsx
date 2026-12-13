@@ -7,7 +7,7 @@ import type { T } from './t';
 export interface SessionNoticeProps {
   t: T;
   name: string;
-  kind: 'lost' | 'gaveUp' | 'taken';
+  kind: 'lost' | 'gaveUp' | 'taken' | 'ended';
   /** While lost: someone there has to accept again. */
   waiting?: boolean;
   /** Who took the session over, when known. */
@@ -34,6 +34,7 @@ export function SessionNotice({ t, name, kind, waiting, takenBy, onAgain, onClos
       takenBy ? t('viewer:notice.takenBy', { name: takenBy }) : t('viewer:notice.taken'),
       t('viewer:notice.takenNote', { name }),
     ],
+    ended: [t('viewer:notice.ended', { name }), t('viewer:notice.endedNote')],
   }[kind];
 
   return (
@@ -49,7 +50,7 @@ export function SessionNotice({ t, name, kind, waiting, takenBy, onAgain, onClos
             {t(kind === 'lost' ? 'viewer:bar.disconnect' : 'viewer:sheet.close')}
           </Button>
           {kind !== 'lost' && (
-            <Button onClick={onAgain}>{t(kind === 'taken' ? 'viewer:notice.takeBack' : 'viewer:sheet.tryAgain')}</Button>
+            <Button onClick={onAgain}>{t({ taken: 'viewer:notice.takeBack', ended: 'viewer:notice.connectAgain', gaveUp: 'viewer:sheet.tryAgain' }[kind])}</Button>
           )}
         </div>
       </div>

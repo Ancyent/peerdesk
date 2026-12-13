@@ -64,6 +64,10 @@ export interface SessionBarProps {
   audioBlocked?: boolean;
   onAudio: () => void;
 
+  /** The window's own buttons, where the session is a window without a frame.
+   *  The empty parts of the bar then move it. */
+  windowControls?: ReactNode;
+
   isFullscreen: boolean;
   onFullscreen: () => void;
   onDisconnect: () => void;
@@ -124,19 +128,21 @@ export function SessionBar(p: SessionBarProps) {
 
   const state = up ? p.stats?.route ?? 'connected' : p.link;
   const screens = orderedDisplays(p.displays);
+  const drag = p.windowControls ? { 'data-tauri-drag-region': true } : undefined;
 
   return (
     <div
       ref={bar} data-pd-bar data-testid="session-bar" data-position={position} data-vertical={vertical ? '' : undefined}
+      {...drag}
       role="toolbar" aria-label={t('viewer:bar.label', { name: p.name })} aria-orientation={vertical ? 'vertical' : 'horizontal'}
     >
-      <div data-pd-bar-row>
+      <div data-pd-bar-row {...drag}>
         {vertical
           ? null
           : (
-            <div data-pd-bar-name title={p.name}>
-              <strong>{p.name}</strong>
-              <span role="status">{t(`viewer:bar.state.${state}`)}</span>
+            <div data-pd-bar-name title={p.name} {...drag}>
+              <strong {...drag}>{p.name}</strong>
+              <span role="status" {...drag}>{t(`viewer:bar.state.${state}`)}</span>
             </div>
           )}
 
@@ -199,6 +205,7 @@ export function SessionBar(p: SessionBarProps) {
         <SessionIcon name="hangUp" />
         <span>{t('viewer:bar.disconnect')}</span>
       </button>
+      {p.windowControls}
 
       {pop && (
         <Popover

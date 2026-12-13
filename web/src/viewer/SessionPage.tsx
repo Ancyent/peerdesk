@@ -83,7 +83,8 @@ export function SessionPage({ machine: opened, onClose }: Props) {
   });
   const { phase, link } = s;
   const connected = phase === 'connected';
-  const inSession = connected || phase === 'lost' || phase === 'taken';
+  const over = phase === 'taken' || phase === 'ended' ? phase : null;
+  const inSession = connected || phase === 'lost' || over !== null;
   const terminal = s.mode === 'terminal';
 
   // With a saved password there is nothing to ask: start at once.
@@ -259,8 +260,8 @@ export function SessionPage({ machine: opened, onClose }: Props) {
         {!connected && (
           <SessionNotice
             t={t} name={name} waiting={s.waiting} takenBy={s.takenBy}
-            kind={phase === 'taken' ? 'taken' : s.gaveUp ? 'gaveUp' : 'lost'}
-            onAgain={phase === 'taken' ? s.connect : s.retry}
+            kind={over ?? (s.gaveUp ? 'gaveUp' : 'lost')}
+            onAgain={over ? s.connect : s.retry}
             onClose={end}
           />
         )}
