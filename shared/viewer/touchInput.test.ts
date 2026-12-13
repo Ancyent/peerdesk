@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { TouchGestures, type GestureOutput } from './touchGestures';
 import { SENTINEL, rearm, typedKeys } from './softKeyboard';
 import { pxToNorm } from './viewerGeom';
+import { pressWith } from './stickyKeys';
+import { MAX_ZOOM, NO_ZOOM, zoomBy } from './zoom';
 
 function rig() {
   const out: GestureOutput[] = [];
@@ -127,5 +129,88 @@ describe('pxToNorm', () => {
 
   it('is null until the video size is known', () => {
     expect(pxToNorm(1, 1, { width: 10, height: 10 }, 0, 0)).toBeNull();
+  });
+});
+
+describe('two fingers, where they can also zoom', () => {
+  const pinchRig = (zoomed = false) => {
+    const out: GestureOutput[] = [];
+    return { out, g: new TouchGestures(o => out.push(o), { zoomed: () => zoomed }) };
+  };
+
+  it('zoom when they spread, also with one of them resting', () => {
+    const { g, out } = pinchRig();
+    g.start([P(1, 100, 100), P(2, 200, 100)], 0);
+    g.move([P(1, 100, 100), P(2, 220, 100)]);
+    g.move([P(1, 100, 100), P(2, 340, 100)]);
+    expect(out).toEqual([{ type: 'zoom', x: 220, y: 100, dx: 60, dy: 0, factor: 2 }]);
+  });
+
+  it('scroll when they move together', () => {
+    const { g, out } = pinchRig();
+    g.start([P(1, 100, 200), P(2, 160, 200)], 0);
+    g.move([P(1, 100, 180), P(2, 161, 180)]);
+    g.move([P(1, 100, 120), P(2, 190, 120)]);
+    expect(out).toEqual([{ type: 'scroll', dx: -0, dy: 2 }]);
+  });
+
+  it('move the picture when it is zoomed in', () => {
+    const { g, out } = pinchRig(true);
+    g.start([P(1, 100, 200), P(2, 160, 200)], 0);
+    g.move([P(1, 100, 180), P(2, 160, 180)]);
+    g.move([P(1, 90, 150), P(2, 150, 150)]);
+    expect(out).toEqual([{ type: 'zoom', x: 120, y: 150, dx: -10, dy: -30, factor: 1 }]);
+  });
+
+  it('leave nothing behind for the finger lifted last', () => {
+    const { g, out } = pinchRig();
+    g.start([P(1, 100, 100), P(2, 200, 100)], 0);
+    g.move([P(1, 100, 100), P(2, 260, 100)]);
+    g.end([P(1, 100, 100)], 100);
+    g.move([P(1, 160, 160)]);
+    g.end([], 900);
+    expect(out).toEqual([]);
+  });
+});
+
+describe('the zoomed picture', () => {
+  const box = { width: 400, height: 600 };
+  const video = { width: 1600, height: 900 }; // drawn 400x225, from y 187.5
+  const pinch = (factor: number, x: number, y: number, dx = 0, dy = 0) => ({ factor, x, y, dx, dy });
+
+  it('keeps what is under the fingers there', () => {
+    const z = zoomBy(NO_ZOOM, pinch(4, 100, 300), box, video);
+    expect(z.scale).toBe(4);
+    expect(z.x + 100 * 4).toBe(100);
+    expect(z.y + 300 * 4).toBe(300);
+  });
+
+  it('fills the box as soon as it can, and stays in the middle until then', () => {
+    expect(zoomBy(NO_ZOOM, pinch(2, 10, 0), box, video)).toEqual({ scale: 2, x: -10, y: -300 });
+    const z = zoomBy({ scale: 4, x: 0, y: -900 }, pinch(1, 200, 300, -5000, 900), box, video);
+    expect(z).toEqual({ scale: 4, x: -1200, y: -750 });
+  });
+
+  it('goes back to no zoom at all, and never past the most there is', () => {
+    expect(zoomBy({ scale: 2, x: -50, y: -300 }, pinch(0.2, 10, 10), box, video)).toEqual(NO_ZOOM);
+    expect(zoomBy(NO_ZOOM, pinch(50, 10, 300), box, video).scale).toBe(MAX_ZOOM);
+  });
+});
+
+describe('modifiers for the next key', () => {
+  const said = (events: Array<{ type: string; code: string; key: string }>) => events.map(e => `${e.type === 'key_down' ? '+' : '-'}${e.code || e.key}`);
+
+  it('go around it and are let go of', () => {
+    expect(said(pressWith(['Control', 'Shift'], { key: 'Escape', code: 'Escape' })))
+      .toEqual(['+ControlLeft', '+ShiftLeft', '+Escape', '-Escape', '-ShiftLeft', '-ControlLeft']);
+  });
+
+  it('turn a typed letter into its key, whatever its case', () => {
+    expect(pressWith(['Control'], { key: 'C', code: '' })[1]).toEqual({ type: 'key_down', key: 'c', code: 'KeyC' });
+    expect(pressWith(['Meta'], { key: '1', code: '' })[1]).toEqual({ type: 'key_down', key: '1', code: 'Digit1' });
+  });
+
+  it('leave plain typing as it was: the character, with no key', () => {
+    expect(pressWith([], { key: 'C', code: '' })).toEqual([{ type: 'key_down', key: 'C', code: '' }, { type: 'key_up', key: 'C', code: '' }]);
   });
 });

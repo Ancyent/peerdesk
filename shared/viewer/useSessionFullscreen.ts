@@ -10,6 +10,8 @@ export function useSessionFullscreen(
   /** Makes the session's own window cover the screen, where it has one. The
    *  page may only do it right after a click; a window always can. */
   coverWithWindow?: (on: boolean) => Promise<void>,
+  /** The page itself has no full screen to give, as in an Android web view. */
+  onlyWindow = false,
 ) {
   const [on, setOn] = useState(false);
   const was = useRef(false);
@@ -53,15 +55,16 @@ export function useSessionFullscreen(
   /** Without anybody having clicked. */
   const enter = useCallback(() => {
     if (was.current) return;
-    const asked = target.current?.requestFullscreen?.();
+    const asked = onlyWindow ? undefined : target.current?.requestFullscreen?.();
     if (asked) asked.catch(() => cover(true));
     else void cover(true);
-  }, [target, cover]);
+  }, [target, cover, onlyWindow]);
 
   const toggle = useCallback(() => {
     if (byWindow.current || document.fullscreenElement) leave();
+    else if (onlyWindow) enter();
     else target.current?.requestFullscreen?.()?.catch(() => {});
-  }, [target, leave]);
+  }, [target, leave, enter, onlyWindow]);
 
   return { on, toggle, enter, leave, barOpen, toggleBar: useCallback(() => setBarOpen(v => !v), []) };
 }

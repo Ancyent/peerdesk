@@ -29,7 +29,7 @@ export type { NotifyApi, NotifyOptions } from './NotifyProvider';
 export { NotifyProvider, useNotify } from './NotifyProvider';
 export { ToastHost } from './ToastHost';
 
-export { Modal } from './Modal';
+export { Modal, dialogs } from './Modal';
 
 export type { ConfirmOptions } from './ConfirmDialog';
 export { ConfirmDialog } from './ConfirmDialog';

@@ -44,6 +44,10 @@ function releaseScrollLock() {
   }
 }
 
+/** Told of every dialog as it opens, with what closes it; what it returns runs
+ *  once the dialog is gone. A phone's Back needs to know. */
+export const dialogs: { onOpen: ((close: () => void) => () => void) | null } = { onOpen: null };
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -113,6 +117,10 @@ export function Modal({ open, onClose, labelledBy, children, width = 380, initia
     acquireScrollLock();
     return () => { releaseScrollLock(); };
   }, [open]);
+
+  const latestClose = useRef(onClose);
+  latestClose.current = onClose;
+  useEffect(() => (open ? dialogs.onOpen?.(() => latestClose.current()) : undefined), [open]);
 
   // Tracks whether the current mousedown-click sequence on the overlay
   // started inside the dialog (e.g. a text selection drag whose mouseup

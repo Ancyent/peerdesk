@@ -211,7 +211,7 @@ export function SessionBar(p: SessionBarProps) {
         <Popover
           label={t(`viewer:bar.${pop}`)} bar={bar} opener={opener} position={position} onClose={close}
         >
-          {pop === 'picture' ? <Picture {...p} /> : <Keys {...p} onSent={close} />}
+          {pop === 'picture' ? <PictureSettings {...p} /> : <KeysSettings {...p} onSent={close} />}
         </Popover>
       )}
     </div>
@@ -287,7 +287,7 @@ function Switch({ label, note, on, onChange, disabled }: {
 
 const show = (n: number | null | undefined) => (n === null || n === undefined ? '–' : String(Math.round(n)));
 
-function Picture({ t, quality, onQuality, stats, showCursor, onShowCursor, keepNumbers, onKeepNumbers, onScreenshot }: SessionBarProps) {
+export function PictureSettings({ t, quality, onQuality, stats, showCursor, onShowCursor, keepNumbers, onKeepNumbers, onScreenshot }: SessionBarProps) {
   const [custom, setCustom] = useState(() => presetOf(quality) === 'custom');
   const preset = custom ? 'custom' : presetOf(quality);
   // As typed; what goes to the host is brought within its limits.
@@ -347,7 +347,9 @@ function Picture({ t, quality, onQuality, stats, showCursor, onShowCursor, keepN
   );
 }
 
-function Keys({ t, onKeys, canCtrlAltDel, watchOnly, onWatchOnly, onSent }: SessionBarProps & { onSent: () => void }) {
+export function KeysSettings({ t, onKeys, canCtrlAltDel, watchOnly, onWatchOnly, onSent, watchNote }: SessionBarProps & {
+  onSent: () => void; watchNote?: string;
+}) {
   const note = useId();
   const cannot = (id: KeyCombo) => id === 'ctrlAltDel' && canCtrlAltDel === false;
   return (
@@ -365,7 +367,7 @@ function Keys({ t, onKeys, canCtrlAltDel, watchOnly, onWatchOnly, onSent }: Sess
         {canCtrlAltDel === false && <p id={note} data-pd-pop-note>{t('viewer:keys.ctrlAltDelNote')}</p>}
       </div>
       <hr />
-      <Switch label={t('viewer:keys.watchOnly')} note={t('viewer:keys.watchOnlyNote')} on={watchOnly} onChange={onWatchOnly} />
+      <Switch label={t('viewer:keys.watchOnly')} note={watchNote ?? t('viewer:keys.watchOnlyNote')} on={watchOnly} onChange={onWatchOnly} />
     </>
   );
 }

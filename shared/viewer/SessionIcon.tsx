@@ -11,6 +11,7 @@ const PATHS = {
   keyboard: <path d="M4 15l8 5 8-5M4 5h16M4 10h16" />,
   keys: <><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8" /></>,
   laptop: <><rect x="4" y="5" width="16" height="11" rx="2" /><path d="M2 19h20" /></>,
+  more: <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth="2.6" />,
   mute: <><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z" /><path d="M16 9.5l5 5M21 9.5l-5 5" /></>,
   picture: <><path d="M4 15a8 8 0 1 1 16 0" /><path d="M12 15l4-4.5" /><path d="M4 19h16" /></>,
   screen: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M9 20h6M12 16v4" /></>,

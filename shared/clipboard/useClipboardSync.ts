@@ -31,6 +31,8 @@ export type SendResult = 'sent' | 'too_large' | 'empty' | 'unavailable' | 'faile
 export interface ClipboardSyncOptions {
   /** The host announced clipboard sync for this session. */
   enabled: boolean;
+  /** Not in front of the user: what is copied here stays here for now. */
+  paused?: boolean;
   /** Sends messages on the session's clipboard channel; false if it is not open. */
   send: (messages: string[]) => boolean;
   local: LocalClipboard;
@@ -73,7 +75,7 @@ export const PASTE_SETTLE_MS = 40;
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
-export function useClipboardSync({ enabled, send, local, pollMs }: ClipboardSyncOptions): ClipboardSync {
+export function useClipboardSync({ enabled, paused = false, send, local, pollMs }: ClipboardSyncOptions): ClipboardSync {
   const [remoteText, setRemoteText] = useState<string | null>(null);
   const [pendingWrite, setPendingWrite] = useState(false);
   const [access, setAccess] = useState<ReadAccess>('unsupported');
@@ -224,22 +226,22 @@ export function useClipboardSync({ enabled, send, local, pollMs }: ClipboardSync
 
   // Copy something elsewhere, come back to the session: it is sent.
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || paused) return;
     const onFocus = () => { void refreshAccess().then(() => syncLocal()); };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [enabled, refreshAccess, syncLocal]);
+  }, [enabled, paused, refreshAccess, syncLocal]);
 
   // And while the session has focus, keep watching.
   useEffect(() => {
-    if (!enabled || access !== 'granted') return;
+    if (!enabled || paused || access !== 'granted') return;
     if (typeof document !== 'undefined' && document.hasFocus()) void syncLocal();
     if (!pollMs) return;
     const id = setInterval(() => {
       if (document.hasFocus()) void syncLocal();
     }, pollMs);
     return () => clearInterval(id);
-  }, [enabled, access, pollMs, syncLocal]);
+  }, [enabled, paused, access, pollMs, syncLocal]);
 
   return {
     receive, remoteText, pendingWrite, access, notice,
