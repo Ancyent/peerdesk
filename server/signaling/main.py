@@ -228,6 +228,6 @@ async def websocket_endpoint(ws: WebSocket):
         # the old password. `finally` also covers abrupt resets, which surface
         # as other exceptions entirely.
         if peer_id:
-            await unregister_agent(state, redis_client, peer_id)
+            await unregister_agent(state, redis_client, peer_id, ws)
         for vid in viewer_ids:
             release_viewer(state, vid)

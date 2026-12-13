@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import hmac as hmac_lib
 import secrets
@@ -28,6 +29,10 @@ def verify_challenge_response(nonce: str, response: str, stored_hmac_key: str) -
     return hmac_lib.compare_digest(expected, response)
 
 
+# The clients match on these words (shared/viewer/viewerErrors.ts).
+HOST_GONE = {"type": "denied", "reason": "Host not connected"}
+
+
 @dataclass
 class ConnectionState:
     # peer_id → WebSocket for registered agents
@@ -40,10 +45,40 @@ class ConnectionState:
     agent_to_viewer: Dict[str, str] = field(default_factory=dict)
     # viewer_session_id → WebSocket for viewers awaiting approval
     viewer_pending: Dict[str, WebSocket] = field(default_factory=dict)
+    # viewer_session_id → peer_id it asked, while awaiting approval
+    pending_for: Dict[str, str] = field(default_factory=dict)
     # viewer_session_id → {"id": ..., "name": ...}; absent when unidentified
     viewer_identity: Dict[str, ViewerIdentity] = field(default_factory=dict)
     # viewer_session_id → the session it continues; absent for a new request
     viewer_resumes: Dict[str, str] = field(default_factory=dict)
+
+
+# Tasks nobody waits for, kept here or they could be collected half way.
+_closing: set = set()
+
+
+async def _close_replaced(ws: WebSocket) -> None:
+    try:
+        await ws.close(code=1012, reason="reconnected")
+    except Exception:
+        pass
+
+
+async def _turn_away_waiting(state: ConnectionState, peer_id: str) -> None:
+    """Tell whoever waits for this host that it is gone.
+
+    Their request went out on a link that no longer exists, so no decision can
+    be counted on. Told at once, a client that was coming back asks again.
+    """
+    for viewer_id in [v for v, p in state.pending_for.items() if p == peer_id]:
+        state.pending_for.pop(viewer_id, None)
+        viewer_ws = state.viewer_pending.pop(viewer_id, None)
+        state.viewer_identity.pop(viewer_id, None)
+        if viewer_ws:
+            try:
+                await viewer_ws.send_text(json.dumps(HOST_GONE))
+            except Exception:
+                pass
 
 
 async def register_agent(
@@ -85,11 +120,6 @@ async def register_agent(
         no_stored = not stored_hmac and not stored_pw
         if not matches and not no_stored:
             return False
-        # Same agent reconnecting (or replacing a stale socket) — close the old.
-        try:
-            await existing_ws.close(code=1012, reason="reconnected")
-        except Exception:
-            pass
 
     state.agent_connections[peer_id] = ws
     await redis.hset(f"agent:{peer_id}", mapping={
@@ -99,6 +129,14 @@ async def register_agent(
     # Long TTL refreshed on every (re)register; the record is deleted on
     # disconnect. A short TTL used to expire mid-session and break viewer auth.
     await redis.expire(f"agent:{peer_id}", 86400)
+    if existing_ws is not None and existing_ws is not ws:
+        # Same agent reconnecting (or replacing a stale socket) — close the old.
+        # Not waited for: an agent that changed networks left a socket nobody
+        # answers on, and closing it politely takes 20 s.
+        task = asyncio.create_task(_close_replaced(existing_ws))
+        _closing.add(task)
+        task.add_done_callback(_closing.discard)
+        await _turn_away_waiting(state, peer_id)
     return True
 
 
@@ -106,8 +144,18 @@ async def unregister_agent(
     state: ConnectionState,
     redis: aioredis.Redis,
     peer_id: str,
+    ws: Optional[WebSocket] = None,
 ) -> None:
+    """Forget an agent whose socket `ws` is gone.
+
+    Does nothing when the agent has registered again on another socket since:
+    cleaning up after the old one must not take the new one with it.
+    """
+    current = state.agent_connections.get(peer_id)
+    if ws is not None and current is not None and current is not ws:
+        return
     state.agent_connections.pop(peer_id, None)
+    await _turn_away_waiting(state, peer_id)
     viewer_id = state.agent_to_viewer.pop(peer_id, None)
     if viewer_id:
         viewer_ws = state.viewer_connections.get(viewer_id)
@@ -119,7 +167,9 @@ async def unregister_agent(
         state.viewer_to_agent.pop(viewer_id, None)
         state.viewer_connections.pop(viewer_id, None)
         state.viewer_identity.pop(viewer_id, None)
-    await redis.delete(f"agent:{peer_id}")
+    # It may have come back while the viewers above were being told.
+    if peer_id not in state.agent_connections:
+        await redis.delete(f"agent:{peer_id}")
 
 
 async def handle_viewer_authenticated(
@@ -192,6 +242,7 @@ def release_viewer(state: ConnectionState, viewer_id: str) -> None:
         state.agent_to_viewer.pop(agent_pid, None)
     state.viewer_connections.pop(viewer_id, None)
     state.viewer_pending.pop(viewer_id, None)
+    state.pending_for.pop(viewer_id, None)
     state.viewer_identity.pop(viewer_id, None)
     state.viewer_resumes.pop(viewer_id, None)
 
@@ -244,6 +295,7 @@ async def request_approval(
 ) -> None:
     """Store pending viewer and notify agent to approve/deny."""
     state.viewer_pending[viewer_id] = viewer_ws
+    state.pending_for[viewer_id] = peer_id
     agent_ws = state.agent_connections.get(peer_id)
     if agent_ws:
         try:
@@ -263,11 +315,9 @@ async def request_approval(
             if state.agent_connections.get(peer_id) is agent_ws:
                 state.agent_connections.pop(peer_id, None)
     # Agent disconnected (or its socket was dead) — deny immediately
-    await viewer_ws.send_text(json.dumps({
-        "type": "denied",
-        "reason": "Host not connected",
-    }))
+    await viewer_ws.send_text(json.dumps(HOST_GONE))
     state.viewer_pending.pop(viewer_id, None)
+    state.pending_for.pop(viewer_id, None)
     state.viewer_identity.pop(viewer_id, None)
 
 
@@ -279,6 +329,7 @@ async def handle_approval(
 ) -> None:
     """Complete or reject the pending connection."""
     viewer_ws = state.viewer_pending.pop(viewer_id, None)
+    state.pending_for.pop(viewer_id, None)
     if not viewer_ws:
         return
     if approved:
