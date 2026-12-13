@@ -76,24 +76,6 @@ const CSS = `
 @media (max-width: 1080px) {
   [data-pd-details] { position: absolute; inset: 0 0 0 auto; box-shadow: -18px 0 40px -18px rgb(0 0 0 / 0.5); }
 }
-/* Below the desktop window's minimum: the Android build. The menu comes apart:
-   its lists become a row on top, the rest goes under the machines. */
-@media (max-width: 720px) {
-  [data-pd-home] { flex-direction: column; }
-  [data-pd-home-side] { display: contents; }
-  [data-pd-nav-list] { order: 0; flex: none; flex-direction: row; gap: 6px; padding: 8px 16px; overflow: auto hidden; background: var(--bg-sidebar); border-bottom: 1px solid var(--border-dim); }
-  [data-pd-nav-list] > h2 { display: none; }
-  [data-pd-nav-item] { width: auto; height: 40px; }
-  [data-pd-home-main] { order: 1; }
-  [data-pd-panel] { order: 2; margin: 8px 16px 0; }
-  [data-pd-home-foot] { order: 3; padding: 8px 16px; }
-  [data-pd-home-body] { padding: 20px 16px 32px; }
-  [data-pd-row-icon] { display: none; }
-  [data-pd-row-name] { margin-left: 0; padding-left: 0; }
-  [data-pd-state] { width: 104px; }
-  [data-pd-host-for] { width: 64px; }
-  [data-pd-details] { left: 0; width: auto; }
-}
 `;
 
 export function useHomeStyles() {

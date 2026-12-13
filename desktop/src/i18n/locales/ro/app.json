@@ -13,9 +13,6 @@
     "close": "Închide"
   },
   "tabbar": {
-    "home": "Acasă",
-    "closeSession": "Închide sesiunea {{id}}",
-    "sessionsHint": "Sesiunile se deschid doar din Acasă",
     "settings": "Setări"
   },
   "updateBadge": {

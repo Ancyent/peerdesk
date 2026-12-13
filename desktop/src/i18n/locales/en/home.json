@@ -146,5 +146,17 @@
     "unattendedAsks": "Your own password is set, but someone here still has to approve.",
     "change": "Change",
     "setUp": "Set up"
+  },
+  "phone": {
+    "title": "Connect",
+    "placeholder": "Name or 9-digit ID",
+    "show": "Show",
+    "sessions": "Open sessions",
+    "return": "Back to the session",
+    "end": "End the session with {{name}}",
+    "offline": "You can connect when it is back online.",
+    "server": "Which server do you use?",
+    "serverNote": "PeerDesk connects through your organization's server. Its address is the one you open PeerDesk at in a browser.",
+    "setServer": "Set the server"
   }
 }

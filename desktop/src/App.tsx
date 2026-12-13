@@ -7,7 +7,6 @@ import { NotifyRoot } from './NotifyRoot';
 import { HomeScreen } from './screens/HomeScreen';
 import { SettingsScreen, type SettingsPage } from './screens/SettingsScreen';
 import { ViewerTab } from './screens/ViewerTab';
-import { TabBar } from './components/TabBar';
 import { TitleBar } from './components/TitleBar';
 import { ApprovalDialog } from './components/ApprovalDialog';
 import { UpdateDialog } from './components/UpdateDialog';
@@ -20,20 +19,21 @@ import { useConnectGate } from './auth/useConnectGate';
 import { createOsNotifier } from './lib/osNotify';
 import { addRecent, getRecents } from './lib/recents';
 import { desktopClipboard } from './lib/desktopClipboard';
-import { isAndroid } from './lib/platform';
+import { canHost } from './lib/platform';
+import { useBack } from './phone/back';
+import { PhoneHome } from './phone/PhoneHome';
+import { phoneShell } from './phone/shell';
+import { usePhoneStyles } from './phone/styles';
 import { endVisitorSession, pauseVisitor, useVisitor } from './host/visitor';
 import { trayItems, useTrayMenu } from './host/trayMenu';
 import { openSessionWindow, useServeSessions } from './sessions/bridge';
 import { sessionPrefs } from './sessions/prefs';
 import { formatPeerId } from '@pd/viewer';
-import type { AppSettings, Session, SessionState } from './types';
+import type { AppSettings, Session, SessionStart, SessionState } from './types';
 
 // Created once at module scope so its dedup set survives re-renders of App.
 const osNotifier = createOsNotifier();
 
-/** Each session gets a window of its own. A phone has one window, so there
- *  they are tabs in it. */
-const IN_TABS = isAndroid;
 /** Machines offered in the tray menu. */
 const TRAY_RECENT = 5;
 
@@ -43,7 +43,8 @@ interface AppInnerProps {
 }
 
 function AppInner({ sessions, setSessions }: AppInnerProps) {
-  const [activeTab, setActiveTab] = useState<'home' | 'settings' | string>('home');
+  // What fills the window: on a phone, which has no others, a session too.
+  const [shown, setShown] = useState<'home' | 'settings' | string>('home');
   const [settingsPage, setSettingsPage] = useState<SettingsPage>('general');
   // Sign-in asked for from the menu, with no connection waiting behind it.
   const [signInOpen, setSignInOpen] = useState(false);
@@ -72,12 +73,12 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     }
   }, [status.running, start]);
 
-  const openSession = useCallback((peerId: string) => {
+  const openSession = useCallback((peerId: string, start?: SessionStart) => {
     setSessions(prev => {
       if (prev.find(s => s.id === peerId)) return prev;
-      return [...prev, { id: peerId, state: 'connecting' as SessionState }];
+      return [...prev, { id: peerId, state: 'connecting' as SessionState, start }];
     });
-    if (IN_TABS) { setActiveTab(peerId); return; }
+    if (!canHost) { setShown(peerId); return; }
     openSessionWindow(peerId, nameOf(peerId)).catch((e) => {
       setSessions(prev => prev.filter(s => s.id !== peerId));
       notify.error(t('notify:sessionWindowFailed'), { detail: String(e) });
@@ -95,7 +96,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
 
   const openSettings = (page: SettingsPage) => {
     setSettingsPage(page);
-    setActiveTab('settings');
+    setShown('settings');
   };
 
   const handleStateChange = useCallback((id: string, state: SessionState, error?: string) => {
@@ -104,14 +105,14 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
 
   const handleCloseSession = useCallback((id: string) => {
     setSessions(prev => prev.filter(s => s.id !== id));
-    setActiveTab(prev => prev === id ? 'home' : prev);
+    setShown(prev => prev === id ? 'home' : prev);
   }, [setSessions]);
 
   const signInHere = async () => {
     setSignInOpen(true);
     await invoke('focus_main_window');
   };
-  useServeSessions(IN_TABS ? [] : sessions.map(s => s.id), {
+  useServeSessions(canHost ? sessions.map(s => s.id) : [], {
     user, accessToken: auth.accessToken, machines, signalingUrl,
     language: i18n.language, toolbarPosition: settings.toolbar_position, prefs: sessionPrefs(settings),
   }, {
@@ -150,64 +151,110 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     },
   );
 
+  // A phone shows one thing at a time, and its Back takes that away: a session
+  // goes on behind the list, one that never came up or is over goes for good.
+  const inFront = canHost ? undefined : sessions.find(s => s.id === shown);
+  const goBack = () => {
+    if (inFront && inFront.state !== 'connected') handleCloseSession(inFront.id);
+    else setShown('home');
+  };
+  const atHome = shown !== 'settings' && !inFront;
+  useBack(!canHost && !atHome, goBack);
+  // Whoever reads the screen aloud goes along; a session takes the focus itself.
+  const page = inFront ? null : shown === 'settings' ? shown : 'home';
+  const pageBefore = useRef(page);
+  useEffect(() => {
+    if (canHost || pageBefore.current === page) return;
+    pageBefore.current = page;
+    if (page) document.querySelector<HTMLElement>('[data-pd-phone-layer]:not([hidden], [inert]) h1')?.focus();
+  }, [page]);
+  usePhoneStyles();
+  const working = inFront?.state === 'connected';
+  useEffect(() => {
+    phoneShell()?.keepAwake(working);
+    if (!working) phoneShell()?.immersive(false);
+  }, [working]);
+
+  // A machine asked for on one server is not there on another.
+  const askedOn = useRef(status.server_url);
+  useEffect(() => {
+    const before = askedOn.current;
+    askedOn.current = status.server_url;
+    if (canHost || !before || before === status.server_url || !pendingConnect) return;
+    cancelPendingConnect();
+    setSignInOpen(true);
+  }, [status.server_url, pendingConnect, cancelPendingConnect]);
+
+  const signInDialog = (pendingConnect || signInOpen) && (
+    <LoginModal
+      onSignIn={async (email, password, code) => {
+        await handleSignIn(email, password, code);
+        setSignInOpen(false);
+      }}
+      onCancel={() => {
+        cancelPendingConnect();
+        setSignInOpen(false);
+      }}
+    />
+  );
+
+  if (!canHost) {
+    return (
+      <div data-pd-phone>
+        <div data-pd-phone-layer inert={!atHome}>
+          <PhoneHome
+            sessions={sessions.filter(s => s.id !== shown)} nameOf={nameOf}
+            onConnect={handleConnect} onReturn={setShown} onEnd={handleCloseSession}
+            onSignIn={() => setSignInOpen(true)} onSettings={() => openSettings('general')}
+          />
+        </div>
+        {shown === 'settings' && (
+          <div data-pd-phone-layer><SettingsScreen onBack={goBack} onSignIn={() => setSignInOpen(true)} /></div>
+        )}
+        {sessions.map(session => (
+          <div key={session.id} data-pd-phone-layer hidden={shown !== session.id}>
+            <ViewerTab
+              session={session}
+              signalingUrl={signalingUrl}
+              onStateChange={handleStateChange}
+              onClose={() => handleCloseSession(session.id)}
+              onBack={goBack}
+              inFront={shown === session.id}
+              onOtherAccount={() => setSignInOpen(true)}
+              toolbarPosition={settings.toolbar_position}
+              prefs={sessionPrefs(settings)}
+              coverScreen={coverPhone}
+            />
+          </div>
+        ))}
+        {signInDialog}
+      </div>
+    );
+  }
+
   return (
     <div style={{ fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', background: 'var(--bg-base)', height: '100%', display: 'flex', flexDirection: 'column', color: 'var(--text-1)', overflow: 'hidden' }}>
       <ApprovalDialog />
       <UpdateDialog />
       <TitleBar />
 
-      {/* Tabs are for moving between sessions; with none open there is nothing
-          to move between, and the menu on the home screen has the settings.
-          On a desktop the taskbar does that. */}
-      {IN_TABS && sessions.length > 0 && (
-        <TabBar
-          sessions={sessions}
-          nameOf={nameOf}
-          activeTab={activeTab}
-          onTabSelect={setActiveTab}
-          onTabClose={handleCloseSession}
-          onSettings={() => openSettings('general')}
-        />
-      )}
-
       {/* Content area */}
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
-        <div style={{ display: activeTab === 'home' ? 'flex' : 'none', height: '100%', flexDirection: 'column' }}>
+        <div style={{ display: shown === 'home' ? 'flex' : 'none', height: '100%', flexDirection: 'column' }}>
           <HomeScreen visitor={visitor} onConnect={handleConnect} onSignIn={() => setSignInOpen(true)} onSettings={openSettings} />
         </div>
-        {activeTab === 'settings' && (
-          <SettingsScreen initialPage={settingsPage} onBack={() => setActiveTab('home')} onSignIn={() => setSignInOpen(true)} />
+        {shown === 'settings' && (
+          <SettingsScreen initialPage={settingsPage} onBack={() => setShown('home')} onSignIn={() => setSignInOpen(true)} />
         )}
-        {IN_TABS && sessions.map(session => (
-          <div key={session.id} style={{ display: activeTab === session.id ? 'flex' : 'none', height: '100%', flexDirection: 'column' }}>
-            <ViewerTab
-              session={session}
-              signalingUrl={signalingUrl}
-              onStateChange={handleStateChange}
-              onClose={() => handleCloseSession(session.id)}
-              onOtherAccount={() => setSignInOpen(true)}
-              toolbarPosition={settings.toolbar_position}
-              prefs={sessionPrefs(settings)}
-            />
-          </div>
-        ))}
       </div>
 
-      {(pendingConnect || signInOpen) && (
-        <LoginModal
-          onSignIn={async (email, password, code) => {
-            await handleSignIn(email, password, code);
-            setSignInOpen(false);
-          }}
-          onCancel={() => {
-            cancelPendingConnect();
-            setSignInOpen(false);
-          }}
-        />
-      )}
+      {signInDialog}
     </div>
   );
 }
+
+/** A web view has no full screen of its own; the app around it has. */
+const coverPhone = async (on: boolean) => { phoneShell()?.immersive(on); };
 
 /** Sits between AppProvider and AppInner. AuthProvider must wrap AppInner
  *  (which calls useAuth), but AuthProvider also needs `serverUrl` from
@@ -219,6 +266,9 @@ function AuthedApp() {
   const { status } = useAgentContext();
   const [sessions, setSessions] = useState<Session[]>([]);
   const sessionActive = useMemo(() => sessions.some(s => s.state === 'connected'), [sessions]);
+  // Sessions go through the server they were opened on. A phone can be given
+  // another one; a computer is set up for one, and its windows end by themselves.
+  useEffect(() => { if (!canHost) setSessions([]); }, [status.server_url]);
 
   return (
     <AuthProvider serverUrl={status.server_url ?? ''} sessionActive={sessionActive}>

@@ -94,10 +94,10 @@
     "windows": "Trimite tasta Windows",
     "altTab": "Trimite Alt + Tab",
     "watchOnly": "Doar privește",
-    "watchOnlyNote": "Mouse-ul și tastatura rămân pe acest computer."
+    "watchOnlyNote": "Mouse-ul și tastatura rămân pe acest dispozitiv."
   },
   "errors": {
-    "crypto": "Parola nu a putut fi pregătită pe acest computer.",
+    "crypto": "Parola nu a putut fi pregătită pe acest dispozitiv.",
     "wrongPassword": "Parolă greșită",
     "machineNotFound": "Acea mașină nu răspunde.",
     "connectionDenied": "Conexiunea nu a fost acceptată.",
@@ -121,7 +121,7 @@
     "title": "Transfer de fișiere",
     "send": "Trimite",
     "receive": "Primește",
-    "pickFile": "Apasă pentru a alege un fișier",
+    "pickFile": "Alege un fișier",
     "waiting": "În așteptare…",
     "done": "Finalizat",
     "error": "Eroare",
@@ -190,15 +190,30 @@
     "chars": "Caractere: {{count}}",
     "copy": "Copiază aici",
     "copied": "Copiat",
-    "copyFailed": "Nu s-a putut scrie în clipboard-ul acestui computer.",
-    "pending": "Nu este încă în clipboard-ul acestui computer: apasă Copiază aici.",
+    "copyFailed": "Nu s-a putut scrie în clipboard-ul acestui dispozitiv.",
+    "pending": "Nu este încă în clipboard-ul acestui dispozitiv: apasă Copiază aici.",
     "toRemote": "Către mașina la distanță",
     "placeholder": "Lipește sau scrie textul de trimis",
     "send": "Trimite",
     "sendClipboard": "Trimite clipboard-ul meu",
     "sent": "Trimis",
-    "readFailed": "Nu s-a putut citi clipboard-ul acestui computer.",
+    "readFailed": "Nu s-a putut citi clipboard-ul acestui dispozitiv.",
     "remoteTooLarge": "Clipboard-ul de la distanță este prea mare pentru sincronizare ({{size}}; limita este {{limit}}).",
     "localTooLarge": "Textul este prea mare pentru a fi trimis ({{size}}; limita este {{limit}})."
+  },
+  "phone": {
+    "back": "Înapoi la mașini",
+    "keyboard": "Tastatură",
+    "more": "Mai multe",
+    "end": "Încheie",
+    "extraKeys": "Taste în plus",
+    "up": "Săgeată sus",
+    "down": "Săgeată jos",
+    "left": "Săgeată stânga",
+    "right": "Săgeată dreapta",
+    "watchNote": "Atingerile și textul rămân pe acest telefon.",
+    "hint": "Atinge pentru clic. Ține apăsat pentru clic dreapta. Două degete pentru derulare. Depărtează-le ca să vezi mai de aproape.",
+    "gotIt": "Am înțeles",
+    "pending": "Un text de pe cealaltă mașină așteaptă să fie copiat aici"
   }
 }

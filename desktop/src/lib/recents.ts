@@ -20,6 +20,10 @@ export function getRecents(): RecentConnection[] {
   }
 }
 
+export function clearRecents(): void {
+  try { localStorage.removeItem(KEY); } catch { /* nothing kept */ }
+}
+
 export function addRecent(peerId: string): RecentConnection[] {
   const next: RecentConnection[] = [
     { peerId, lastConnected: Date.now() },

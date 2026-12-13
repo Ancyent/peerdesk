@@ -3,6 +3,9 @@ import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, Input, Button, InlineError } from '@pd/ui';
 import { TwoFactorRequiredError, WrongCodeError } from './api';
+import { canHost } from '../lib/platform';
+import { ServerForm } from '../phone/ServerForm';
+import { serverName, usePhoneServer } from '../phone/server';
 
 interface Props {
   onSignIn: (email: string, password: string, code: string) => Promise<void>;
@@ -27,6 +30,9 @@ export function LoginModal({ onSignIn, onCancel }: Props) {
   const [codeTries, setCodeTries] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
+  // A phone is told its server here; a computer has it from its setup.
+  const server = usePhoneServer();
+  const [asksServer, setAsksServer] = useState(!canHost && !server);
 
   useEffect(() => {
     if (codeTries > 0 && !busy) form.current?.querySelector<HTMLInputElement>('[autocomplete="one-time-code"]')?.focus();
@@ -55,14 +61,22 @@ export function LoginModal({ onSignIn, onCancel }: Props) {
     }
   }
 
+  if (asksServer) {
+    return (
+      <Modal key="server" open onClose={onCancel} labelledBy={titleId}>
+        <ServerForm titleId={titleId} onDone={() => setAsksServer(false)} onCancel={onCancel} />
+      </Modal>
+    );
+  }
+
   return (
-    <Modal open onClose={onCancel} labelledBy={titleId}>
+    <Modal key="account" open onClose={onCancel} labelledBy={titleId}>
       <form onSubmit={submit} ref={form}>
         <h2 id={titleId} style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 700, color: 'var(--pd-sys-text-1, #e6edf3)' }}>
           {t('auth:login.title')}
         </h2>
         <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--pd-sys-text-2, #b3bdca)', lineHeight: 1.5 }}>
-          {t('auth:login.why')}
+          {t(canHost ? 'auth:login.why' : 'auth:login.whyPhone')}
         </p>
         <div style={{ display: 'grid', gap: 12 }}>
           <Input id={emailId} label={t('auth:login.email')} type="email" value={email} onChange={setEmail} autoComplete="email" disabled={busy} />
@@ -86,6 +100,12 @@ export function LoginModal({ onSignIn, onCancel }: Props) {
         <div style={{ marginTop: 10 }}>
           <InlineError>{error}</InlineError>
         </div>
+        {!canHost && server && (
+          <p data-pd-login-server>
+            {t('auth:server.current', { host: serverName(server) })}
+            <Button variant="ghost" onClick={() => setAsksServer(true)} disabled={busy}>{t('auth:server.change')}</Button>
+          </p>
+        )}
         <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
           {/* Esc and the overlay still reach onCancel while a request is in
               flight — this only stops the one obvious way to click through

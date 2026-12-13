@@ -80,6 +80,9 @@ export function AuthProvider(
     sessionServer.current = serverUrl;
     if (previous) endSession(makeAuthApi(previous));
   }, [serverUrl, endSession]);
+  // Until the effect above has run, and for an answer that comes after it, the
+  // session at hand is not this server's. Children run their effects first.
+  const sameServer = useCallback(() => sessionServer.current === serverUrl, [serverUrl]);
 
   const refresh = useMemo(() => {
     // The session the running refresh is for. Signed out (or in again) while
@@ -99,6 +102,10 @@ export function AuthProvider(
 
   const signIn = useCallback(async (email: string, password: string, code = '') => {
     const res = await api.login(email, password, code);
+    if (!sameServer()) {
+      api.logout(res.refresh_token).catch(() => {});
+      throw new Error('signed in to a server no longer in use');
+    }
     epoch.current++;
     // Signed in over another session: that one ends on the server too.
     const previous = getTokens();
@@ -112,6 +119,7 @@ export function AuthProvider(
     try {
       me = await api.me(res.access_token);
     } catch (e) {
+      if (!sameServer()) throw e;
       // The tokens are already stored. Left there, the startup restore would
       // bring this failed sign-in back as a valid session on the next launch.
       clear();
@@ -119,11 +127,12 @@ export function AuthProvider(
       setUser(null);
       throw e;
     }
+    if (!sameServer()) throw new Error('signed in to a server no longer in use');
     setUser(me);
-  }, [api]);
+  }, [api, sameServer]);
 
   const ensureFreshToken = useCallback(async (): Promise<string | null> => {
-    if (!userRef.current) return null;
+    if (!userRef.current || !sameServer()) return null;
     const tokens = getTokens();
     if (!tokens) return null;
     if (!tokenExpiringSoon(tokens.access, Date.now(), REFRESH_SKEW_MS)) return tokens.access;
@@ -144,7 +153,7 @@ export function AuthProvider(
     } finally {
       clearTimeout(timer);
     }
-  }, [refresh, signOut]);
+  }, [refresh, signOut, sameServer]);
 
   // Restore a stored session at startup. Fire-and-forget: hosting never
   // waits on this, and nothing is shown while it runs. With no server URL yet

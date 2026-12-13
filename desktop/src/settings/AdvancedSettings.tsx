@@ -55,8 +55,10 @@ export function AdvancedSettings({ settings, updateSetting, status }: PageProps)
           onChange={v => updateSetting('view_mode', v)}
         />
         <ChoiceRow
-          label={t('settings:advanced.bar')} value={toToolbarPosition(settings.toolbar_position)}
-          options={TOOLBAR_POSITIONS.map(p => ({ value: p, label: t(`settings:advanced.${p}`) }))}
+          label={t(canHost ? 'settings:advanced.bar' : 'settings:advanced.barSideways')}
+          value={canHost || settings.toolbar_position === 'left' ? toToolbarPosition(settings.toolbar_position) : 'right'}
+          // Upright they are at the bottom, where a thumb is.
+          options={(canHost ? TOOLBAR_POSITIONS : ['left', 'right'] as const).map(p => ({ value: p, label: t(`settings:advanced.${p}`) }))}
           onChange={v => updateSetting('toolbar_position', v)}
         />
         {/* Facts, not choices: there is one encoder. */}
@@ -81,7 +83,8 @@ export function AdvancedSettings({ settings, updateSetting, status }: PageProps)
         <Row label={t('settings:advanced.version')}><span data-pd-set-value>{current || '–'}</span></Row>
       </Group>
 
-      <LogPanel />
+      {/* Of the host, which a phone is not. */}
+      {canHost && <LogPanel />}
     </>
   );
 }

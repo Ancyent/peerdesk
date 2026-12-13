@@ -13,9 +13,6 @@
     "close": "Close"
   },
   "tabbar": {
-    "home": "Home",
-    "closeSession": "Close session {{id}}",
-    "sessionsHint": "Sessions open from Home only",
     "settings": "Settings"
   },
   "updateBadge": {

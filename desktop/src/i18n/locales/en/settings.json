@@ -103,7 +103,9 @@
     "pictureNote": "What a session starts with. You can change it during the session.",
     "fullScreen": "Open sessions in full screen",
     "sound": "Play sound from the other machine",
-    "soundNote": "If that machine sends it."
+    "soundNote": "If that machine sends it.",
+    "clipboard": "Share the clipboard",
+    "clipboardNote": "What you copy on one machine can be pasted on the other."
   },
   "account": {
     "signedInTo": "signed in to {{host}}",
@@ -160,6 +162,7 @@
       "approved": "Approved",
       "denied": "Rejected",
       "standalone": "Connected without an account"
-    }
+    },
+    "barSideways": "Session buttons when held sideways"
   }
 }

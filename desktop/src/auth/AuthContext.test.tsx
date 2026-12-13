@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getTokens, setTokens } from '@pd/auth';
 import { AuthProvider, RESTORE_RETRY_MS, useAuth } from './AuthContext';
@@ -234,6 +234,24 @@ describe('desktop AuthContext', () => {
       expect(getTokens()).toBeNull();
       expect(fetchMock.mock.calls.map(c => String(c[0])).filter(u => u.startsWith('http://other.example'))).toEqual([]);
       expect(String(urls(fetchMock, '/auth/logout')[0][0])).toBe('http://server.example/api/auth/logout');
+    });
+
+    it('hands out no token of the old server once pointed at another one, not even at first', async () => {
+      stubRoutedFetch(makeToken(15 * 60));
+      const auth = mount(false);
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      // Asks from an effect, as the machine list does: before the provider's own.
+      const got: Array<Promise<string | null>> = [];
+      const Asks = () => {
+        const { ensureFreshToken } = useAuth();
+        useEffect(() => { got.push(ensureFreshToken()); }, [ensureFreshToken]);
+        return null;
+      };
+      await act(async () => {
+        root!.render(<AuthProvider serverUrl="http://other.example" sessionActive={false}><Asks /></AuthProvider>);
+      });
+      expect(got.length).toBeGreaterThan(0);
+      expect(await Promise.all(got)).toEqual(got.map(() => null));
     });
   });
 

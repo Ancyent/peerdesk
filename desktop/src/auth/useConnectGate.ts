@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import type { SessionStart } from '../types';
 
 /** Gates opening a session behind sign-in, and survives a cancel that lands
  *  while the sign-in request is still in flight.
@@ -13,18 +14,18 @@ import { useCallback, useRef, useState } from 'react';
 export function useConnectGate(
   user: unknown,
   signIn: (email: string, password: string, code?: string) => Promise<void>,
-  openSession: (peerId: string) => void,
+  openSession: (peerId: string, start?: SessionStart) => void,
 ) {
   const [pendingConnect, setPendingConnect] = useState<string | null>(null);
   const pendingConnectRef = useRef<string | null>(null);
 
-  const requestConnect = useCallback((peerId: string) => {
+  const requestConnect = useCallback((peerId: string, start?: SessionStart) => {
     if (!user) {
       pendingConnectRef.current = peerId;
       setPendingConnect(peerId);
       return;
     }
-    openSession(peerId);
+    openSession(peerId, start);
   }, [user, openSession]);
 
   // Fires on Cancel, Esc, and an overlay click alike (Modal routes all three

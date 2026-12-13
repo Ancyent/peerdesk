@@ -82,17 +82,16 @@ export function AccountSettings({ onSignIn }: { onSignIn: () => void }) {
     <>
       <Group>
         {user ? (
-          <Row strong label={user.name || user.email} note={[user.name && user.email, host && t('settings:account.signedInTo', { host })].filter(Boolean).join(' · ')}>
+          <Row strong label={user.name || user.email} note={canHost ? [user.name && user.email, host && t('settings:account.signedInTo', { host })].filter(Boolean).join(' · ') : host}>
             <Button variant="secondary" style={ROW_BUTTON} onClick={signOut}>{t('settings:account.signOut')}</Button>
           </Row>
         ) : (
-          <Row strong label={t('settings:account.signedOut')} note={t('settings:account.signedOutNote')}>
+          <Row strong label={t('settings:account.signedOut')} note={canHost || !host ? t('settings:account.signedOutNote') : host}>
             <Button style={ROW_BUTTON} onClick={onSignIn}>{t('settings:account.signIn')}</Button>
           </Row>
         )}
       </Group>
 
-      {/* The phone app knows its server from the start. */}
       {canHost && status.managed_by_service && (
         <Group title={t('settings:account.server')} note={t('settings:account.serverManaged')}>
           <Row label={t('settings:account.address')}><span data-pd-set-value>{status.server_url ?? '–'}</span></Row>

@@ -7,7 +7,7 @@ import { Icon, type IconName } from './Icon';
 export interface NavEntry { scope: Scope; label: string; count: number; icon: IconName; }
 
 interface Props {
-  /** The panel about this machine; absent where the app cannot host. */
+  /** The panel about this machine. */
   panel: ReactNode;
   scopes: NavEntry[];
   places: NavEntry[];

@@ -27,13 +27,6 @@ export function MachineDetails({ row, stale, onConnect, onClose }: Props) {
   const offline = row.online === false && !stale;
   const machine = machines.find(m => m.peer_id === row.peerId);
 
-  const facts: Array<[string, string | null]> = [
-    [t('home:details.id'), formatPeerId(row.peerId)],
-    [t('home:list.place'), row.place],
-    [t('home:list.system'), row.os],
-    [t('home:details.version'), row.version],
-  ];
-
   return (
     <aside
       ref={ref} data-pd-details aria-labelledby={titleId} tabIndex={-1}
@@ -50,18 +43,31 @@ export function MachineDetails({ row, stale, onConnect, onClose }: Props) {
         {t('home:connect.button')}
       </Button>
       {offline && <p style={{ marginTop: -8, color: 'var(--text-2)' }}>{t('home:connect.matchOffline')}</p>}
-      <dl>
-        {facts.map(([label, value]) => value && (
-          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
-        ))}
-      </dl>
+      <MachineFacts row={row} />
       {/* Keyed: a request for one machine must not show on the next one. */}
       {machine && <MachineOptions key={machine.id} machine={machine} />}
     </aside>
   );
 }
 
-function MachineOptions({ machine }: { machine: ApiMachine }) {
+export function MachineFacts({ row }: { row: MachineRow }) {
+  const { t } = useTranslation('home');
+  const facts: Array<[string, string | null]> = [
+    [t('home:details.id'), formatPeerId(row.peerId)],
+    [t('home:list.place'), row.place],
+    [t('home:list.system'), row.os],
+    [t('home:details.version'), row.version],
+  ];
+  return (
+    <dl>
+      {facts.map(([label, value]) => value && (
+        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+export function MachineOptions({ machine }: { machine: ApiMachine }) {
   const { t } = useTranslation('home');
   const { notify } = useNotify();
   const { isAdmin, forgetPassword, setAutoUpdate } = useMachineList();

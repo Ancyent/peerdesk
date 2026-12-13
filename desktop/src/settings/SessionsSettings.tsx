@@ -28,6 +28,13 @@ export function SessionsSettings({ settings, updateSetting }: Omit<PageProps, 's
         label={t('settings:sessions.sound')} note={t('settings:sessions.soundNote')} value={settings.play_sound}
         onChange={v => updateSetting('play_sound', v)}
       />
+      {/* On a computer this is about who connects to it, under Access. */}
+      {!canHost && (
+        <SwitchRow
+          label={t('settings:sessions.clipboard')} note={t('settings:sessions.clipboardNote')} value={settings.allow_clipboard}
+          onChange={v => updateSetting('allow_clipboard', v)}
+        />
+      )}
     </Group>
   );
 }

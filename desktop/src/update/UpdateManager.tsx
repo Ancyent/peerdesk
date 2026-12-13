@@ -7,6 +7,8 @@ import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-shell';
 import { useNotify } from '@pd/ui';
 import { useSettingsContext } from '../context/AppContext';
+import { canHost } from '../lib/platform';
+import { getPhoneServer, usePhoneServer } from '../phone/server';
 import { cmpVer, shouldPrompt } from './shouldPrompt';
 
 const SIX_HOURS = 6 * 60 * 60 * 1000;
@@ -35,7 +37,27 @@ interface UpdateValue {
 
 const Ctx = createContext<UpdateValue | null>(null);
 
-const isAndroid = /android/i.test(navigator.userAgent);
+const isAndroid = !canHost;
+
+interface Release { version?: string; tag_name?: string; body?: string; assets?: Array<{ name: string; browser_download_url: string }> }
+
+/** A phone app cannot install over itself: it says there is a newer one and
+ *  opens its download. Null when the server has no release for phones. */
+async function phoneRelease(): Promise<(UpdateInfo & { url: string }) | null> {
+  const server = getPhoneServer();
+  if (!server) throw new Error('no server');
+  const res = await fetch(`${server}/api/releases/latest`);
+  if (!res.ok) throw new Error(`releases: ${res.status}`);
+  const release = await res.json() as Release;
+  const apks = (release.assets ?? []).filter(a => a.name.endsWith('.apk'));
+  // One file for every phone, or one per processor; nearly all are arm64.
+  const apk = apks.length === 1 ? apks[0] : apks.find(a => /arm64|aarch64|universal/.test(a.name));
+  if (!apk) return null;
+  return {
+    version: (release.version ?? release.tag_name ?? '').replace(/^v/, ''), current_version: '', pub_date: '',
+    notes: release.body ?? '', url: new URL(apk.browser_download_url, server).href,
+  };
+}
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
@@ -58,6 +80,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const [installFailed, setInstallFailed] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [skipVersion, setSkipVersion] = useState('');
+  const page = useRef(RELEASES_PAGE);
   const [snoozeUntil, setSnoozeUntil] = useState<number | null>(null);
   // Set when check(true) (manual) runs; forces the dialog open for the current
   // available update even if it was previously skipped/snoozed. Cleared by
@@ -92,8 +115,13 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const check = useCallback(async (manual = false) => {
     setForced(manual);
     setStatus('checking');
+    const server = isAndroid ? getPhoneServer() : null;
+    const late = () => isAndroid && getPhoneServer() !== server;
     try {
-      const info = await invoke<UpdateInfo | null>('check_for_update');
+      const onPhone = isAndroid ? await phoneRelease() : null;
+      const info = isAndroid ? onPhone : await invoke<UpdateInfo | null>('check_for_update');
+      if (late()) return;
+      page.current = onPhone?.url ?? RELEASES_PAGE;
       if (info) { setLatest(info.version); setNotes(info.notes || ''); }
       else { setLatest(null); setNotes(''); }
       setDismissed(false);
@@ -101,6 +129,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       setChecked(true);
       setStatus('idle');
     } catch {
+      if (late()) return;
       setStatus('error'); // no server / offline / old server without the endpoint — never crash
       // Toast only for a manual check (Settings > Check Now). The automatic
       // startup/6h check runs this same path with manual=false; a background
@@ -110,13 +139,23 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Auto-check: on startup (if auto_update) and every 6h while running.
+  // Auto-check: on startup (if auto_update) and every 6h while running. A phone
+  // has nobody to ask until it is told its server.
+  const server = usePhoneServer();
+  // What another server offered is not for this one.
+  const asked = useRef(server);
   useEffect(() => {
-    if (!loaded || !settings.auto_update) return;
+    if (asked.current === server) return;
+    asked.current = server;
+    page.current = RELEASES_PAGE;
+    setLatest(null); setNotes(''); setChecked(false); setStatus('idle');
+  }, [server]);
+  useEffect(() => {
+    if (!loaded || !settings.auto_update || (isAndroid && !server)) return;
     void check();
     const id = setInterval(() => { void check(); }, SIX_HOURS);
     return () => clearInterval(id);
-  }, [loaded, settings.auto_update, check]);
+  }, [loaded, settings.auto_update, check, server]);
 
   const install = useCallback(async () => {
     if (isAndroid) return;
@@ -126,7 +165,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openDownloadPage = useCallback(async () => {
-    try { await open(RELEASES_PAGE); } catch { /* ignore */ }
+    try { await open(page.current); } catch { /* ignore */ }
   }, []);
 
   const persist = useCallback(async (patch: UpdateStateJson) => {

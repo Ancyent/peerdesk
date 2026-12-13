@@ -146,5 +146,17 @@
     "unattendedAsks": "Parola ta e setată, dar cineva de aici tot trebuie să aprobe.",
     "change": "Schimbă",
     "setUp": "Configurează"
+  },
+  "phone": {
+    "title": "Conectare",
+    "placeholder": "Nume sau ID de 9 cifre",
+    "show": "Arată",
+    "sessions": "Sesiuni deschise",
+    "return": "Înapoi la sesiune",
+    "end": "Încheie sesiunea cu {{name}}",
+    "offline": "Te poți conecta când revine online.",
+    "server": "Ce server folosești?",
+    "serverNote": "PeerDesk se conectează prin serverul organizației tale. Adresa este cea la care deschizi PeerDesk în browser.",
+    "setServer": "Setează serverul"
   }
 }

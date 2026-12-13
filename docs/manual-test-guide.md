@@ -293,16 +293,30 @@ chmod +x peerdesk-viewer-linux-vX.Y.Z.AppImage && ./peerdesk-viewer-linux-vX.Y.Z
 2. Install `peerdesk-android-vX.Y.Z.apk`
 3. ✅ The app appears in the launcher
 
-### 10.2 Connecting from Android
+### 10.2 First start
 
-1. Log in with your account
-2. ✅ Dashboard with the list of machines
-3. Click **Connect** on an online machine
-4. ✅ The remote screen appears on the phone
-5. Touch the screen → ✅ the mouse moves on the remote
-6. Touch and hold → ✅ right click on the remote
-7. Pinch → ✅ zoom in/out on the viewer
-8. Virtual keyboard → ✅ input reaches the remote
+1. Open the app → ✅ it asks which server you use
+2. **Set the server** → enter `desk.example.com` (the address you open PeerDesk at in a browser) → **Continue**
+3. ✅ The sign-in form shows `Server: desk.example.com`; a wrong address says no PeerDesk server answers there
+4. Sign in → ✅ your machines, with **Recent**, **Online**, **All machines** and your places above them
+
+### 10.3 Connecting and touch
+
+1. Tap a machine → ✅ a sheet comes up with the password, **Connect** and the machine's details
+2. Connect → ✅ the remote screen, the machine's name above it, buttons with labels below it
+3. Tap → ✅ a left click exactly there. Touch and hold → ✅ a right click. Drag → ✅ a drag with the left button
+4. Move two fingers together → ✅ scrolls. Spread them → ✅ the picture grows; two fingers now move it, and a tap still clicks exactly there
+5. **Keyboard** → ✅ typing reaches the remote; above the keyboard a row with Esc, Tab, Ctrl, Alt, Shift, Win, arrows, F1 to F12
+6. Tap **Ctrl**, type `a` → ✅ selects all; Ctrl switches itself off after that key
+7. Turn the phone sideways → ✅ the buttons move to the side chosen in Settings → Advanced
+8. **More** → clipboard, full screen, Ctrl + Alt + Delete, other screens, only watch → ✅ each works
+
+### 10.4 The phone's Back
+
+1. With a menu or dialog open → ✅ Back closes only that
+2. In a session → ✅ Back shows the list; the session goes on, under **Open sessions**
+3. While connecting → ✅ Back gives up
+4. On the list → ✅ Back leaves the app
 
 ---
 

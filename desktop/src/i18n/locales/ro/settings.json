@@ -103,7 +103,9 @@
     "pictureNote": "Cu ce începe o sesiune. O poți schimba în timpul ei.",
     "fullScreen": "Deschide sesiunile pe tot ecranul",
     "sound": "Redă sunetul celeilalte mașini",
-    "soundNote": "Dacă mașina aceea îl trimite."
+    "soundNote": "Dacă mașina aceea îl trimite.",
+    "clipboard": "Clipboard comun",
+    "clipboardNote": "Ce copiezi pe o mașină se poate lipi pe cealaltă."
   },
   "account": {
     "signedInTo": "autentificat pe {{host}}",
@@ -160,6 +162,7 @@
       "approved": "Aprobată",
       "denied": "Respinsă",
       "standalone": "Conectată fără cont"
-    }
+    },
+    "barSideways": "Butoanele sesiunii cu telefonul pe lat"
   }
 }

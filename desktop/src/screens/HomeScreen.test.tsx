@@ -287,7 +287,7 @@ describe('Connecting', () => {
     expect(field().value).toBe('987 654 321');
     expect(text()).toContain('Press Enter to connect to 987 654 321.');
     enter();
-    expect(onConnect).toHaveBeenCalledWith('987654321');
+    expect(onConnect).toHaveBeenCalledWith('987654321', undefined);
     expect(field().value, 'the list is there on the way back').toBe('');
     expect(rowNames()).toEqual(['987 654 321']);
     expect(text()).not.toContain('Online');
@@ -311,7 +311,7 @@ describe('Connecting', () => {
     expect(named('Connect to Ana laptop'), 'offline: no button').toBeUndefined();
     type('recep');
     enter();
-    expect(onConnect).toHaveBeenCalledWith('987654321');
+    expect(onConnect).toHaveBeenCalledWith('987654321', undefined);
   });
 
   it('opens and closes the details, giving the focus back', () => {

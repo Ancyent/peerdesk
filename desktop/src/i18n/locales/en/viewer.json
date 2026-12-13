@@ -94,10 +94,10 @@
     "windows": "Send the Windows key",
     "altTab": "Send Alt + Tab",
     "watchOnly": "Only watch",
-    "watchOnlyNote": "Your mouse and keyboard stay on this computer."
+    "watchOnlyNote": "Your mouse and keyboard stay on this device."
   },
   "errors": {
-    "crypto": "The password could not be prepared on this computer.",
+    "crypto": "The password could not be prepared on this device.",
     "wrongPassword": "Wrong password",
     "machineNotFound": "That machine is not answering.",
     "connectionDenied": "The connection was not accepted.",
@@ -121,7 +121,7 @@
     "title": "File transfer",
     "send": "Send",
     "receive": "Receive",
-    "pickFile": "Click to pick a file",
+    "pickFile": "Pick a file",
     "waiting": "Waiting…",
     "done": "Done",
     "error": "Error",
@@ -190,15 +190,30 @@
     "chars": "Characters: {{count}}",
     "copy": "Copy here",
     "copied": "Copied",
-    "copyFailed": "Could not write to this computer's clipboard.",
-    "pending": "Not on this computer's clipboard yet: click Copy here.",
+    "copyFailed": "Could not write to this device's clipboard.",
+    "pending": "Not on this device's clipboard yet: click Copy here.",
     "toRemote": "To the remote machine",
     "placeholder": "Paste or type text to send",
     "send": "Send",
     "sendClipboard": "Send my clipboard",
     "sent": "Sent",
-    "readFailed": "Could not read this computer's clipboard.",
+    "readFailed": "Could not read this device's clipboard.",
     "remoteTooLarge": "The remote clipboard is too large to sync ({{size}}; the limit is {{limit}}).",
     "localTooLarge": "That text is too large to send ({{size}}; the limit is {{limit}})."
+  },
+  "phone": {
+    "back": "Back to your machines",
+    "keyboard": "Keyboard",
+    "more": "More",
+    "end": "End",
+    "extraKeys": "Extra keys",
+    "up": "Up arrow",
+    "down": "Down arrow",
+    "left": "Left arrow",
+    "right": "Right arrow",
+    "watchNote": "Taps and typing stay on this phone.",
+    "hint": "Tap to click. Hold for right click. Two fingers to scroll. Spread them to look closer.",
+    "gotIt": "Got it",
+    "pending": "Text from the other machine is waiting to be copied here"
   }
 }

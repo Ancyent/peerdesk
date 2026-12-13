@@ -7,11 +7,15 @@ import { ClipboardPanel, KeyGate, isPasteShortcut, useClipboardSync } from '@pd/
 import {
   ConnectSheet, FullscreenPill, SessionBar, SessionNotice, StatsOverlay,
   formatAgo, formatPeerId, normToPx, pxToNorm, sendKeyCombo, sessionFlexDirection, toToolbarPosition,
-  useLastPicture, useSavedPassword, useSessionFullscreen, useStats, useViewerSession, useWheel, type SendFn, type SessionPhase,
+  useLastPicture, useSavedPassword, useSessionFullscreen, useStats, useViewerSession, useWheel, type SendFn, type SessionBarProps, type SessionPhase,
 } from '@pd/viewer';
 import { TitleFrame } from '../components/TitleBar';
 import { FileTransferModal } from '../components/FileTransferModal';
 import { isTouchDevice, useTouchInput } from '../hooks/useTouchInput';
+import { canHost } from '../lib/platform';
+import { useBack } from '../phone/back';
+import { PhoneBar } from '../phone/PhoneBar';
+import { TouchHint } from '../phone/TouchHint';
 import type { Session, SessionState } from '../types';
 import { useAuth } from '../auth/AuthContext';
 import { challengeResponse } from '../lib/challenge';
@@ -25,6 +29,10 @@ interface Props {
   signalingUrl: string;
   onStateChange: (id: string, state: SessionState, error?: string) => void;
   onClose: () => void;
+  /** On a phone: to the list, with the session still running. */
+  onBack?: () => void;
+  /** False for one that goes on behind a phone's list. */
+  inFront?: boolean;
   /** Sign in as someone else, when this account may not connect. */
   onOtherAccount?: () => void;
   /** AppSettings.toolbar_position, as stored; anything unknown reads as 'top'. */
@@ -52,7 +60,7 @@ const STATES: Record<SessionPhase, SessionState> = {
 const pictureShape = (v: HTMLVideoElement, box: DOMRect, stretched: boolean) =>
   stretched ? { width: box.width, height: box.height } : { width: v.videoWidth, height: v.videoHeight };
 
-export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOtherAccount, toolbarPosition, prefs = DEFAULT_PREFS, coverScreen, windowControls, hangUpRef }: Props) {
+export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBack = onClose, inFront = true, onOtherAccount, toolbarPosition, prefs = DEFAULT_PREFS, coverScreen, windowControls, hangUpRef }: Props) {
   const { t, i18n } = useTranslation(['viewer', 'common']);
   const { notify } = useNotify();
   const { user, accessToken, ensureFreshToken, connectTicket } = useAuth();
@@ -114,8 +122,14 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   const focusScreen = () => videoRef.current?.focus({ preventScroll: true });
   const last = useLastPicture(() => videoRef.current, connected, stretched ? 'fill' : 'contain');
 
-  // With a saved password there is nothing to ask: start at once.
-  useEffect(() => { void password.useSaved(s.connect); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // With a password typed before, or a saved one, there is nothing to ask:
+  // start at once.
+  useEffect(() => {
+    const { start } = session;
+    if (!start) { void password.useSaved(s.connect); return; }
+    password.useTyped(start.password, start.remember);
+    s.connect();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The account changed. A request or a wait that used its saved password ends:
   // whoever is here now types one. A session that is up goes on. Signed in as
@@ -142,7 +156,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   // The whole session, not the <video>: a fullscreen video element gets the
   // webview's native media controls, which swallow clicks meant for the
   // remote machine, and leaves no way back to the bar.
-  const full = useSessionFullscreen(sessionRef, focusScreen, coverScreen);
+  const full = useSessionFullscreen(sessionRef, focusScreen, coverScreen, !canHost);
   const keyGate = useRef(new KeyGate()).current;
 
   // Two-way clipboard sync through the system clipboard (no focus or prompt
@@ -150,8 +164,8 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   // feature never sends `clipboard`, and never synced. A write that still
   // fails (Android's webview fallback) leaves the host text pending, shown on
   // the bar's button, instead of a toast per remote copy.
-  const clipboardOn = connected && s.capabilities?.clipboard === true;
-  const clipboard = useClipboardSync({ enabled: clipboardOn, send: link.sendClipboard, local: desktopClipboard, pollMs: 1000 });
+  const clipboardOn = connected && prefs.clipboard && s.capabilities?.clipboard === true;
+  const clipboard = useClipboardSync({ enabled: clipboardOn, paused: !inFront, send: link.sendClipboard, local: desktopClipboard, pollMs: 1000 });
   clipboardReceiveRef.current = clipboard.receive;
 
   // The host's sound, when it announced audio. Hosts that keep it off, and
@@ -169,8 +183,19 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
 
   // Phones and tablets (the Android build): fingers on the remote screen and
   // the on-screen keyboard behind a button of the bar.
-  const touch = useTouchInput(videoRef, canInput, link.sendInput, stretched);
+  const touch = useTouchInput(videoRef, canInput && inFront, link.sendInput, stretched);
   useWheel(() => videoRef.current, canInput, (dx, dy) => link.sendInput({ type: 'scroll', delta_x: dx, delta_y: dy }));
+
+  useBack(full.on, full.leave);
+  useBack(showClipboard, () => setShowClipboard(false));
+  // Left for the list: what was open here would take the Back meant for it.
+  useEffect(() => {
+    if (inFront) return;
+    full.leave();
+    setShowClipboard(false);
+  }, [inFront, full.leave]);
+  // Another screen is another picture.
+  useEffect(() => touch.resetZoom(), [s.display, touch.resetZoom]);
 
   const over = phase === 'taken' || phase === 'ended' ? phase : null;
   const inSession = connected || phase === 'lost' || over !== null;
@@ -226,6 +251,30 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   const position = toToolbarPosition(toolbarPosition);
   const showBar = !full.on || full.barOpen;
   const onBar = position === 'top';
+  const bar: SessionBarProps = {
+    t, name, position, stats,
+    link: connected ? 'up' : phase === 'lost' && !s.gaveUp ? 'trying' : 'ended',
+    displays: s.displays, display: s.display, displaysHeld: !s.serverLink,
+    onDisplay: (i) => { s.switchDisplay(i); focusScreen(); },
+    quality: s.quality, onQuality: s.setQuality,
+    showCursor, onShowCursor: setShowCursor,
+    keepNumbers, onKeepNumbers: setKeepNumbers,
+    canInput: s.capabilities?.input, watchOnly, onWatchOnly: setWatchOnly,
+    canCtrlAltDel: s.capabilities?.ctrlAltDel,
+    onKeys: (combo) => { sendKeyCombo(combo, link.sendInput); focusScreen(); },
+    onKeyboard: isTouchDevice() ? touch.toggleKeyboard : undefined, keyboardOpen: touch.keyboardOpen,
+    canFiles: s.capabilities?.file_transfer, filesOpen: showFiles, onFiles: () => {
+      // The dialog is outside the session, so full screen would hide it.
+      if (full.on) full.toggle();
+      setShowFiles(true);
+    },
+    canClipboard: clipboardOn, clipboardOpen: showClipboard, clipboardPending: clipboard.pendingWrite,
+    onClipboard: () => setShowClipboard(v => !v),
+    canAudio: audioOn, audioMuted: audio.muted, audioBlocked: audio.blocked, onAudio: audio.toggle,
+    windowControls: onBar && !full.on ? windowControls : undefined,
+    isFullscreen: full.on, onFullscreen: full.toggle,
+    onDisconnect: end,
+  };
 
   return (
     <>
@@ -235,33 +284,14 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
       data-testid="viewer-session"
       // The bar is docked beside the remote screen, never over it, so the
       // stage keeps every pixel and mouse mapping stays exact.
-      style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: sessionFlexDirection(position), background: '#000', position: 'relative' }}
+      // On a phone, how it is held says where things go (src/phone/styles.ts).
+      {...(canHost
+        ? { style: { flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: sessionFlexDirection(position), background: '#000', position: 'relative' } }
+        : { 'data-pd-phone-session': position === 'left' ? 'left' : 'right' })}
     >
       {showBar && (
-        <SessionBar
-          t={t} name={name} position={position} stats={stats}
-          link={connected ? 'up' : phase === 'lost' && !s.gaveUp ? 'trying' : 'ended'}
-          displays={s.displays} display={s.display} displaysHeld={!s.serverLink}
-          onDisplay={(i) => { s.switchDisplay(i); focusScreen(); }}
-          quality={s.quality} onQuality={s.setQuality}
-          showCursor={showCursor} onShowCursor={setShowCursor}
-          keepNumbers={keepNumbers} onKeepNumbers={setKeepNumbers}
-          canInput={s.capabilities?.input} watchOnly={watchOnly} onWatchOnly={setWatchOnly}
-          canCtrlAltDel={s.capabilities?.ctrlAltDel}
-          onKeys={(combo) => { sendKeyCombo(combo, link.sendInput); focusScreen(); }}
-          onKeyboard={isTouchDevice() ? touch.toggleKeyboard : undefined} keyboardOpen={touch.keyboardOpen}
-          canFiles={s.capabilities?.file_transfer} filesOpen={showFiles} onFiles={() => {
-            // The dialog is outside the session, so full screen would hide it.
-            if (full.on) full.toggle();
-            setShowFiles(true);
-          }}
-          canClipboard={clipboardOn} clipboardOpen={showClipboard} clipboardPending={clipboard.pendingWrite}
-          onClipboard={() => setShowClipboard(v => !v)}
-          canAudio={audioOn} audioMuted={audio.muted} audioBlocked={audio.blocked} onAudio={audio.toggle}
-          windowControls={onBar && !full.on ? windowControls : undefined}
-          isFullscreen={full.on} onFullscreen={full.toggle}
-          onDisconnect={end}
-        />
+        canHost ? <SessionBar {...bar} />
+          : <PhoneBar {...bar} onBack={onBack} modifiers={touch.modifiers} onModifier={touch.toggleModifier} onKey={touch.pressKey} />
       )}
       {/* Off-screen field the phone's keyboard types into; see useTouchInput. */}
       <textarea
@@ -276,7 +306,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
       <div data-testid="viewer-stage" style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', background: '#000' }}>
         {/* Scrolls only for a picture in its original size that does not fit. */}
         <div data-testid="viewer-scroll" style={{ position: 'absolute', inset: 0, display: 'flex', overflow: original ? 'auto' : 'hidden' }}>
-        <div style={{ position: 'relative', flex: 'none', margin: 'auto', width: original?.width ?? '100%', height: original?.height ?? '100%' }}>
+        <div style={{ position: 'relative', flex: 'none', margin: 'auto', width: original?.width ?? '100%', height: original?.height ?? '100%', ...(touch.zoom.scale > 1 ? { transformOrigin: '0 0', transform: `translate(${touch.zoom.x}px, ${touch.zoom.y}px) scale(${touch.zoom.scale})` } : {}) }}>
         <video
           ref={videoRef}
           autoPlay
@@ -316,11 +346,14 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
         />
         {last.picture}
         {showCursor && link.cursor && videoRef.current && (() => {
-          const box = videoRef.current.getBoundingClientRect();
+          // Drawn inside the zoomed box, so in its own measure.
+          const zoomed = touch.zoom.scale;
+          const seen = videoRef.current.getBoundingClientRect();
+          const box = new DOMRect(0, 0, seen.width / zoomed, seen.height / zoomed);
           const shape = pictureShape(videoRef.current, box, stretched);
           const p = normToPx(link.cursor.x, link.cursor.y, box, shape.width, shape.height);
           return p ? (
-            <svg width="20" height="20" viewBox="0 0 24 24" style={{ position: 'absolute', left: p.left, top: p.top,
+            <svg width="20" height="20" viewBox="0 0 24 24" style={{ position: 'absolute', left: p.left, top: p.top, transformOrigin: '0 0', transform: `scale(${1 / zoomed})`,
               pointerEvents: 'none', zIndex: 6,
               filter: 'drop-shadow(0 1px 1px rgba(0,0,0,0.7))' }}>
               <path d="M3 2 L3 20 L8 15 L11 21 L14 20 L11 14 L18 14 Z" fill="#fff" stroke="#000" strokeWidth="1.5" />
@@ -339,12 +372,13 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
             // The backend reads the system clipboard; on Android the webview
             // may, behind its own confirmation.
             canReadOnRequest={clipboard.access === 'granted' || typeof navigator.clipboard?.readText === 'function'}
-            style={{ position: 'absolute', top: 12, right: 12 }}
+            style={canHost ? { position: 'absolute', top: 12, right: 12 } : { position: 'absolute', inset: 'auto 8px 8px', width: 'auto', maxHeight: 'calc(100% - 16px)', overflow: 'auto' }}
           />
         )}
         {full.on && (
           <FullscreenPill t={t} name={name} barOpen={full.barOpen} onBar={full.toggleBar} onLeave={full.toggle} />
         )}
+        {!canHost && canInput && <TouchHint />}
         {!connected && (
           <SessionNotice
             t={t} name={name} waiting={s.waiting} takenBy={s.takenBy} idledOut={s.idledOut}

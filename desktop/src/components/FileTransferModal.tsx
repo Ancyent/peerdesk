@@ -2,6 +2,7 @@ import { useState, useEffect, useId, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, styleOnce } from '@pd/ui';
+import { canHost } from '../lib/platform';
 import { DialogHeader } from './DialogHeader';
 
 const VISUALLY_HIDDEN: CSSProperties = {
@@ -162,12 +163,13 @@ export function FileTransferModal({ ftChannel, onClose }: Props) {
         onClose={onClose}
       />
       <div style={{ display: 'flex', flexDirection: 'column', maxHeight: '60vh' }}>
-        <div role="tablist" style={{ display: 'flex', borderBottom: '1px solid var(--border-dim)' }}>
+        {/* No host sends files yet, and a phone could not save them this way. */}
+        {canHost && <div role="tablist" style={{ display: 'flex', borderBottom: '1px solid var(--border-dim)' }}>
           <button type="button" role="tab" aria-selected={tab === 'send'} data-pd-ft-tab style={tabBtn('send')} onClick={() => setTab('send')}>{t('viewer:fileTransfer.send')}</button>
           <button type="button" role="tab" aria-selected={tab === 'receive'} data-pd-ft-tab style={tabBtn('receive')} onClick={() => setTab('receive')}>{t('viewer:fileTransfer.receive')}</button>
-        </div>
+        </div>}
 
-        <div role="tabpanel" style={{ flex: 1, overflow: 'auto', padding: '16px 0 0' }}>
+        <div role={canHost ? 'tabpanel' : undefined} style={{ flex: 1, overflow: 'auto', padding: '16px 0 0' }}>
           {tab === 'send' && (
             <>
               {/* The input is visually hidden but stays in the tab order (a

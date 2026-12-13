@@ -118,8 +118,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 export type SessionState = 'connecting' | 'negotiating' | 'connected' | 'error';
 
+/** What was typed before the session was opened. */
+export interface SessionStart { password: string; remember: boolean }
+
 export interface Session {
   id: string;
+  start?: SessionStart;
   state: SessionState;
   error?: string;
 }

@@ -1,10 +1,12 @@
 // The local clipboard for the desktop viewer's clipboard sync: the system
 // clipboard through the Tauri backend (src-tauri/src/clipboard.rs), which
 // needs no focus, gesture or prompt, so sync runs both ways on its own.
-// Where the backend has no clipboard (Android) it falls back to the webview's
-// Clipboard API, i.e. the same manual flow as a browser without permission.
+// On a phone the app around the page has it (src/phone/shell.ts). Without either
+// it falls back to the webview's Clipboard API, i.e. the same manual flow as a
+// browser without permission.
 import { invoke } from '@tauri-apps/api/core';
 import { browserClipboard, type LocalClipboard, type ReadAccess } from '@pd/clipboard';
+import { phoneShell } from '../phone/shell';
 
 let nativeProbe: Promise<boolean> | null = null;
 
@@ -23,10 +25,14 @@ export function resetDesktopClipboardProbe() {
 
 export const desktopClipboard: LocalClipboard = {
   async readText() {
+    const phone = phoneShell();
+    if (phone) return phone.paste();
     if (await native()) return invoke<string>('clipboard_read_text');
     return browserClipboard.readText();
   },
   async writeText(text: string) {
+    const phone = phoneShell();
+    if (phone) { phone.copy(text); return; }
     if (await native()) {
       await invoke('clipboard_write_text', { text });
       return;
@@ -34,7 +40,7 @@ export const desktopClipboard: LocalClipboard = {
     return browserClipboard.writeText(text);
   },
   async readAccess(): Promise<ReadAccess> {
-    if (await native()) return 'granted';
+    if (phoneShell() || await native()) return 'granted';
     return browserClipboard.readAccess();
   },
 };
