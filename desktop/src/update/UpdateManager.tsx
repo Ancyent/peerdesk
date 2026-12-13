@@ -21,6 +21,10 @@ interface UpdateValue {
   current: string; latest: string | null; notes: string;
   status: Status; progress: number; available: boolean;
   promptOpen: boolean; isAndroid: boolean;
+  /** A check got an answer since the app started. */
+  checked: boolean;
+  /** The last try to install did not work. */
+  installFailed: boolean;
   check: (manual?: boolean) => Promise<void>;
   install: () => Promise<void>;
   openDownloadPage: () => Promise<void>;
@@ -50,6 +54,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const [notes, setNotes] = useState('');
   const [status, setStatus] = useState<Status>('idle');
   const [progress, setProgress] = useState(0);
+  const [checked, setChecked] = useState(false);
+  const [installFailed, setInstallFailed] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [skipVersion, setSkipVersion] = useState('');
   const [snoozeUntil, setSnoozeUntil] = useState<number | null>(null);
@@ -91,6 +97,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       if (info) { setLatest(info.version); setNotes(info.notes || ''); }
       else { setLatest(null); setNotes(''); }
       setDismissed(false);
+      setInstallFailed(false);
+      setChecked(true);
       setStatus('idle');
     } catch {
       setStatus('error'); // no server / offline / old server without the endpoint — never crash
@@ -112,9 +120,9 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
 
   const install = useCallback(async () => {
     if (isAndroid) return;
-    setStatus('downloading'); setProgress(0);
+    setStatus('downloading'); setProgress(0); setInstallFailed(false);
     try { await invoke('download_and_install_update'); /* app relaunches */ }
-    catch { setStatus('error'); }
+    catch { setStatus('idle'); setInstallFailed(true); }
   }, []);
 
   const openDownloadPage = useCallback(async () => {
@@ -139,7 +147,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }));
 
   const value: UpdateValue = {
-    current, latest, notes, status, progress, available, promptOpen, isAndroid,
+    current, latest, notes, status, progress, available, promptOpen, isAndroid, checked, installFailed,
     check, install, openDownloadPage, snooze, skip, dismiss,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

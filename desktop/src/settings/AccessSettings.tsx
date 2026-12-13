@@ -1,113 +1,122 @@
+import { useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
-import type { AgentStatus, AppSettings } from '../types';
+import { Button, useNotify } from '@pd/ui';
+import type { AgentStatus, AppSettings, PermissionProfile, PermissionToggles } from '../types';
 import { Toggle } from '../components/Toggle';
-import { RadioGroup } from '../components/RadioGroup';
-import { SectionTitle } from '../components/SectionTitle';
-import { PermanentPassword } from './PermanentPassword';
+import { OwnPasswordDialog, ServicePasswordDialog, useConfirmPasswordReset } from './OwnPassword';
+import { PermissionTable, asks, profileInUseFor, type TableRow } from './PermissionTable';
+import { Group, ROW_BUTTON, Row, SwitchRow } from './ui';
 
-interface Props {
+export interface PageProps {
   settings: AppSettings;
   updateSetting: <K extends keyof AppSettings>(k: K, v: AppSettings[K]) => void;
-  /** Set when the Windows service hosts this machine: it does not read these
-   *  per-user settings, so none are offered. */
-  managedByService?: AgentStatus['managed_by_service'];
-  /** Generated password shown on the home screen, if that one is in use. */
-  password?: AgentStatus['password'];
-  passwordSet?: AgentStatus['password_set'];
-  /** Called after a new permanent password was applied. */
-  onPasswordChanged?: () => void;
+  status: AgentStatus;
 }
 
-export function AccessSettings({
-  settings, updateSetting, managedByService = null, password = null, passwordSet = null, onPasswordChanged,
-}: Props) {
-  const { t } = useTranslation('settings');
+/** One permission in both profiles. The attended one lives in
+ *  `attended_permissions`; the unattended one is the flat `allow_*` keys (see
+ *  `AppSettings` in agent/src/config.rs). */
+export function permissionRow(
+  key: keyof PermissionToggles, label: string, note: string | undefined,
+  { settings, updateSetting }: Pick<PageProps, 'settings' | 'updateSetting'>,
+): TableRow {
+  return {
+    label, note,
+    value: (p: PermissionProfile) => (p === 'unattended' ? settings[key] : settings.attended_permissions[key]),
+    set: (p, v) => (p === 'unattended'
+      ? updateSetting(key, v)
+      : updateSetting('attended_permissions', { ...settings.attended_permissions, [key]: v })),
+  };
+}
 
-  const MODES = [
-    { value: 'full' as const, label: t('settings:access.modes.full.label'), desc: t('settings:access.modes.full.desc') },
-    { value: 'view_only' as const, label: t('settings:access.modes.viewOnly.label'), desc: t('settings:access.modes.viewOnly.desc') },
-    { value: 'no_incoming' as const, label: t('settings:access.modes.noIncoming.label'), desc: t('settings:access.modes.noIncoming.desc') },
-  ];
+const MINUTES = [5, 10, 15, 30, 60];
 
-  const title = <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 20 }}>{t('settings:access.title')}</div>;
+export function AccessSettings({ settings, updateSetting, status, onPasswordChanged }: PageProps & { onPasswordChanged: () => void }) {
+  const { t } = useTranslation(['settings', 'home', 'notify']);
+  const { notify } = useNotify();
+  const [dialog, setDialog] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const confirmReset = useConfirmPasswordReset(status);
 
-  const unattended = (
-    <div>
-      <SectionTitle>{t('settings:access.sectionUnattendedAccess')}</SectionTitle>
-      <PermanentPassword
-        visiblePassword={password}
-        passwordSet={passwordSet}
-        managedByService={managedByService}
-        onChanged={onPasswordChanged}
-      />
-    </div>
-  );
-
-  // Drawn by this app whoever hosts the machine, the service included.
-  const hostBar = (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border-dim)' }}>
-      <div>
-        <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:access.hostBar.label')}</div>
-        <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{t('settings:access.hostBar.desc')}</div>
-      </div>
-      <Toggle label={t('settings:access.hostBar.label')} value={settings.show_host_bar} onChange={v => updateSetting('show_host_bar', v)} />
-    </div>
-  );
-
-  if (managedByService) {
+  if (status.managed_by_service) {
     return (
-      <div style={{ padding: '20px 24px' }}>
-        {title}
-        <div style={{ fontSize: 12, color: 'var(--text-2)', padding: '10px 0', marginBottom: 10 }}>{t('home:serviceManaged')}</div>
-        <div style={{ marginBottom: 20 }}>{hostBar}</div>
-        {unattended}
-      </div>
+      <>
+        <p data-pd-set-note>{t('settings:access.managed')}</p>
+        <Group>
+          <Row strong label={t('settings:password.title')} note={t('settings:password.byAdministrator')}>
+            <Button variant="secondary" style={ROW_BUTTON} onClick={() => setDialog(true)}>{t('settings:password.howTo')}</Button>
+          </Row>
+        </Group>
+        {dialog && <ServicePasswordDialog onClose={() => setDialog(false)} />}
+      </>
     );
   }
 
+  const isSet = status.password_set === true && !status.password;
+  const asking = asks(settings, 'unattended');
+  const minutes = settings.auto_disconnect_minutes;
+  const row = (key: keyof PermissionToggles, label: string, note?: string) => permissionRow(key, label, note, { settings, updateSetting });
+
+  const backToTemporary = async () => {
+    if (!(await confirmReset())) return;
+    setResetting(true);
+    try {
+      await invoke('reset_password');
+      notify.success(t('settings:password.temporaryNow'));
+      onPasswordChanged();
+    } catch (e) {
+      notify.error(t('notify:passwordResetFailed'), { detail: String(e) });
+    } finally {
+      setResetting(false);
+    }
+  };
+
   return (
-    <div style={{ padding: '20px 24px' }}>
-      {title}
+    <>
+      <Group title={t('settings:access.title')} note={t('settings:access.note')}>
+        <PermissionTable
+          first={t('settings:access.allow')} settings={settings} inUse={profileInUseFor(status.password, status.password_set)}
+          rows={[
+            row('allow_keyboard_mouse', t('settings:access.input')),
+            row('allow_clipboard', t('settings:access.clipboard')),
+            row('allow_file_transfer', t('settings:access.files')),
+            row('allow_audio', t('settings:access.sound')),
+          ]}
+        />
+      </Group>
+      {settings.access_mode !== 'full' && (
+        <p data-pd-set-note>{t(settings.access_mode === 'view_only' ? 'settings:access.onlyWatch' : 'settings:access.off')}</p>
+      )}
 
-      <RadioGroup
-        label={t('settings:access.sectionAccessMode')}
-        value={settings.access_mode}
-        options={MODES}
-        onChange={v => updateSetting('access_mode', v)}
-      />
+      <Group>
+        <Row
+          strong label={t('settings:password.title')}
+          note={t(!isSet ? 'settings:password.notSet' : asking ? 'settings:password.setAsks' : 'settings:password.setOpen')}
+        >
+          {isSet && <Button variant="ghost" loading={resetting} style={ROW_BUTTON} onClick={backToTemporary}>{t('settings:password.stop')}</Button>}
+          <Button variant="secondary" style={ROW_BUTTON} onClick={() => setDialog(true)}>{t(isSet ? 'settings:password.changeDots' : 'settings:password.setDots')}</Button>
+        </Row>
+        <SwitchRow
+          label={t('settings:access.lock')} note={t('settings:access.lockNote')}
+          value={settings.lock_screen_after_session} onChange={v => updateSetting('lock_screen_after_session', v)}
+        />
+        <Row label={t('settings:access.idle')} note={t('settings:access.idleNote')}>
+          {minutes !== null && (
+            <select data-pd-select aria-label={t('settings:access.idleAfter')} value={minutes} onChange={e => updateSetting('auto_disconnect_minutes', Number(e.target.value))}>
+              {[...new Set([...MINUTES, minutes])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{t('settings:access.minutes', { n })}</option>)}
+            </select>
+          )}
+          <Toggle label={t('settings:access.idle')} value={minutes !== null} onChange={v => updateSetting('auto_disconnect_minutes', v ? 30 : null)} />
+        </Row>
+      </Group>
 
-      <div style={{ marginBottom: 20 }}>
-        <SectionTitle>{t('settings:access.sectionIncomingRequests')}</SectionTitle>
-        {([
-          { key: 'show_approval_dialog' as const, label: t('settings:access.showApprovalDialog.label'), desc: t('settings:access.showApprovalDialog.desc') },
-          { key: 'lock_screen_after_session' as const, label: t('settings:access.lockScreenAfterSession.label'), desc: '' },
-        ] as const).map(item => (
-          <div key={item.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border-dim)' }}>
-            <div>
-              <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{item.label}</div>
-              {item.desc && <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{item.desc}</div>}
-            </div>
-            <Toggle label={item.label} value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
-          </div>
-        ))}
-        {hostBar}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0' }}>
-          <div>
-            <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:access.autoDisconnect.label')}</div>
-            <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{t('settings:access.autoDisconnect.desc')}</div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {settings.auto_disconnect_minutes !== null && (
-              <select aria-label={t('settings:access.autoDisconnect.label')} value={settings.auto_disconnect_minutes ?? 10} onChange={e => updateSetting('auto_disconnect_minutes', Number(e.target.value))} style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 5, padding: '3px 6px', fontSize: 11, color: 'var(--text-1)' }}>
-                {[5, 10, 15, 30].map(n => <option key={n} value={n}>{t('settings:access.autoDisconnect.minutes', { n })}</option>)}
-              </select>
-            )}
-            <Toggle label={t('settings:access.autoDisconnect.label')} value={settings.auto_disconnect_minutes !== null} onChange={v => updateSetting('auto_disconnect_minutes', v ? 10 : null)} />
-          </div>
-        </div>
-      </div>
-
-      {unattended}
-    </div>
+      {dialog && (
+        <OwnPasswordDialog
+          isSet={isSet} asking={asking} onClose={() => setDialog(false)}
+          onSaved={ask => { setDialog(false); updateSetting('ask_with_own_password', ask); onPasswordChanged(); }}
+        />
+      )}
+    </>
   );
 }

@@ -32,12 +32,15 @@ vi.mock('@tauri-apps/api/window', () => ({
 }));
 
 import { CALL_TIMEOUT_MS, sessionOf, useMainWindow, useServeSessions, type Services, type Shared } from './bridge';
+import { DEFAULT_PREFS, sessionPrefs } from './prefs';
+import { DEFAULT_SETTINGS } from '../types';
+import { PRESETS } from '@pd/viewer';
 import { SessionWindow } from './SessionWindow';
 
 const SHARED: Shared = {
   user: { id: '1', email: 'ana@example.com', name: 'Ana' } as Shared['user'], accessToken: 'a',
   machines: [{ id: 'm', peer_id: '987654321', name: 'Reception PC', is_online: true, has_saved_password: true }] as unknown as Shared['machines'],
-  signalingUrl: 'ws://server.example/ws', language: 'en', toolbarPosition: 'top',
+  signalingUrl: 'ws://server.example/ws', language: 'en', toolbarPosition: 'top', prefs: DEFAULT_PREFS,
 };
 const services = {
   ensureFreshToken: vi.fn(async () => 'fresh'), connectTicket: vi.fn(async () => 'ticket'), iceServers: vi.fn(async () => []),
@@ -157,5 +160,14 @@ describe('the window itself', () => {
     await mount(<Main shared={{ ...SHARED, language: 'ro' }} />);
     await mount(<SessionWindow peerId="987654321" />);
     expect(i18n.language).toBe('ro');
+  });
+});
+
+describe('what a session starts with', () => {
+  it('follows the settings, and a value it does not know reads as the default', () => {
+    expect(sessionPrefs(DEFAULT_SETTINGS)).toEqual(DEFAULT_PREFS);
+    const set = { ...DEFAULT_SETTINGS, image_quality: 'best', view_mode: 'stretch', open_sessions_full_screen: true, play_sound: false };
+    expect(sessionPrefs(set)).toEqual({ quality: PRESETS.good, viewMode: 'stretch', fullScreen: true, sound: false });
+    expect(sessionPrefs({ ...DEFAULT_SETTINGS, image_quality: 'ultra', view_mode: '' })).toEqual(DEFAULT_PREFS);
   });
 });

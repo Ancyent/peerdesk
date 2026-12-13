@@ -25,13 +25,15 @@
     "upToDate": "la zi"
   },
   "updateDialog": {
-    "title": "Actualizare disponibilă",
-    "body": "Ești pe v{{current}}. v{{latest}} este disponibilă.",
+    "title": "O versiune nouă e gata",
+    "body": "Ai {{current}}. Instalarea versiunii {{latest}} durează cam un minut: sesiunile deschise se închid, iar aplicația se redeschide singură.",
+    "notes": "Ce s-a schimbat",
     "yes": "Actualizează acum",
-    "no": "Nu acum",
-    "later": "Amintește-mi mai târziu",
-    "skip": "Omite această versiune",
-    "downloading": "Se descarcă actualizarea… {{percent}}%",
-    "installing": "Se instalează — aplicația va reporni"
+    "again": "Încearcă din nou",
+    "later": "Mai târziu",
+    "skip": "Sari peste ea",
+    "failed": "Actualizarea nu s-a putut instala. Nu s-a schimbat nimic.",
+    "downloading": "Se descarcă… {{percent}}%",
+    "installing": "Se instalează. Aplicația se redeschide singură."
   }
 }

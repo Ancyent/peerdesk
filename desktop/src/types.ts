@@ -48,6 +48,9 @@ export interface AppSettings {
   settings_version?: number;
   access_mode: 'full' | 'view_only' | 'no_incoming';
   show_approval_dialog: boolean;
+  /// The same question for the own password. Absent until decided: then
+  /// `show_approval_dialog` speaks for both (`asks` in PermissionTable.tsx).
+  ask_with_own_password?: boolean | null;
   auto_disconnect_minutes: number | null;
   lock_screen_after_session: boolean;
   allow_keyboard_mouse: boolean;
@@ -75,6 +78,9 @@ export interface AppSettings {
   toolbar_position: string;
   /// The small bar on top of everything while someone is connected here.
   show_host_bar: boolean;
+  /// For the sessions opened from here.
+  open_sessions_full_screen: boolean;
+  play_sound: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -106,6 +112,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // Mirrors `default_toolbar_position()` in agent/src/config.rs.
   toolbar_position: 'top',
   show_host_bar: true,
+  open_sessions_full_screen: false,
+  play_sound: true,
 };
 
 export type SessionState = 'connecting' | 'negotiating' | 'connected' | 'error';

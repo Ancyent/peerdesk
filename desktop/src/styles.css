@@ -183,8 +183,9 @@ body::before {
 }
 
 /* One visible focus ring for keyboard users. !important because several
-   components still set outline: none inline, which would otherwise win. */
-:focus-visible {
+   components still set outline: none inline, which would otherwise win. Not
+   around a dialog that holds the focus itself: no key does anything there. */
+:focus-visible:not([role$='dialog'][tabindex='-1']) {
   outline: 2px solid var(--accent) !important;
   outline-offset: 2px;
 }

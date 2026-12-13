@@ -25,13 +25,15 @@
     "upToDate": "up to date"
   },
   "updateDialog": {
-    "title": "Update available",
-    "body": "You are on v{{current}}. v{{latest}} is available.",
+    "title": "A new version is ready",
+    "body": "You have {{current}}. Installing {{latest}} takes about a minute: open sessions close, and the app opens again by itself.",
+    "notes": "What changed",
     "yes": "Update now",
-    "no": "Not now",
-    "later": "Remind me later",
+    "again": "Try again",
+    "later": "Later",
     "skip": "Skip this version",
-    "downloading": "Downloading update… {{percent}}%",
-    "installing": "Installing — the app will restart"
+    "failed": "The update could not be installed. Nothing changed.",
+    "downloading": "Downloading… {{percent}}%",
+    "installing": "Installing. The app opens again by itself."
   }
 }

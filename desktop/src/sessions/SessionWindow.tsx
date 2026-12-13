@@ -11,6 +11,7 @@ import i18n from '../i18n';
 import type { Session, SessionState } from '../types';
 import { useMainWindow } from './bridge';
 
+const coverScreen = (on: boolean) => getCurrentWindow().setFullscreen(on);
 const notHere = () => Promise.reject(new Error('only in the main window'));
 
 /** One machine being viewed, in a window of its own. */
@@ -60,6 +61,8 @@ export function SessionWindow({ peerId }: { peerId: string }) {
                   onClose={() => { getCurrentWindow().close().catch(() => {}); }}
                   onOtherAccount={() => { services.signIn().catch(() => {}); }}
                   toolbarPosition={shared.toolbarPosition}
+                  prefs={shared.prefs}
+                  coverScreen={coverScreen}
                   windowControls={<WindowControls />}
                   hangUpRef={hangUp}
                 />

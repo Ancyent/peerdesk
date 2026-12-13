@@ -55,9 +55,9 @@ Current dev instance: **http://192.168.200.223** (user: andrei@prajina.eu).
 
 1. **Dashboard → API keys** → create a key (`pd_…`). Toggle **auto-approve** on if you want machines
    to come online without a manual approval step.
-2. **Install the desktop client** on the machine and open **Settings → Network**.
+2. **Install the desktop client** on the machine and open **Settings → Account**.
 3. Enter **Server URL** = `http://<host>` (just the host — the client adds `/api` and `/ws` itself)
-   and paste the **API key**. Click **Apply and reconnect**.
+   and paste the **API key**. Click **Save and reconnect**.
 4. The agent registers via `POST /api/machines/register` (header `X-API-Key`). It appears in the
    dashboard:
    - key has **auto-approve** → status **approved**, shows in *My Machines*.
@@ -123,7 +123,7 @@ chosen by the kind of password the host is using:
 On upgrade nothing changes: the existing permission toggles become the
 unattended profile, and the attended profile starts as a copy of them. A host
 who wants support sessions restricted switches permissions off in Settings →
-Permissions → Attended. Only a fresh install starts the attended profile
+Access, in the **Temporary password** column. Only a fresh install starts the attended profile
 restricted (keyboard/mouse and clipboard on, file transfer and terminal off).
 The agent logs the profile of every session (`session permissions`,
 with `profile=Attended|Unattended`), and the `capabilities` message names it.

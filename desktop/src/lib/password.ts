@@ -44,7 +44,7 @@ const KNOWN: readonly string[] = [
  * it is not one of the known codes (then the raw message is shown).
  */
 export function passwordErrorKey(code: string): string | null {
-  if (KNOWN.includes(code)) return `settings:access.password.errors.${code}`;
-  if (code === 'service_managed') return 'settings:access.password.errors.service_managed';
+  if (KNOWN.includes(code)) return `settings:password.errors.${code}`;
+  if (code === 'service_managed') return 'settings:password.errors.service_managed';
   return null;
 }

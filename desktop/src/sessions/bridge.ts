@@ -4,6 +4,7 @@ import { emitTo, listen } from '@tauri-apps/api/event';
 import type { useAuth } from '../auth/AuthContext';
 import type { useMachineList } from '../machines/MachinesContext';
 import type { SessionState } from '../types';
+import type { SessionPrefs } from './prefs';
 
 /* A session window has no account of its own. Two windows renewing the same
  * sign-in would invalidate each other's, so the main window keeps it, and the
@@ -25,6 +26,7 @@ export interface Shared {
   signalingUrl: string;
   language: string;
   toolbarPosition: string;
+  prefs: SessionPrefs;
 }
 
 /** What the main window does for the others. */

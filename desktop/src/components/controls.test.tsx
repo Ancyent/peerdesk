@@ -108,27 +108,33 @@ describe('UpdateDialog', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('is a labelled dialog with a labelled close button', () => {
+  it('is a labelled dialog, and no button waits for the Enter of someone typing', () => {
     update.current = base(actions());
     render(<UpdateDialog />);
     const d = dialog()!;
-    expect(document.getElementById(d.getAttribute('aria-labelledby')!)!.textContent).toBe('Update available');
-    expect(d.querySelector('button[aria-label="Close"]')).not.toBeNull();
-    expect(d.contains(document.activeElement)).toBe(true);
+    expect(document.getElementById(d.getAttribute('aria-labelledby')!)!.textContent).toBe('A new version is ready');
+    expect(document.activeElement).toBe(d);
   });
 
-  it('keeps its four choices', () => {
+  it('keeps its choices', () => {
     const a = actions();
     update.current = base(a);
     render(<UpdateDialog />);
     act(() => { button('Update now').click(); });
-    act(() => { button('Not now').click(); });
-    act(() => { button('Remind me later').click(); });
+    act(() => { button('Later').click(); });
     act(() => { button('Skip this version').click(); });
     expect(a.install).toHaveBeenCalledTimes(1);
-    expect(a.dismiss).toHaveBeenCalledTimes(1);
     expect(a.snooze).toHaveBeenCalledTimes(1);
     expect(a.skip).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when installing did not work, and offers to try again', () => {
+    const a = actions();
+    update.current = base(a, { installFailed: true });
+    render(<UpdateDialog />);
+    expect(text()).toContain('The update could not be installed. Nothing changed.');
+    act(() => { button('Try again').click(); });
+    expect(a.install).toHaveBeenCalledTimes(1);
   });
 
   it('Esc means "Not now"', () => {
@@ -144,7 +150,7 @@ describe('UpdateDialog', () => {
     update.current = base(a, { status: 'downloading', progress: 0.42 });
     render(<UpdateDialog />);
     expect(text()).toContain('42%');
-    expect(dialog()!.querySelector('button[aria-label="Close"]')).toBeNull();
+    expect(button('Later')).toBeUndefined();
     act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(a.dismiss).not.toHaveBeenCalled();
   });

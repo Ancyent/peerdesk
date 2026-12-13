@@ -174,7 +174,7 @@ Click once on the video for focus, then:
 
 Clipboard sync covers **text only** (up to 1 MB). Images and files on the
 clipboard are not synced — use File transfer for files. The host can turn it
-off in the desktop app under **Settings → Permissions → Clipboard sync**; the
+off in the desktop app under **Settings → Access → Shared clipboard**; the
 viewer then shows no clipboard button.
 
 Text the host had copied *before* you connected is never sent to you; only
@@ -403,7 +403,7 @@ chmod +x peerdesk-viewer-linux-vX.Y.Z.AppImage && ./peerdesk-viewer-linux-vX.Y.Z
 The host can send its sound (everything it plays: video, music, system
 sounds) to the viewer. It is **off by default**, for new installs and for
 hosts upgraded from an older version. Turn it on in the desktop app under
-**Settings → Permissions → Audio transmission**, separately for each profile
+**Settings → Access → Sound from this PC**, separately for each password
 (temporary password and permanent password). On a headless agent, set
 `allow_audio` (permanent-password profile) and
 `attended_permissions.allow_audio` (temporary-password profile) to `true` in

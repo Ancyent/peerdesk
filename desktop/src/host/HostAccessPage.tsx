@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Button } from '@pd/ui';
 import { useSessionStyles } from '@pd/viewer';
 import { useAgentContext, useSettingsContext } from '../context/AppContext';
+import { asks, profileInUseFor } from '../settings/PermissionTable';
 import type { AppSettings } from '../types';
 import { canControl, formatDuration, formatWhen, useNow, type PastConnection, type Visitor } from './visitor';
 
@@ -59,6 +60,9 @@ export function HostAccessPage({ visitor, onSetUp }: Props) {
 
   // The service takes its settings from the administrator, not from this app.
   const managed = status.managed_by_service !== null && status.managed_by_service !== undefined;
+  const profile = profileInUseFor(status.password, status.password_set) ?? 'attended';
+  const own = profile === 'unattended';
+  const unattended = own && !asks(settings, profile);
   const mode = MODES.find(m => m[0] === settings.access_mode) ?? MODES[0];
   const rows = (past ?? []).filter(p => !(visitor && p.outcome === 'connected' && p.at === visitor.since));
   const who = (p: { name: string | null; remote_ip: string }) => (p.name
@@ -71,7 +75,7 @@ export function HostAccessPage({ visitor, onSetUp }: Props) {
       <div>
         <h1 style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em', color: 'var(--text-1)' }}>{t('home:host.title')}</h1>
         <p style={{ marginTop: 2, color: 'var(--text-2)' }}>
-          {managed ? t('home:serviceManaged') : t(settings.show_approval_dialog ? 'home:host.noteAsks' : 'home:host.noteOpen')}
+          {t(managed ? 'home:serviceManaged' : asks(settings, profile) ? 'home:host.noteAsks' : own ? 'home:host.noteOwn' : 'home:host.noteOpen')}
         </p>
       </div>
 
@@ -128,9 +132,9 @@ export function HostAccessPage({ visitor, onSetUp }: Props) {
         <section style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
           <div style={{ flex: '1 1 280px' }}>
             <h2 style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>{t('home:host.unattended')}</h2>
-            <p style={{ color: 'var(--text-2)' }}>{t('home:host.unattendedNote')}</p>
+            <p style={{ color: 'var(--text-2)' }}>{t(unattended ? 'home:host.unattendedOn' : own ? 'home:host.unattendedAsks' : 'home:host.unattendedNote')}</p>
           </div>
-          <Button variant="secondary" onClick={onSetUp} style={{ padding: '8px 13px', fontSize: 13 }}>{t('home:host.setUp')}</Button>
+          <Button variant="secondary" onClick={onSetUp} style={{ padding: '8px 13px', fontSize: 13 }}>{t(own ? 'home:host.change' : 'home:host.setUp')}</Button>
         </section>
       )}
     </>

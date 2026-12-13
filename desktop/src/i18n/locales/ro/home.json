@@ -28,7 +28,7 @@
     "down": "Fără conexiune la {{host}}",
     "pending": "Administratorul trebuie să aprobe acest PC. Încă nu se poate conecta nimeni la el.",
     "denied": "Un administrator a respins acest PC. Nimeni nu se poate conecta la el.",
-    "none": "Niciun server setat. Adaugă unul în Setări, Rețea."
+    "none": "Niciun server setat. Adaugă unul în Setări, Cont."
   },
   "connect": {
     "title": "Conectare la o mașină",
@@ -140,7 +140,11 @@
     "accessOff": "Accesul era oprit",
     "nobodyYet": "Nu s-a conectat nimeni încă.",
     "unattended": "Conectare când nu e nimeni aici",
-    "unattendedNote": "Setează-ți propria parolă și oprește întrebarea, ca să ajungi la acest PC fără cineva lângă el.",
+    "unattendedNote": "Setează-ți propria parolă ca să ajungi la acest PC fără cineva lângă el.",
+    "noteOwn": "Cine știe ID-ul și parola ta intră fără să întrebe.",
+    "unattendedOn": "Pornit. Parola ta merge și fără cineva lângă acest PC.",
+    "unattendedAsks": "Parola ta e setată, dar cineva de aici tot trebuie să aprobe.",
+    "change": "Schimbă",
     "setUp": "Configurează"
   }
 }

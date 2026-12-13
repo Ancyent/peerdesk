@@ -7,6 +7,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { NotifyProvider } from '@pd/ui';
 import '../i18n';
 import { ViewerTab } from './ViewerTab';
+import { DEFAULT_PREFS, type SessionPrefs } from '../sessions/prefs';
+import { PRESETS } from '@pd/viewer';
 import type { Session } from '../types';
 
 // react-dom's act() requires this flag when @testing-library isn't in play.
@@ -44,7 +46,7 @@ vi.mock('../../../shared/viewer/usePeerLink', () => ({
       handleIceCandidate: vi.fn(),
       sendInput: sendInput.current,
       sendClipboard: (msgs: string[]) => { sendClipboard.current.push(...msgs); return true; },
-      setQuality: vi.fn(),
+      setQuality,
       getPc: () => null,
       close: vi.fn(),
       disconnect: vi.fn(),
@@ -165,10 +167,15 @@ async function reachSession(caps: Record<string, boolean> | null = { input: true
   return container!.querySelector('video')!;
 }
 
+const stageOf = (video: Element) => video.closest<HTMLElement>('[data-testid="viewer-stage"]')!;
+let prefs: Partial<SessionPrefs> = {};
+const coverScreen = vi.fn(async () => {});
+const setQuality = vi.hoisted(() => vi.fn());
+
 function tab(toolbarPosition?: string) {
   return (
     <NotifyProvider>
-      <ViewerTab session={session} signalingUrl="ws://example.invalid" onStateChange={onStateChange} onClose={onClose} onOtherAccount={() => {}} toolbarPosition={toolbarPosition} />
+      <ViewerTab session={session} signalingUrl="ws://example.invalid" onStateChange={onStateChange} onClose={onClose} onOtherAccount={() => {}} toolbarPosition={toolbarPosition} prefs={{ ...DEFAULT_PREFS, ...prefs }} coverScreen={coverScreen} />
     </NotifyProvider>
   );
 }
@@ -198,6 +205,9 @@ afterEach(() => {
   fakeLocal.writes = [];
   authState.current = { user: null, accessToken: null };
   machines.list = [];
+  prefs = {};
+  coverScreen.mockClear();
+  setQuality.mockClear();
   [machines.savedPassword, machines.savePassword, machines.forgetPassword, machines.iceServers, onStateChange, onClose].forEach(f => f.mockReset());
   vi.restoreAllMocks();
 });
@@ -471,7 +481,7 @@ describe('ViewerTab video stage', () => {
     expect(video.style.position).toBe('absolute');
     expect(video.style.width).toBe('100%');
     expect(video.style.height).toBe('100%');
-    expect(video.parentElement!.style.overflow).toBe('hidden');
+    expect(stageOf(video).style.overflow).toBe('hidden');
   });
 
   it('puts the session in fullscreen, toolbar included, not the video element', async () => {
@@ -518,7 +528,7 @@ describe('ViewerTab toolbar position', () => {
 
   it('keeps the toolbar beside the remote screen, never inside it', async () => {
     const video = await mountConnected('right');
-    const stage = video.parentElement!;
+    const stage = stageOf(video);
     expect(stage.contains(toolbar())).toBe(false);
     expect(toolbar().parentElement).toBe(sessionEl());
     // The stage gives way in both directions, so a side bar does not push it
@@ -550,7 +560,7 @@ describe('ViewerTab toolbar position', () => {
     act(() => { button('Keep the numbers on screen')!.click(); });
     const stats = container!.querySelector('[data-testid="stats-overlay"]');
     expect(stats).not.toBeNull();
-    expect(video.parentElement!.contains(stats)).toBe(true);
+    expect(stageOf(video).contains(stats)).toBe(true);
   });
 });
 
@@ -807,5 +817,86 @@ describe('ViewerTab host audio', () => {
     await flush();
     expect(audioEl().muted).toBe(false);
     expect(container!.querySelector('[data-role="audio-blocked-dot"]')).toBeNull();
+  });
+});
+
+describe('ViewerTab with the preferences of this device', () => {
+  const BOX = { left: 0, top: 0, right: 1000, bottom: 500, width: 1000, height: 500, x: 0, y: 0, toJSON() {} };
+  const show = async (video: HTMLVideoElement, width: number, height: number) => {
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: width });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: height });
+    video.getBoundingClientRect = () => BOX as DOMRect;
+    await act(async () => { video.dispatchEvent(new Event('resize')); });
+  };
+  const point = (video: HTMLVideoElement, clientX: number, clientY: number) => {
+    act(() => { video.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX, clientY })); });
+    return sendInput.current.mock.calls.filter(c => c[0].type === 'mouse_move').pop()![0];
+  };
+
+  it('starts with the chosen picture', async () => {
+    prefs = { quality: PRESETS.reaction };
+    await reachSession();
+    expect(setQuality).toHaveBeenCalledWith(PRESETS.reaction);
+  });
+
+  it('stretched, the pointer is measured against the whole box', async () => {
+    const video = await reachSession();
+    await show(video, 500, 500);
+    expect(point(video, 250, 250)).toMatchObject({ x: 0, y: 0.5 });
+    prefs = { viewMode: 'stretch' };
+    act(() => { root!.render(tab()); });
+    expect(video.style.objectFit).toBe('fill');
+    expect(point(video, 250, 250)).toMatchObject({ x: 0.25, y: 0.5 });
+  });
+
+  it('in its original size the picture scrolls, and typing does not move it', async () => {
+    prefs = { viewMode: 'original' };
+    const video = await reachSession();
+    await show(video, 2560, 1440);
+    expect(video.parentElement!.style.width).toBe('2560px');
+    expect(container!.querySelector<HTMLElement>('[data-testid="viewer-scroll"]')!.style.overflow).toBe('auto');
+    const focus = vi.spyOn(video, 'focus');
+    act(() => { video.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it('is as large as the other screen, not as the picture that was sent of it', async () => {
+    prefs = { viewMode: 'original' };
+    const video = await reachSession();
+    const screen = { width: 2560, height: 1440, is_primary: true };
+    await signal({ type: 'display_list', displays: [{ index: 0, ...screen }] });
+    await show(video, 1280, 720);
+    expect(video.parentElement!.style.width).toBe('2560px');
+    // Another screen's picture, until the one that was asked for comes.
+    await show(video, 1024, 1280);
+    expect(video.parentElement!.style.width).toBe('1024px');
+  });
+
+  it('opens in full screen through the window when the page may not, and leaves the same way', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', { configurable: true, value: () => Promise.reject(new TypeError('no click')) });
+    onTestFinished(() => { delete (HTMLElement.prototype as { requestFullscreen?: unknown }).requestFullscreen; });
+    prefs = { fullScreen: true };
+    await reachSession();
+    expect(coverScreen).toHaveBeenLastCalledWith(true);
+    expect(container!.querySelector('[data-testid="fullscreen-pill"]')).not.toBeNull();
+    await act(async () => { button('Leave full screen')!.click(); });
+    expect(coverScreen).toHaveBeenLastCalledWith(false);
+    expect(container!.querySelector('[data-testid="fullscreen-pill"]')).toBeNull();
+    // A link that comes back does not bring it along.
+    await act(async () => { linkEvent.current('lost'); });
+    await act(async () => { linkEvent.current('up'); });
+    expect(coverScreen).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays in its window otherwise', async () => {
+    await reachSession();
+    expect(coverScreen).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sound off until it is asked for', async () => {
+    fakeAudioStream.current = new MediaStream();
+    prefs = { sound: false };
+    await reachSession({ input: true, file_transfer: true, terminal: true, audio: true });
+    expect(container!.querySelector('[data-role="audio-button"]')!.getAttribute('aria-pressed')).toBe('false');
   });
 });

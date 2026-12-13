@@ -1,103 +1,130 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { getVersion } from '@tauri-apps/api/app';
 import { useTranslation } from 'react-i18next';
-import { useAgentContext } from '../context/AppContext';
+import { Button, Input, useNotify } from '@pd/ui';
 import { useAuth } from '../auth/AuthContext';
-import { Button, useNotify } from '@pd/ui';
-import { useConfirmPasswordReset } from './PermanentPassword';
-import { SectionTitle } from '../components/SectionTitle';
-import { CopyButton } from '../components/CopyButton';
-import { COMPACT_BUTTON } from '../components/buttonSizes';
+import { useAgentContext } from '../context/AppContext';
+import { Icon } from '../components/home/Icon';
+import { canHost } from '../lib/platform';
+import { Group, ROW_BUTTON, Row } from './ui';
 
-export function AccountSettings() {
-  const { status } = useAgentContext();
+export function AccountSettings({ onSignIn }: { onSignIn: () => void }) {
+  const { status, start } = useAgentContext();
   const { user, signOut } = useAuth();
   const { t } = useTranslation('settings');
   const { notify } = useNotify();
-  const [newPwd, setNewPwd] = useState<string | null>(null);
-  const [resetting, setResetting] = useState(false);
-  const [version, setVersion] = useState<string | null>(null);
-  const confirmReset = useConfirmPasswordReset(status);
+  const urlId = useId();
+  const keyId = useId();
+  const [serverUrl, setServerUrl] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [showKey, setShowKey] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // The server this machine runs with, or the one last applied from here.
+  // Null until the first status poll reports it.
+  const [savedUrl, setSavedUrl] = useState<string | null>(null);
+  const synced = useRef(false);
 
+  // Once: a later poll must not undo what is being typed.
   useEffect(() => {
-    getVersion().then(setVersion).catch(() => setVersion(null));
-  }, []);
+    if (synced.current || status.server_url === null) return;
+    synced.current = true;
+    setServerUrl(status.server_url);
+    setSavedUrl(status.server_url);
+  }, [status.server_url]);
 
-  const handleReset = async () => {
-    if (!(await confirmReset())) return;
-    setResetting(true);
+  const apply = async (url: string): Promise<boolean> => {
+    setBusy(true);
     try {
-      setNewPwd(await invoke<string>('reset_password'));
+      await invoke('apply_config_link', { url });
+      notify.success(t('settings:account.applied'));
+      // apply_config_link stops the agent; restart it so it registers with
+      // the new server/key.
+      setTimeout(() => { void start(); }, 1500);
+      return true;
     } catch (e) {
-      notify.error(t('notify:passwordResetFailed'), { detail: String(e) });
+      notify.error(t('settings:account.applyFailed'), { detail: String(e) });
+      return false;
     } finally {
-      setResetting(false);
+      setBusy(false);
     }
   };
 
+  const save = async () => {
+    const url = `peerdesk://setup?server=${encodeURIComponent(serverUrl)}&api_key=${encodeURIComponent(apiKey)}`;
+    if (!(await apply(url))) return;
+    // Now saved: the key goes back to "saved, not shown".
+    setSavedUrl(serverUrl);
+    setApiKey('');
+  };
+
+  const paste = async () => {
+    let text: string;
+    try {
+      text = (await navigator.clipboard.readText()).trim();
+    } catch (e) {
+      notify.error(t('settings:account.clipboardFailed'), { detail: String(e) });
+      return;
+    }
+    if (!text.startsWith('peerdesk://')) { notify.error(t('settings:account.noLink')); return; }
+    if (!(await apply(text))) return;
+    const server = new URLSearchParams(text.slice(text.indexOf('?') + 1)).get('server');
+    if (server) { setServerUrl(server); setSavedUrl(server); }
+    setApiKey('');
+  };
+
+  // Edits are lost when another page is opened, so say when there are some.
+  // The saved key is never shown: any typed key is a change.
+  const dirty = savedUrl !== null && (serverUrl !== savedUrl || apiKey !== '');
+  const host = status.server_url?.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const keySaved = status.approval_status !== 'standalone';
+
   return (
-    <div style={{ padding: '20px 24px' }}>
-      <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 20 }}>{t('settings:account.title')}</div>
-
-      {user && (
-        <div style={{ marginBottom: 20 }}>
-          <SectionTitle>{t('settings:account.sectionSignedIn')}</SectionTitle>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0' }}>
-            <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: 'var(--text-1)', overflowWrap: 'anywhere' }}>
-              {user.name ? `${user.name} (${user.email})` : user.email}
-            </div>
-            <Button variant="secondary" onClick={signOut} style={COMPACT_BUTTON}>{t('settings:account.signOut')}</Button>
-          </div>
-        </div>
-      )}
-
-      <SectionTitle>{t('settings:account.sectionDeviceInfo')}</SectionTitle>
-
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border-dim)' }}>
-        <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('settings:account.peerIdLabel')}</div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ fontSize: 12, color: 'var(--accent)', fontFamily: 'monospace' }}>
-            {status.peer_id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')}
-          </div>
-          <CopyButton text={status.peer_id} label={t('settings:account.copy')} style={COMPACT_BUTTON} />
-        </div>
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--border-dim)' }}>
-        <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('settings:account.platformLabel')}</div>
-        <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{navigator.platform || t('settings:account.platformUnknown')}</div>
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0' }}>
-        <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('settings:account.agentVersionLabel')}</div>
-        <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{version ? `v${version}` : '—'}</div>
-      </div>
-
-      <div style={{ marginTop: 20 }}>
-        <SectionTitle>{t('settings:account.sectionPassword')}</SectionTitle>
-        {status.managed_by_service ? (
-          <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('home:serviceManaged')}</div>
+    <>
+      <Group>
+        {user ? (
+          <Row strong label={user.name || user.email} note={[user.name && user.email, host && t('settings:account.signedInTo', { host })].filter(Boolean).join(' · ')}>
+            <Button variant="secondary" style={ROW_BUTTON} onClick={signOut}>{t('settings:account.signOut')}</Button>
+          </Row>
         ) : (
-          <Button variant="secondary" loading={resetting} onClick={handleReset}>
-            {t('settings:account.generatePassword')}
-          </Button>
+          <Row strong label={t('settings:account.signedOut')} note={t('settings:account.signedOutNote')}>
+            <Button style={ROW_BUTTON} onClick={onSignIn}>{t('settings:account.signIn')}</Button>
+          </Row>
         )}
-        {newPwd && (
-          <div style={{ marginTop: 12, background: 'color-mix(in srgb, var(--accent) 12%, transparent)', border: '1px solid var(--accent)', borderRadius: 6, padding: 12 }}>
-            <div style={{ fontSize: 10, color: 'var(--text-2)', marginBottom: 6 }}>{t('settings:account.newPasswordHint')}</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <code style={{ flex: 1, fontSize: 13, color: 'var(--accent)', fontFamily: 'monospace' }}>{newPwd}</code>
-              <CopyButton
-                text={newPwd}
-                label={t('settings:account.copyAndClose')}
-                variant="primary"
-                style={COMPACT_BUTTON}
-                feedback="toast"
-                onCopied={() => setNewPwd(null)}
-              />
-            </div>
+      </Group>
+
+      {/* The phone app knows its server from the start. */}
+      {canHost && status.managed_by_service && (
+        <Group title={t('settings:account.server')} note={t('settings:account.serverManaged')}>
+          <Row label={t('settings:account.address')}><span data-pd-set-value>{status.server_url ?? '–'}</span></Row>
+        </Group>
+      )}
+      {canHost && !status.managed_by_service && <Group title={t('settings:account.server')} note={t('settings:account.serverNote')}>
+        <div data-pd-set-field>
+          <label htmlFor={urlId}>{t('settings:account.address')}</label>
+          <div><Input id={urlId} value={serverUrl} onChange={setServerUrl} placeholder="https://desk.example.com" /></div>
+        </div>
+        <div data-pd-set-field>
+          <label htmlFor={keyId}>{t('settings:account.apiKey')}</label>
+          <div>
+            <Input
+              id={keyId} type={showKey ? 'text' : 'password'} value={apiKey} onChange={setApiKey} autoComplete="off"
+              placeholder={t(keySaved ? 'settings:account.keySaved' : 'settings:account.keyNone')}
+            />
           </div>
-        )}
-      </div>
-    </div>
+          <Button
+            variant="icon" onClick={() => setShowKey(v => !v)} aria-pressed={showKey}
+            title={t('settings:account.showKey')} aria-label={t('settings:account.showKey')}
+          >
+            <Icon name={showKey ? 'eyeOff' : 'eye'} size={16} />
+          </Button>
+        </div>
+        <Row label={dirty ? <span data-testid="network-unsaved" style={{ color: 'var(--yellow)' }}>{t('settings:account.unsaved')}</span> : ''}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginLeft: 'auto' }}>
+            <Button variant="secondary" style={ROW_BUTTON} disabled={busy} onClick={paste}>{t('settings:account.pasteLink')}</Button>
+            <Button style={ROW_BUTTON} loading={busy} disabled={!serverUrl.trim()} onClick={save}>{t('settings:account.save')}</Button>
+          </div>
+        </Row>
+      </Group>}
+    </>
   );
 }

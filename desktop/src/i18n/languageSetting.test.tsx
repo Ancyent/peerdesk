@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import i18n, { resolveLanguage } from './index';
+import { LANGUAGE_NAMES } from './languages';
 import { DEFAULT_SETTINGS } from '../types';
 import { GeneralSettings } from '../settings/GeneralSettings';
 
@@ -81,16 +82,8 @@ describe('GeneralSettings language switcher', () => {
     const updateSetting = vi.fn();
     mount(updateSetting);
 
-    // General also has the theme picker; the language one is the select that
-    // offers Romanian.
-    const select = Array.from(container.querySelectorAll('select'))
-      .find(s => s.querySelector('option[value="ro"]')) as HTMLSelectElement;
-    expect(select).toBeTruthy();
-
-    await act(async () => {
-      select.value = 'ro';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    const choice = Array.from(container.querySelectorAll('button')).find(b => b.textContent === LANGUAGE_NAMES.ro)!;
+    await act(async () => { choice.click(); });
 
     expect(updateSetting).toHaveBeenCalledWith('language', 'ro');
     expect(i18n.language).toBe('ro');

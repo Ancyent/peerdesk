@@ -14,13 +14,74 @@ mod imp {
     use peerdesk_agent::config::{AppSettings, Config};
     use peerdesk_agent::history::{self, Entry};
     use peerdesk_agent::session_gate::{SessionGate, Visitor};
+    use peerdesk_agent::session_rules::{self, SessionRules};
     use peerdesk_agent::winservice::host_events::HostEvent;
+    use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
     use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl};
 
     /// The live session of this app's own host. Outlives each run of the host.
     #[derive(Default)]
     pub struct Sessions(pub Arc<SessionGate>);
+
+    /// What happens by itself about sessions here. Watched for as long as the
+    /// app runs, not just one run of its host: a new password or another
+    /// server starts that again, and ends the session with it.
+    pub struct Rules(pub tokio::sync::watch::Sender<SessionRules>);
+
+    pub fn follow_rules(app: &AppHandle, settings: &AppSettings, cut_off: bool) {
+        let (tx, rx) = tokio::sync::watch::channel(SessionRules::from(settings));
+        app.manage(Rules(tx));
+        let gate = Arc::clone(&app.state::<Sessions>().0);
+        tauri::async_runtime::spawn(session_rules::run(gate, rx, cut_off, session_rules::lock_screen));
+    }
+
+    /// Leaving the app under a session ends it, with nobody left to lock.
+    pub fn lock_before_leaving(app: &AppHandle) {
+        let wanted = app.try_state::<Rules>().is_some_and(|r| r.0.borrow().lock);
+        // An update comes back, and so may they.
+        if wanted && app.state::<Sessions>().0.is_active() && !update_note().exists() {
+            session_rules::lock_screen_now();
+        }
+    }
+
+    /// What the version that installed an update leaves for the next one.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Updated {
+        /// Someone was connected.
+        pub cut_off: bool,
+    }
+
+    /// An installer that was refused leaves the note behind; by then whoever
+    /// was connected is long gone.
+    const UPDATE_TAKES: Duration = Duration::from_secs(600);
+
+    fn update_note() -> PathBuf {
+        crate::update_state::state_path().with_file_name("peerdesk-updating")
+    }
+
+    pub fn before_update(app: &AppHandle) {
+        let here = app.state::<Sessions>().0.is_active();
+        if let Err(e) = std::fs::write(update_note(), if here { "visited" } else { "" }) {
+            tracing::warn!("could not leave a note for the new version: {e}");
+        }
+    }
+
+    pub fn update_failed() {
+        let _ = std::fs::remove_file(update_note());
+    }
+
+    pub fn after_update() -> Option<Updated> {
+        take_note(&update_note())
+    }
+
+    fn take_note(path: &Path) -> Option<Updated> {
+        let said = std::fs::read_to_string(path).ok()?;
+        let age = std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
+        let _ = std::fs::remove_file(path);
+        age.is_some_and(|a| a < UPDATE_TAKES).then_some(Updated { cut_off: said == "visited" })
+    }
 
     pub const BAR: &str = "hostbar";
     const BAR_SIZE: LogicalSize<f64> = LogicalSize::new(600.0, 56.0);
@@ -219,6 +280,25 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn an_update_tells_the_new_version_whom_it_cut_off_once() {
+            let dir = std::env::temp_dir().join("pd_update_note_test");
+            let _ = std::fs::create_dir_all(&dir);
+            let note = dir.join("note");
+            let _ = std::fs::remove_file(&note);
+            assert_eq!(take_note(&note), None);
+            std::fs::write(&note, "").unwrap();
+            assert_eq!(take_note(&note), Some(Updated { cut_off: false }));
+            std::fs::write(&note, "visited").unwrap();
+            assert_eq!(take_note(&note), Some(Updated { cut_off: true }));
+            assert_eq!(take_note(&note), None, "read once");
+            // An installer that was refused yesterday.
+            let f = std::fs::File::create(&note).unwrap();
+            f.set_modified(std::time::SystemTime::now() - 2 * UPDATE_TAKES).unwrap();
+            assert_eq!(take_note(&note), None);
+            assert!(!note.exists());
+        }
 
         #[test]
         fn a_bar_left_on_a_screen_that_is_gone_is_not_put_there() {

@@ -24,6 +24,7 @@ import { isAndroid } from './lib/platform';
 import { endVisitorSession, pauseVisitor, useVisitor } from './host/visitor';
 import { trayItems, useTrayMenu } from './host/trayMenu';
 import { openSessionWindow, useServeSessions } from './sessions/bridge';
+import { sessionPrefs } from './sessions/prefs';
 import { formatPeerId } from '@pd/viewer';
 import type { AppSettings, Session, SessionState } from './types';
 
@@ -112,7 +113,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
   };
   useServeSessions(IN_TABS ? [] : sessions.map(s => s.id), {
     user, accessToken: auth.accessToken, machines, signalingUrl,
-    language: i18n.language, toolbarPosition: settings.toolbar_position,
+    language: i18n.language, toolbarPosition: settings.toolbar_position, prefs: sessionPrefs(settings),
   }, {
     ensureFreshToken: auth.ensureFreshToken, connectTicket: auth.connectTicket,
     iceServers: list.iceServers, savedPassword: list.savedPassword,
@@ -175,7 +176,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
           <HomeScreen visitor={visitor} onConnect={handleConnect} onSignIn={() => setSignInOpen(true)} onSettings={openSettings} />
         </div>
         {activeTab === 'settings' && (
-          <SettingsScreen initialPage={settingsPage} onBack={() => setActiveTab('home')} />
+          <SettingsScreen initialPage={settingsPage} onBack={() => setActiveTab('home')} onSignIn={() => setSignInOpen(true)} />
         )}
         {IN_TABS && sessions.map(session => (
           <div key={session.id} style={{ display: activeTab === session.id ? 'flex' : 'none', height: '100%', flexDirection: 'column' }}>
@@ -186,6 +187,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
               onClose={() => handleCloseSession(session.id)}
               onOtherAccount={() => setSignInOpen(true)}
               toolbarPosition={settings.toolbar_position}
+              prefs={sessionPrefs(settings)}
             />
           </div>
         ))}

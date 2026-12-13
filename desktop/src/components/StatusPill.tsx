@@ -25,14 +25,14 @@ interface Props {
   dot?: boolean;
 }
 
-/** Small rounded status badge, shared by the home screen and the Network page. */
+/** Small rounded status badge, shared by the home screen and the settings. */
 export function StatusPill({ tone, children, dot = false }: Props) {
   return (
     <span
       data-tone={tone}
       style={{
         display: 'inline-block', padding: '3px 9px', borderRadius: 12,
-        fontSize: 10, fontWeight: 600, ...TONES[tone],
+        fontSize: 12, fontWeight: 600, ...TONES[tone],
       }}
     >
       {dot && <span aria-hidden>● </span>}

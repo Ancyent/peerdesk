@@ -1,3 +1,5 @@
+#[cfg(desktop)]
+mod autostart;
 mod clipboard;
 mod host;
 #[cfg(not(target_os = "android"))]
@@ -63,10 +65,13 @@ fn profile_name(p: peerdesk_agent::permissions::PermissionProfile) -> &'static s
 /// `None` asks the person here.
 /// Read per request, so a change in Settings applies to the next connection.
 #[cfg(not(target_os = "android"))]
-fn settled_by_settings(settings: &AppSettings) -> Option<Decision> {
+fn settled_by_settings(
+    settings: &AppSettings,
+    profile: peerdesk_agent::permissions::PermissionProfile,
+) -> Option<Decision> {
     if settings.access_mode == AccessMode::NoIncoming {
         Some(Decision::AccessOff)
-    } else if !settings.show_approval_dialog {
+    } else if !settings.asks(profile) {
         Some(Decision::Automatic)
     } else {
         None
@@ -650,7 +655,7 @@ async fn start_embedded(
                 })
                 .await
                 .unwrap_or_default();
-                if let Some(decision) = settled_by_settings(&current) {
+                if let Some(decision) = settled_by_settings(&current, profile) {
                     tracing::info!(
                         viewer_id = %viewer_id,
                         remote_ip = %remote_ip,
@@ -852,18 +857,34 @@ async fn save_settings(
     #[cfg(not(target_os = "android"))]
     {
         let s: AppSettings = serde_json::from_value(settings).map_err(|e| e.to_string())?;
-        s.save(&AppSettings::settings_path(false))
-            .map_err(|e| e.to_string())?;
+        let path = AppSettings::settings_path(false);
+        #[cfg(desktop)]
+        let started_itself = AppSettings::load(&path).is_ok_and(|old| old.start_on_boot);
+        s.save(&path).map_err(|e| e.to_string())?;
+        // After the save: the rest of the settings count even if the system
+        // refuses this one.
+        #[cfg(desktop)]
+        let autostart = if s.start_on_boot == started_itself {
+            Ok(())
+        } else {
+            autostart::set(s.start_on_boot, &app.package_info().name)
+        };
 
         // A running agent reads this when the next session starts, so the
         // change lands without a restart and without cutting the session in
         // progress. No agent running means nothing to tell.
-        let tx = { state.lock().await.permissions_tx.clone() };
+        let tx = state.lock().await.permissions_tx.clone();
         if let Some(tx) = tx {
             let _ = tx.send(peerdesk_agent::permissions::resolve_profiles(&s));
         }
+        #[cfg(desktop)]
+        if let Some(rules) = app.try_state::<host::Rules>() {
+            rules.0.send_replace((&s).into());
+        }
         // The other windows show some of these too.
         let _ = app.emit("settings-changed", &s);
+        #[cfg(desktop)]
+        autostart.map_err(|e| format!("start at login: {e}"))?;
         Ok(())
     }
     #[cfg(target_os = "android")]
@@ -999,12 +1020,14 @@ async fn reset_password(
 /// generated one, and apply it at once. Errors are codes the UI translates:
 /// `service_managed` when the installed service owns this machine's config
 /// (the app may not write it; see `service_password_command`), or a
-/// `peerdesk_agent::password::PasswordError` code.
+/// `peerdesk_agent::password::PasswordError` code. `ask`: whether someone here
+/// still has to let in whoever uses it.
 #[tauri::command]
 async fn set_password(
     app: tauri::AppHandle,
     state: State<'_, SharedAgentState>,
     password: String,
+    ask: bool,
 ) -> Result<(), String> {
     #[cfg(not(target_os = "android"))]
     {
@@ -1013,15 +1036,32 @@ async fn set_password(
         }
         // bcrypt is slow on purpose: keep it off the async runtime's threads.
         tokio::task::spawn_blocking(move || {
-            apply_chosen_password(&Config::config_path(false), &password_file_path(), &password)
+            // The answer first: the password must never work for a moment
+            // under the one given for the password it replaces.
+            let path = AppSettings::settings_path(false);
+            let mut settings = AppSettings::load(&path).unwrap_or_default();
+            let before = settings.ask_with_own_password.replace(ask);
+            settings.save(&path).map_err(|e| e.to_string())?;
+            let applied =
+                apply_chosen_password(&Config::config_path(false), &password_file_path(), &password);
+            if applied.is_err() {
+                settings.ask_with_own_password = before;
+                let _ = settings.save(&path);
+            }
+            applied
         })
         .await
         .map_err(|e| e.to_string())??;
-        restart_embedded(app, Arc::clone(state.inner())).await
+        // The password is saved by now. A host that does not start again says
+        // so where its status is shown.
+        if let Err(e) = restart_embedded(app, Arc::clone(state.inner())).await {
+            tracing::error!("host did not start again with the new password: {e}");
+        }
+        Ok(())
     }
     #[cfg(target_os = "android")]
     {
-        let _ = (&app, &state, password);
+        let _ = (&app, &state, password, ask);
         Err("Not supported on Android".into())
     }
 }
@@ -1175,7 +1215,11 @@ async fn download_and_install_update(app: tauri::AppHandle) -> Result<(), String
         let mut downloaded: u64 = 0;
         let app_for_progress = app.clone();
         let app_for_finish = app.clone();
-        update
+        // The new version is started in place of this one: with its window, and
+        // knowing whom it cut off. The Windows installers end this process.
+        #[cfg(desktop)]
+        host::before_update(&app);
+        let installed = update
             .download_and_install(
                 move |chunk, total| {
                     downloaded += chunk as u64;
@@ -1188,8 +1232,12 @@ async fn download_and_install_update(app: tauri::AppHandle) -> Result<(), String
                     let _ = app_for_finish.emit("update://finished", ());
                 },
             )
-            .await
-            .map_err(|e| e.to_string())?;
+            .await;
+        if let Err(e) = installed {
+            #[cfg(desktop)]
+            host::update_failed();
+            return Err(e.to_string());
+        }
 
         app.restart();
     }
@@ -1266,16 +1314,33 @@ pub fn run() {
             {
                 windows::set_up_tray(app.handle())?;
                 host::watch(app.handle().clone());
+                let settings = AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default();
+                autostart::refresh(&settings, &app.package_info().name);
+                let updated = host::after_update();
+                host::follow_rules(app.handle(), &settings, updated.is_some_and(|u| u.cut_off));
+                // The window is made hidden (tauri.conf.json). Started with the
+                // session it stays so, unless closing it means leaving the app.
+                // An update hands on how the old version was started.
+                if updated.is_some() || !(autostart::started_in_background() && settings.minimize_to_tray) {
+                    windows::show_main(app.handle());
+                }
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running PeerDesk");
+        .build(tauri::generate_context!())
+        .expect("error while running PeerDesk")
+        .run(|_app, _event| {
+            #[cfg(desktop)]
+            if let tauri::RunEvent::Exit = _event {
+                host::lock_before_leaving(_app);
+            }
+        });
 }
 
 #[cfg(all(test, desktop))]
 mod tests {
     use super::*;
+    use peerdesk_agent::permissions::PermissionProfile;
 
     #[test]
     fn the_window_learns_that_the_machine_waits_or_was_rejected() {
@@ -1332,9 +1397,9 @@ mod tests {
     fn incoming_off_refuses_even_when_the_prompt_is_off() {
         let mut s = AppSettings::default();
         s.access_mode = AccessMode::NoIncoming;
-        assert_eq!(settled_by_settings(&s), Some(Decision::AccessOff));
+        assert_eq!(settled_by_settings(&s, PermissionProfile::Attended), Some(Decision::AccessOff));
         s.show_approval_dialog = false;
-        assert_eq!(settled_by_settings(&s), Some(Decision::AccessOff));
+        assert_eq!(settled_by_settings(&s, PermissionProfile::Attended), Some(Decision::AccessOff));
     }
 
     #[test]
@@ -1343,13 +1408,31 @@ mod tests {
             let mut s = AppSettings::default();
             s.access_mode = mode;
             s.show_approval_dialog = false;
-            assert_eq!(settled_by_settings(&s), Some(Decision::Automatic));
+            assert_eq!(settled_by_settings(&s, PermissionProfile::Attended), Some(Decision::Automatic));
         }
     }
 
     #[test]
+    fn each_password_has_its_own_answer_to_asking_first() {
+        use PermissionProfile::{Attended, Unattended};
+        // A file from before this existed: one switch for both.
+        let mut s = AppSettings::default();
+        assert_eq!(settled_by_settings(&s, Unattended), None);
+        s.show_approval_dialog = false;
+        assert_eq!(settled_by_settings(&s, Unattended), Some(Decision::Automatic));
+        s.ask_with_own_password = Some(true);
+        assert_eq!(settled_by_settings(&s, Unattended), None);
+        s.show_approval_dialog = true;
+        s.ask_with_own_password = Some(false);
+        assert_eq!(settled_by_settings(&s, Attended), None);
+        assert_eq!(settled_by_settings(&s, Unattended), Some(Decision::Automatic));
+        s.access_mode = AccessMode::NoIncoming;
+        assert_eq!(settled_by_settings(&s, Unattended), Some(Decision::AccessOff));
+    }
+
+    #[test]
     fn defaults_ask_the_host() {
-        assert_eq!(settled_by_settings(&AppSettings::default()), None);
+        assert_eq!(settled_by_settings(&AppSettings::default(), PermissionProfile::Attended), None);
     }
 
     // ── which password a run admits viewers with ──────────────────────────

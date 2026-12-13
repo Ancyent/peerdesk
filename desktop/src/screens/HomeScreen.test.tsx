@@ -118,7 +118,7 @@ describe('HomeScreen and the Windows service', () => {
 
 describe('HomeScreen password reset', () => {
   const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
-  const REPLACE_TITLE_EN = 'Replace the permanent password?';
+  const REPLACE_TITLE_EN = 'Stop using your own password?';
 
   it('generates a new password at once while the generated one is in use', async () => {
     vi.mocked(invoke).mockResolvedValue('newpw234');

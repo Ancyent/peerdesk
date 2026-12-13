@@ -3,8 +3,18 @@ import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '@pd/ui';
 import { rememberAccess } from '../host/lastAccess';
+import { canHost } from '../lib/platform';
 import type { AppSettings } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
+
+/** The phone app's backend keeps no settings file; its own storage does. */
+const KEPT = 'pd-settings';
+const load = async (): Promise<Partial<AppSettings>> =>
+  canHost ? invoke<AppSettings>('get_settings') : JSON.parse(localStorage.getItem(KEPT) ?? '{}');
+const save = async (settings: AppSettings) => {
+  if (canHost) await invoke('save_settings', { settings });
+  else localStorage.setItem(KEPT, JSON.stringify(settings));
+};
 
 export function useSettings() {
   const { t } = useTranslation();
@@ -14,9 +24,9 @@ export function useSettings() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    invoke<AppSettings>('get_settings')
+    load()
       .then((s) => {
-        setSettings(s);
+        setSettings({ ...DEFAULT_SETTINGS, ...s });
         setLoaded(true);
       })
       .catch(() => {
@@ -42,7 +52,7 @@ export function useSettings() {
         const next = { ...prev, [key]: value };
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => {
-          invoke('save_settings', { settings: next }).catch(() => {
+          save(next).catch(() => {
             notify.error(t('notify:settingsSaveFailed'));
           });
         }, 500);

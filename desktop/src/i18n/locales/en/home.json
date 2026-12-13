@@ -28,7 +28,7 @@
     "down": "No connection to {{host}}",
     "pending": "Waiting for your administrator to approve this PC. Nobody can connect to it yet.",
     "denied": "An administrator rejected this PC. Nobody can connect to it.",
-    "none": "No server set. Add one in Settings, Network."
+    "none": "No server set. Add one in Settings, Account."
   },
   "connect": {
     "title": "Connect to a machine",
@@ -140,7 +140,11 @@
     "accessOff": "Access was off",
     "nobodyYet": "Nobody has connected yet.",
     "unattended": "Connect when nobody is here",
-    "unattendedNote": "Set your own password and turn off the question, to reach this PC without someone at it.",
+    "unattendedNote": "Set your own password to reach this PC without someone at it.",
+    "noteOwn": "Whoever knows the ID and your own password gets in without asking.",
+    "unattendedOn": "On. Your own password works without someone at this PC.",
+    "unattendedAsks": "Your own password is set, but someone here still has to approve.",
+    "change": "Change",
     "setUp": "Set up"
   }
 }

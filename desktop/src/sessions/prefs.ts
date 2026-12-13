@@ -1,0 +1,35 @@
+import { PRESETS, type QualitySettings } from '@pd/viewer';
+import { canHost } from '../lib/platform';
+import type { AppSettings } from '../types';
+
+export type ViewMode = 'fit' | 'original' | 'stretch';
+
+/** On a phone fingers work the remote screen, so nothing could move a picture
+ *  that is larger than the window. */
+export const VIEW_MODES: ViewMode[] = canHost ? ['fit', 'original', 'stretch'] : ['fit', 'stretch'];
+export const toViewMode = (v: string) => VIEW_MODES.find(m => m === v) ?? 'fit';
+
+/** How this device wants to see other machines. */
+export interface SessionPrefs {
+  quality: QualitySettings;
+  viewMode: ViewMode;
+  fullScreen: boolean;
+  sound: boolean;
+}
+
+/** The names the settings file has always used for the pictures. */
+const PICTURES: Record<string, QualitySettings | undefined> = {
+  best: PRESETS.good, balanced: PRESETS.balanced, performance: PRESETS.reaction,
+};
+
+export const DEFAULT_PREFS: SessionPrefs = { quality: PRESETS.balanced, viewMode: 'fit', fullScreen: false, sound: true };
+
+/** The file can be edited by hand: anything unknown reads as the default. */
+export function sessionPrefs(s: AppSettings): SessionPrefs {
+  return {
+    quality: PICTURES[s.image_quality] ?? PRESETS.balanced,
+    viewMode: toViewMode(s.view_mode),
+    fullScreen: s.open_sessions_full_screen,
+    sound: s.play_sound,
+  };
+}

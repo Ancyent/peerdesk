@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, useNotify } from '@pd/ui';
 import { useAgentContext, useSettingsContext } from '../../context/AppContext';
-import { useConfirmPasswordReset } from '../../settings/PermanentPassword';
+import { useConfirmPasswordReset } from '../../settings/OwnPassword';
 import { formatPeerId } from '@pd/viewer';
 import type { AppSettings } from '../../types';
 import { endVisitorSession, formatDuration, useNow, type Visitor } from '../../host/visitor';

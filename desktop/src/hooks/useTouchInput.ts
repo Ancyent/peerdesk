@@ -22,11 +22,13 @@ function points(list: TouchLike): TouchPoint[] {
  *
  *  `enabled` is false when the host refused input; every gesture and key is
  *  then dropped here, as the mouse handlers drop theirs. */
-export function useTouchInput(videoRef: RefObject<HTMLVideoElement | null>, enabled: boolean, send: Send) {
+export function useTouchInput(videoRef: RefObject<HTMLVideoElement | null>, enabled: boolean, send: Send, stretched = false) {
   const sendRef = useRef(send);
   sendRef.current = send;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
+  const stretchedRef = useRef(stretched);
+  stretchedRef.current = stretched;
 
   const gestures = useMemo(() => new TouchGestures((o: GestureOutput) => {
     if (!enabledRef.current) return;
@@ -34,7 +36,9 @@ export function useTouchInput(videoRef: RefObject<HTMLVideoElement | null>, enab
       const v = videoRef.current;
       if (!v) return;
       const r = v.getBoundingClientRect();
-      const n = pxToNorm(o.x - r.left, o.y - r.top, r, v.videoWidth, v.videoHeight);
+      const n = stretchedRef.current
+        ? pxToNorm(o.x - r.left, o.y - r.top, r, r.width, r.height)
+        : pxToNorm(o.x - r.left, o.y - r.top, r, v.videoWidth, v.videoHeight);
       if (n) sendRef.current({ type: 'mouse_move', x: n.x, y: n.y });
     } else if (o.type === 'down') {
       sendRef.current({ type: 'mouse_down', button: o.button });

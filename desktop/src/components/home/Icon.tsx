@@ -2,6 +2,7 @@
  *  around them. Always decorative: the control that holds one carries the name. */
 const PATHS = {
   alert: <><path d="M12 4l9 16H3z" /><path d="M12 10v4.5M12 17.2v.1" /></>,
+  back: <path d="M15 5l-7 7 7 7" />,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></>,
@@ -14,7 +15,9 @@ const PATHS = {
   screen: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M9 20h6M12 16v4" /></>,
   search: <><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /></>,
   settings: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
+  shield: <path d="M12 3l7.5 2.8v5.4c0 4.6-3.1 8-7.5 9.8-4.4-1.8-7.5-5.2-7.5-9.8V5.8z" />,
   stack: <><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /></>,
+  wrench: <path d="M14.6 6.4a4.6 4.6 0 0 1 5.9-1.6l-3 3 .5 2.2 2.2.5 1-1a4.6 4.6 0 0 1-6.5 5.2L8.4 20.9a2.1 2.1 0 0 1-3-3l6.3-6.3a4.6 4.6 0 0 1 2.9-5.2z" />,
 };
 
 export type IconName = keyof typeof PATHS;

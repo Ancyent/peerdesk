@@ -41,6 +41,8 @@
     "takeBack": "Take it back",
     "ended": "{{name}} ended the session",
     "endedNote": "Someone at that machine closed the connection.",
+    "idle": "Disconnected because nothing was happening",
+    "idleNote": "{{name}} ends a session that nobody uses for a while.",
     "connectAgain": "Connect again"
   },
   "bar": {

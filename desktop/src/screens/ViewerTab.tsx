@@ -17,6 +17,8 @@ import { useAuth } from '../auth/AuthContext';
 import { challengeResponse } from '../lib/challenge';
 import { desktopClipboard } from '../lib/desktopClipboard';
 import { useMachineList } from '../machines/MachinesContext';
+import { DEFAULT_PREFS, type SessionPrefs } from '../sessions/prefs';
+import { useOriginalSize } from '../sessions/useOriginalSize';
 
 interface Props {
   session: Session;
@@ -27,6 +29,9 @@ interface Props {
   onOtherAccount?: () => void;
   /** AppSettings.toolbar_position, as stored; anything unknown reads as 'top'. */
   toolbarPosition?: string;
+  prefs?: SessionPrefs;
+  /** Full screen without a click, for a session with a window of its own. */
+  coverScreen?: (on: boolean) => Promise<void>;
   /** The session has a window of its own, and these are that window's buttons:
    *  they go on the session bar, or on a title bar when it has no room. */
   windowControls?: ReactNode;
@@ -42,7 +47,12 @@ const STATES: Record<SessionPhase, SessionState> = {
   taken: 'error', ended: 'error', failed: 'error',
 };
 
-export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOtherAccount, toolbarPosition, windowControls, hangUpRef }: Props) {
+/** What the pointer is measured against: stretched, the picture has the shape
+ *  of its box. */
+const pictureShape = (v: HTMLVideoElement, box: DOMRect, stretched: boolean) =>
+  stretched ? { width: box.width, height: box.height } : { width: v.videoWidth, height: v.videoHeight };
+
+export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOtherAccount, toolbarPosition, prefs = DEFAULT_PREFS, coverScreen, windowControls, hangUpRef }: Props) {
   const { t, i18n } = useTranslation(['viewer', 'common']);
   const { notify } = useNotify();
   const { user, accessToken, ensureFreshToken, connectTicket } = useAuth();
@@ -91,6 +101,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
         ...(ticket ? { ticket } : {}),
       });
     },
+    startQuality: prefs.quality,
     onLosing: () => last.hold(),
     onJoined: password.accepted,
     onFailed: f => password.failed(f.kind === 'wrongPassword'),
@@ -98,7 +109,10 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   const { phase, link } = s;
   const connected = phase === 'connected';
   const videoRef = useRef<HTMLVideoElement>(null);
-  const last = useLastPicture(() => videoRef.current, connected);
+  const stretched = prefs.viewMode === 'stretch';
+  // No scrolling to it: the part of a larger picture someone looks at stays.
+  const focusScreen = () => videoRef.current?.focus({ preventScroll: true });
+  const last = useLastPicture(() => videoRef.current, connected, stretched ? 'fill' : 'contain');
 
   // With a saved password there is nothing to ask: start at once.
   useEffect(() => { void password.useSaved(s.connect); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -128,7 +142,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   // The whole session, not the <video>: a fullscreen video element gets the
   // webview's native media controls, which swallow clicks meant for the
   // remote machine, and leaves no way back to the bar.
-  const full = useSessionFullscreen(sessionRef, () => videoRef.current?.focus());
+  const full = useSessionFullscreen(sessionRef, focusScreen, coverScreen);
   const keyGate = useRef(new KeyGate()).current;
 
   // Two-way clipboard sync through the system clipboard (no focus or prompt
@@ -143,7 +157,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   // The host's sound, when it announced audio. Hosts that keep it off, and
   // agents older than the feature, send no `audio` and no track.
   const audioOn = connected && s.capabilities?.audio === true;
-  const audio = useRemoteAudio({ enabled: audioOn, stream: link.audioStream });
+  const audio = useRemoteAudio({ enabled: audioOn, stream: link.audioStream, startMuted: !prefs.sound });
 
   const stats = useStats(link.getPc, connected);
 
@@ -155,7 +169,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
 
   // Phones and tablets (the Android build): fingers on the remote screen and
   // the on-screen keyboard behind a button of the bar.
-  const touch = useTouchInput(videoRef, canInput, link.sendInput);
+  const touch = useTouchInput(videoRef, canInput, link.sendInput, stretched);
   useWheel(() => videoRef.current, canInput, (dx, dy) => link.sendInput({ type: 'scroll', delta_x: dx, delta_y: dy }));
 
   const over = phase === 'taken' || phase === 'ended' ? phase : null;
@@ -171,7 +185,19 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
 
   // Typing goes to the remote screen from the moment it is there, again after
   // it came back.
-  useEffect(() => { if (connected) videoRef.current?.focus(); }, [connected]);
+  useEffect(() => { if (connected) focusScreen(); }, [connected]);
+
+  const original = useOriginalSize(videoRef, inSession && prefs.viewMode === 'original', link.stream, s.displays.find(d => d.index === s.display));
+
+  // Once: whoever leaves full screen does not want it back after a lost link.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (connected && !opened.current) {
+      opened.current = true;
+      if (prefs.fullScreen) full.enter();
+    }
+    if (!inSession) full.leave();
+  }, [connected, inSession, prefs.fullScreen, full.enter, full.leave]);
 
   const hangUp = () => { password.cancel(); s.stop(); };
   const end = () => { hangUp(); onClose(); };
@@ -203,7 +229,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
 
   return (
     <>
-    {!onBar && title}
+    {!onBar && !full.on && title}
     <div
       ref={sessionRef}
       data-testid="viewer-session"
@@ -216,13 +242,13 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
           t={t} name={name} position={position} stats={stats}
           link={connected ? 'up' : phase === 'lost' && !s.gaveUp ? 'trying' : 'ended'}
           displays={s.displays} display={s.display} displaysHeld={!s.serverLink}
-          onDisplay={(i) => { s.switchDisplay(i); videoRef.current?.focus(); }}
+          onDisplay={(i) => { s.switchDisplay(i); focusScreen(); }}
           quality={s.quality} onQuality={s.setQuality}
           showCursor={showCursor} onShowCursor={setShowCursor}
           keepNumbers={keepNumbers} onKeepNumbers={setKeepNumbers}
           canInput={s.capabilities?.input} watchOnly={watchOnly} onWatchOnly={setWatchOnly}
           canCtrlAltDel={s.capabilities?.ctrlAltDel}
-          onKeys={(combo) => { sendKeyCombo(combo, link.sendInput); videoRef.current?.focus(); }}
+          onKeys={(combo) => { sendKeyCombo(combo, link.sendInput); focusScreen(); }}
           onKeyboard={isTouchDevice() ? touch.toggleKeyboard : undefined} keyboardOpen={touch.keyboardOpen}
           canFiles={s.capabilities?.file_transfer} filesOpen={showFiles} onFiles={() => {
             // The dialog is outside the session, so full screen would hide it.
@@ -248,24 +274,29 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
         style={{ position: 'fixed', left: 0, bottom: 0, width: 1, height: 1, opacity: 0, border: 0, padding: 0, resize: 'none', pointerEvents: 'none' }}
       />
       <div data-testid="viewer-stage" style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', background: '#000' }}>
+        {/* Scrolls only for a picture in its original size that does not fit. */}
+        <div data-testid="viewer-scroll" style={{ position: 'absolute', inset: 0, display: 'flex', overflow: original ? 'auto' : 'hidden' }}>
+        <div style={{ position: 'relative', flex: 'none', margin: 'auto', width: original?.width ?? '100%', height: original?.height ?? '100%' }}>
         <video
           ref={videoRef}
           autoPlay
           muted
           tabIndex={0}
-          // Pinned to the stage. As a flex item with width:100% its minimum
+          // Pinned to its box. As a flex item with width:100% its minimum
           // height came from the frame's aspect ratio, so a 4:3 screen grew
           // taller than the window and lost its bottom rows.
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block', cursor: canInput ? 'crosshair' : 'default', outline: 'none', touchAction: 'none' }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: stretched ? 'fill' : 'contain', display: 'block', cursor: canInput ? 'crosshair' : 'default', outline: 'none', touchAction: 'none' }}
           {...touch.touchHandlers}
           onMouseMove={e => {
             if (!canInput) return;
             const rect = e.currentTarget.getBoundingClientRect();
-            const n = pxToNorm(e.clientX - rect.left, e.clientY - rect.top, rect,
-              videoRef.current?.videoWidth ?? 0, videoRef.current?.videoHeight ?? 0);
+            const shape = pictureShape(e.currentTarget, rect, stretched);
+            const n = pxToNorm(e.clientX - rect.left, e.clientY - rect.top, rect, shape.width, shape.height);
             if (n) link.sendInput({ type: 'mouse_move', x: n.x, y: n.y });
           }}
-          onMouseDown={e => { if (clipboardOn) clipboard.flushPending(); if (!canInput) return; e.preventDefault(); e.currentTarget.focus(); link.sendInput({ type: 'mouse_down', button: e.button }); }}
+          // Letting go counts wherever it happens, or the button stays held there.
+          onPointerDown={e => { if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture?.(e.pointerId); }}
+          onMouseDown={e => { if (clipboardOn) clipboard.flushPending(); if (!canInput) return; e.preventDefault(); focusScreen(); link.sendInput({ type: 'mouse_down', button: e.button }); }}
           onMouseUp={e => { if (!canInput) return; e.preventDefault(); link.sendInput({ type: 'mouse_up', button: e.button }); }}
           onContextMenu={e => e.preventDefault()}
           onKeyDown={e => {
@@ -285,19 +316,19 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
         />
         {last.picture}
         {showCursor && link.cursor && videoRef.current && (() => {
-          const r = videoRef.current.getBoundingClientRect();
-          const cr = videoRef.current.parentElement?.getBoundingClientRect();
-          const p = normToPx(link.cursor.x, link.cursor.y, { width: r.width, height: r.height },
-            videoRef.current.videoWidth, videoRef.current.videoHeight);
+          const box = videoRef.current.getBoundingClientRect();
+          const shape = pictureShape(videoRef.current, box, stretched);
+          const p = normToPx(link.cursor.x, link.cursor.y, box, shape.width, shape.height);
           return p ? (
-            <svg width="20" height="20" viewBox="0 0 24 24" style={{ position: 'absolute',
-              left: (r.left - (cr?.left ?? r.left)) + p.left, top: (r.top - (cr?.top ?? r.top)) + p.top,
+            <svg width="20" height="20" viewBox="0 0 24 24" style={{ position: 'absolute', left: p.left, top: p.top,
               pointerEvents: 'none', zIndex: 6,
               filter: 'drop-shadow(0 1px 1px rgba(0,0,0,0.7))' }}>
               <path d="M3 2 L3 20 L8 15 L11 21 L14 20 L11 14 L18 14 Z" fill="#fff" stroke="#000" strokeWidth="1.5" />
             </svg>
           ) : null;
         })()}
+        </div>
+        </div>
         {/* In the stage, so it can never cover the docked bar. */}
         {keepNumbers && connected && <StatsOverlay stats={stats} targetKbps={s.quality.bitrate_kbps} t={t} corner="bottom-left" />}
         {clipboardOn && showClipboard && (
@@ -316,7 +347,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
         )}
         {!connected && (
           <SessionNotice
-            t={t} name={name} waiting={s.waiting} takenBy={s.takenBy}
+            t={t} name={name} waiting={s.waiting} takenBy={s.takenBy} idledOut={s.idledOut}
             kind={over ?? (s.gaveUp ? 'gaveUp' : 'lost')}
             onAgain={over ? s.connect : s.retry}
             onClose={end}
