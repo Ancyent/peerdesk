@@ -284,7 +284,7 @@ describe('a phone', () => {
 
   it('has all its settings on one page, with the way back to the list', async () => {
     await tap('Settings');
-    for (const text of ['desk.example.com', 'Balanced', 'Share the clipboard', 'Română', 'Version 0.7.0 is ready', 'Session buttons when held sideways']) expect(body()).toContain(text);
+    for (const text of ['desk.example.com', 'Balanced', 'Share the clipboard', 'Rom\u00e2n\u0103', 'Version 0.7.0 is ready', 'Session buttons when held sideways']) expect(body()).toContain(text);
     expect(body()).not.toContain('API key');
     await tap('Update');
     expect(opened).toHaveBeenCalledWith('https://desk.example.com/api/releases/download/peerdesk-android-0.7.0.apk');
