@@ -3,6 +3,7 @@
 A dict that only some teardown paths clear is a leak, so every path that ends a
 viewer session is covered here.
 """
+import json
 import sys, os
 import pytest
 from unittest.mock import AsyncMock
@@ -29,6 +30,32 @@ async def test_an_identified_viewer_is_remembered():
     )
 
     assert state.viewer_identity[viewer_id] == IDENTITY
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("identity, named", [(IDENTITY, {"viewer_name": "Maria Ionescu"}), (None, {})])
+async def test_the_host_is_told_who_asks_when_they_signed_in(identity, named):
+    state = ConnectionState()
+    agent_ws = state.agent_connections["123456789"] = AsyncMock()
+
+    viewer_id = await handle_viewer_authenticated(
+        state, AsyncMock(), "123456789", AsyncMock(), "1.2.3.4", identity=identity
+    )
+
+    asked = json.loads(agent_ws.send_text.await_args.args[0])
+    assert asked == {"type": "viewer_pending", "viewer_id": viewer_id, "remote_ip": "1.2.3.4", **named}
+
+
+@pytest.mark.asyncio
+async def test_the_host_is_told_which_session_is_coming_back():
+    state = ConnectionState()
+    agent_ws = state.agent_connections["123456789"] = AsyncMock()
+
+    await handle_viewer_authenticated(
+        state, AsyncMock(), "123456789", AsyncMock(), "1.2.3.4", resume="earlier"
+    )
+
+    assert json.loads(agent_ws.send_text.await_args.args[0])["resumes"] == "earlier"
 
 
 @pytest.mark.asyncio

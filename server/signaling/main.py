@@ -200,6 +200,7 @@ async def websocket_endpoint(ws: WebSocket):
                     "switch_display",
                     "session_mode",
                     "capabilities",
+                    "session_ended",
                 ):
                     await forward_to_peer(state, peer_id, viewer_id, data)
 

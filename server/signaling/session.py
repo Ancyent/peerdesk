@@ -297,12 +297,19 @@ async def request_approval(
     state.viewer_pending[viewer_id] = viewer_ws
     state.pending_for[viewer_id] = peer_id
     agent_ws = state.agent_connections.get(peer_id)
+    # Who is asking, when they signed in: the person there decides by it.
+    identity = state.viewer_identity.get(viewer_id)
+    resumes = state.viewer_resumes.get(viewer_id)
     if agent_ws:
         try:
             await agent_ws.send_text(json.dumps({
                 "type": "viewer_pending",
                 "viewer_id": viewer_id,
                 "remote_ip": remote_ip,
+                **({"viewer_name": identity["name"]} if identity else {}),
+                # Its own session coming back by itself: the host refuses the
+                # one that was ended there.
+                **({"resumes": resumes} if resumes else {}),
             }))
             return
         except Exception:
