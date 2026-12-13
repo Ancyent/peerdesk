@@ -82,6 +82,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Console",
     "Win32_System_DataExchange",
     "Win32_System_Registry",
+    "Win32_System_Shutdown",
 ] }
 windows-service = "0.8"
 # WASAPI loopback capture of the host's audio (`audio/windows.rs`). Windows

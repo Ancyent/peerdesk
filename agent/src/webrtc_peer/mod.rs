@@ -275,6 +275,7 @@ impl PeerConnection {
                             let tx = input_tx.clone();
                             let data = msg.data.to_vec();
                             let paused = gate.input_held();
+                            gate.activity();
                             Box::pin(async move {
                                 if paused {
                                     return;
@@ -302,6 +303,7 @@ impl PeerConnection {
                             // alive in a cycle after the session ends.
                             let dc_weak = Arc::downgrade(&dc);
                             let mut ended = session_end.subscribe();
+                            let busy = Arc::clone(&gate);
                             tokio::spawn(async move {
                                 loop {
                                     let text = tokio::select! {
@@ -312,6 +314,7 @@ impl PeerConnection {
                                         _ = ended.wait_for(|e| *e) => break,
                                     };
                                     let Some(dc) = dc_weak.upgrade() else { break };
+                                    busy.activity();
                                     if dc.send_text(text).await.is_err() {
                                         break;
                                     }
@@ -329,6 +332,7 @@ impl PeerConnection {
                             let tx = ft_tx.clone();
                             let data = msg.data.to_vec();
                             let is_binary = !msg.is_string;
+                            gate.activity();
                             Box::pin(async move {
                                 if is_binary {
                                     let _ =
@@ -355,7 +359,7 @@ impl PeerConnection {
                         // another half a minute to notice, and all that time the
                         // person here would read that somebody is connected.
                         dc.on_close(Box::new(move || {
-                            gate.ended(generation);
+                            gate.hung_up(generation);
                             let pc = this_pc.upgrade();
                             Box::pin(async move {
                                 if let Some(pc) = pc {
@@ -410,6 +414,7 @@ impl PeerConnection {
                             let to_pty = to_pty.clone();
                             let typed = crate::terminal::parse_client_msg(&msg.data);
                             let held = gate.input_held();
+                            gate.activity();
                             Box::pin(async move {
                                 // A shell is control too; its size is not.
                                 if held && matches!(typed, crate::terminal::ClientMsg::Bytes(_)) {
@@ -585,10 +590,10 @@ impl PeerConnection {
         self.session_end.send_replace(true);
         self.clipboard_stop.store(true, std::sync::atomic::Ordering::Release);
         self.stop_audio();
-        let closed = self.pc.close().await;
-        // A failed close() may never report Closed.
+        // Before its channels close, which would read as a viewer hanging up;
+        // and a failed close() may never report Closed.
         self.gate.ended(self.generation);
-        Ok(closed?)
+        Ok(self.pc.close().await?)
     }
 }
 
@@ -1326,6 +1331,16 @@ mod tests {
         }
     }
 
+    /// A viewer that comes back takes its own place: nobody left.
+    #[tokio::test]
+    async fn closing_a_connection_to_replace_it_is_not_somebody_leaving() {
+        let (_viewer, agent, _dc, _input, _heard) = followed_session("control").await;
+        agent.close().await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!agent.gate.is_active());
+        assert!(!agent.gate.left_on_purpose());
+    }
+
     #[tokio::test]
     async fn a_viewer_that_hangs_up_is_gone_at_once() {
         let (viewer, agent, _dc, _input, _heard) = followed_session("control").await;
@@ -1335,6 +1350,7 @@ mod tests {
             .await
             .expect("still shown as connected after hanging up")
             .unwrap();
+        assert!(agent.gate.left_on_purpose());
     }
 
     #[tokio::test]

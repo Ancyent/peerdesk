@@ -96,9 +96,13 @@ pub enum SignalingMessage {
         #[serde(default)]
         ctrl_alt_del: bool,
     },
-    /// Someone at this machine ended the session. The viewer must not come
-    /// back by itself, as it would after a lost connection.
-    SessionEnded,
+    /// Someone at this machine ended the session, or (`idle`) the machine did
+    /// because nothing was done in it. The viewer must not come back by
+    /// itself, as it would after a lost connection.
+    SessionEnded {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        idle: bool,
+    },
 }
 
 pub async fn run(

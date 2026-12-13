@@ -20,6 +20,7 @@ pub mod password;
 pub mod quality;
 pub mod service;
 pub mod session_gate;
+pub mod session_rules;
 pub mod history;
 pub mod signaling;
 pub mod terminal;
@@ -236,8 +237,9 @@ async fn follow_host(
                     return;
                 }
                 let Some(peer) = peer.upgrade() else { return };
-                info!("the person at this machine ended the session");
-                peer.tell_viewer(signaling::SignalingMessage::SessionEnded).await;
+                let idle = gate.ended_for_idleness();
+                info!(idle, "the session was ended at this machine");
+                peer.tell_viewer(signaling::SignalingMessage::SessionEnded { idle }).await;
                 tokio::time::sleep(END_FLUSH).await;
                 if let Err(e) = peer.close().await {
                     tracing::warn!("closing the ended session: {e:#}");

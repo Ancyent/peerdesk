@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
+use tokio::time::Instant as Clock;
 
 /// Control taken back stays taken back for whoever is let in without asking
 /// next, most likely the same person after their connection dropped. Longer
@@ -79,6 +80,12 @@ struct Inner {
     /// Whose session the person here ended last.
     ended: Option<Option<String>>,
     started: Option<Instant>,
+    /// The last thing the person connected did here.
+    last_activity: Option<Clock>,
+    /// The last session was closed, here or there, rather than lost.
+    left_on_purpose: bool,
+    /// See [`SessionGate::ended_for_idleness`].
+    idled_out: bool,
     history: Option<History>,
 }
 
@@ -184,6 +191,7 @@ impl SessionGate {
         self.finish(&mut g);
         g.active = generation;
         g.started = Some(Instant::now());
+        g.last_activity = Some(Clock::now());
         g.left_paused = None;
         let v = Visitor {
             remote_ip: g.who.remote_ip.clone(),
@@ -214,6 +222,34 @@ impl SessionGate {
         }
     }
 
+    /// Like [`Self::ended`], when the viewer closed it rather than vanished.
+    pub fn hung_up(&self, generation: u64) {
+        let mut g = self.lock();
+        if g.active == generation {
+            self.finish(&mut g);
+            g.left_on_purpose = true;
+        }
+    }
+
+    /// Whether the last session was closed by someone. A lost one may return.
+    pub fn left_on_purpose(&self) -> bool {
+        self.lock().left_on_purpose
+    }
+
+    /// The person connected did something here.
+    pub fn activity(&self) {
+        self.lock().last_activity = Some(Clock::now());
+    }
+
+    /// How long the person connected has done nothing. `None` with nobody
+    /// here, and for someone who can only watch: they have nothing to do.
+    pub fn idle_for(&self) -> Option<Duration> {
+        let g = self.lock();
+        (g.active != 0 && g.control && !self.is_paused())
+            .then(|| g.last_activity.map(|at| at.elapsed()))
+            .flatten()
+    }
+
     /// No session survives: a peer torn down without `close()`, or the run ending.
     pub fn clear(&self) {
         self.finish(&mut self.lock());
@@ -224,6 +260,7 @@ impl SessionGate {
             return;
         }
         g.active = 0;
+        g.left_on_purpose = self.ending.load(Ordering::SeqCst);
         if self.is_paused() {
             g.left_paused = Some(Instant::now());
         }
@@ -260,6 +297,7 @@ impl SessionGate {
         }
         // The same viewer may open a fresh connection without asking again.
         g.expected_paused = paused;
+        g.last_activity = Some(Clock::now());
         self.paused.store(paused, Ordering::SeqCst);
         self.visitor.send_if_modified(|v| match v {
             Some(v) if v.paused != paused => {
@@ -272,8 +310,23 @@ impl SessionGate {
 
     /// End the live session. Its connection waits for this (`end_requests`).
     pub fn request_end(&self) {
+        self.end_it(false);
+    }
+
+    /// The same when nobody asked: nothing was done in it for too long.
+    pub fn end_idle(&self) {
+        self.end_it(true);
+    }
+
+    /// Whether the session being ended ends because nothing was done in it.
+    pub fn ended_for_idleness(&self) -> bool {
+        self.lock().idled_out
+    }
+
+    fn end_it(&self, idle: bool) {
         let mut g = self.lock();
         if g.active != 0 {
+            g.idled_out = idle;
             g.ended = Some(g.viewer.clone());
             self.ending.store(true, Ordering::SeqCst);
             self.end.send_replace(g.active);
