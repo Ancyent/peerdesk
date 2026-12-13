@@ -305,7 +305,7 @@ jobs:
       - name: Build frontend
         run: cd desktop && npm ci && npm run build
       - name: Init Android
-        run: cd desktop && cargo tauri android init
+        run: cd desktop && cargo tauri android init && ../scripts/android-shell.sh
       - name: Configure Android signing
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE }}

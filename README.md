@@ -427,10 +427,7 @@ bash scripts/build-macos.sh
 # One-time setup (downloads Android SDK)
 sudo bash scripts/setup-android.sh
 
-# Initialize Android target (first time)
-cd desktop && cargo tauri android init
-
-# Build APK
+# Build APK (generates the Android project the first time)
 bash scripts/build-android.sh
 ```
 
