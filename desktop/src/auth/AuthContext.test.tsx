@@ -189,6 +189,21 @@ describe('desktop AuthContext', () => {
       expect(getTokens()).toBeNull();
     });
 
+    it('ends the first session when someone else signs in over it, also when that goes wrong', async () => {
+      const fetchMock = stubRoutedFetch(makeToken(15 * 60));
+      const auth = mount(false);
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      expect(urls(fetchMock, '/auth/logout')).toHaveLength(0);
+      fetchMock.mockImplementation(async (url: unknown) => (String(url).endsWith('/auth/login')
+        ? { ok: true, json: async () => ({ access_token: 'b', refresh_token: 'r2' }) }
+        : { ok: false, status: 500, json: async () => ({}) }) as Response);
+      await act(async () => { await auth().signIn('bob@example.com', 'pw').catch(() => {}); });
+      const [call] = urls(fetchMock, '/auth/logout') as unknown as [string, RequestInit][];
+      expect(JSON.parse(String(call[1].body))).toEqual({ refresh_token: 'r' });
+      expect(host.textContent).toBe('anonymous');
+      expect(getTokens()).toBeNull();
+    });
+
     it('does not bring the session back when a refresh answers after sign-out', async () => {
       const fetchMock = stubRoutedFetch(makeToken(30)); // due for a refresh
       const auth = mount(false);

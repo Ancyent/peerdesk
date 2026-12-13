@@ -98,6 +98,9 @@ export function AuthProvider(
   const signIn = useCallback(async (email: string, password: string, code = '') => {
     const res = await api.login(email, password, code);
     epoch.current++;
+    // Signed in over another session: that one ends on the server too.
+    const previous = getTokens();
+    if (previous) api.logout(previous.refresh).catch(() => {});
     // No "remember me" on desktop: storage is always persistent, unlike the
     // web, which preserves a user choice this app does not offer.
     setTokens({ access: res.access_token, refresh: res.refresh_token }, true);
@@ -111,6 +114,7 @@ export function AuthProvider(
       // bring this failed sign-in back as a valid session on the next launch.
       clear();
       setToken(null);
+      setUser(null);
       throw e;
     }
     setUser(me);
