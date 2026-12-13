@@ -4,9 +4,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NotifyProvider } from '@pd/ui';
 import '../i18n';
-import { ModeDropdown } from './ModeDropdown';
-import { RecentItem } from './RecentItem';
 import { CopyButton } from './CopyButton';
+import { UpdateBadge } from './UpdateBadge';
 import { UpdateDialog } from './UpdateDialog';
 import { FileTransferModal } from './FileTransferModal';
 
@@ -37,70 +36,20 @@ afterEach(() => {
 });
 
 const text = () => document.body.textContent ?? '';
-const key = (el: Element, k: string) =>
-  act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
 const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 
-describe('ModeDropdown', () => {
-  const trigger = () => document.querySelector('[aria-haspopup="listbox"]') as HTMLButtonElement;
-  const options = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'));
-
-  it('is a button that reports whether it is open', () => {
-    render(<><span id="lbl">Access mode</span><ModeDropdown labelledBy="lbl" value="view_only" onChange={() => {}} /></>);
-    expect(trigger().tagName).toBe('BUTTON');
-    expect(trigger().getAttribute('aria-expanded')).toBe('false');
-    expect(trigger().getAttribute('aria-labelledby')).toMatch(/^lbl /);
-    act(() => { trigger().click(); });
-    expect(trigger().getAttribute('aria-expanded')).toBe('true');
-    expect(options()).toHaveLength(3);
-    // Focus lands on the selected option.
-    expect(document.activeElement).toBe(options()[1]);
-    expect(options()[1].getAttribute('aria-selected')).toBe('true');
-  });
-
-  it('closes on Esc and gives focus back to the button', () => {
-    render(<ModeDropdown value="full" onChange={() => {}} />);
-    act(() => { trigger().click(); });
-    key(options()[0], 'Escape');
-    expect(options()).toHaveLength(0);
-    expect(trigger().getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(trigger());
-  });
-
-  it('opens with ArrowDown, moves with the arrows and picks with a click', () => {
-    const onChange = vi.fn();
-    render(<ModeDropdown value="full" onChange={onChange} />);
-    key(trigger(), 'ArrowDown');
-    expect(options()).toHaveLength(3);
-    key(options()[0], 'ArrowDown');
-    expect(document.activeElement).toBe(options()[1]);
-    key(options()[1], 'ArrowDown');
-    key(options()[2], 'ArrowDown');
-    expect(document.activeElement).toBe(options()[0]);
-    key(options()[0], 'End');
-    expect(document.activeElement).toBe(options()[2]);
-    act(() => { options()[2].click(); });
-    expect(onChange).toHaveBeenCalledWith('no_incoming');
-    expect(options()).toHaveLength(0);
-  });
-});
-
-describe('RecentItem', () => {
-  it('is a labelled button that connects', () => {
-    const onConnect = vi.fn();
-    render(<RecentItem peerId="123456789" onConnect={onConnect} />);
-    const btn = document.querySelector('button')!;
-    expect(btn.getAttribute('aria-label')).toBe('Connect to 123 456 789');
-    act(() => { btn.click(); });
-    expect(onConnect).toHaveBeenCalledWith('123456789');
-  });
-
-  it('has no imperative hover handlers left', () => {
-    render(<RecentItem peerId="123456789" onConnect={() => {}} />);
-    const btn = document.querySelector('button')!;
-    const before = btn.style.background;
-    act(() => { btn.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
-    expect(btn.style.background).toBe(before);
+describe('UpdateBadge', () => {
+  it('shows only when there is an update, and opens the dialog', () => {
+    const check = vi.fn();
+    update.current = { available: false, latest: '0.6.20', check };
+    render(<UpdateBadge />);
+    expect(document.querySelector('button')).toBeNull();
+    act(() => { root!.unmount(); });
+    update.current = { available: true, latest: '0.6.20', check };
+    render(<UpdateBadge />);
+    expect(text()).toContain('Update available · v0.6.20');
+    act(() => { document.querySelector('button')!.click(); });
+    expect(check).toHaveBeenCalledWith(true);
   });
 });
 

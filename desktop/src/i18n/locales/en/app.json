@@ -15,18 +15,11 @@
     "sessionsHint": "Sessions open from Home only",
     "settings": "Settings"
   },
-  "statusbar": {
-    "accessDenied": "Access denied: an administrator rejected this machine",
-    "pendingApproval": "Waiting for an administrator to approve this machine in the dashboard",
-    "connectedTo": "Connected to {{host}}",
-    "standalone": "Running in standalone mode"
-  },
   "updateBadge": {
     "updateTooltip": "Update available: v{{version}} — click to update",
     "linkCopied": "Link copied — open in browser",
     "updateAvailable": "Update available · v{{version}}",
-    "upToDate": "up to date",
-    "checking": "checking…"
+    "upToDate": "up to date"
   },
   "updateDialog": {
     "title": "Update available",

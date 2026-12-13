@@ -33,6 +33,7 @@ export function useAuth(): AuthValue {
 }
 
 const KEEPER_TICK_MS = 60_000;
+export const RESTORE_RETRY_MS = 15_000;
 // How far ahead of actual expiry the keeper proactively refreshes the access
 // token. Matches the web's call site so both apps refresh on the same margin.
 const REFRESH_SKEW_MS = 2 * 60 * 1000;
@@ -61,10 +62,8 @@ export function AuthProvider(
     getTokens,
     setTokens: (t) => { setTokens(t, true); setToken(t.access); },
     clearTokens: clear,
-    // Only a refusal clears the stored pair. The keeper still signs out on
-    // any refresh failure (its catch calls signOut), but the startup restore
-    // must survive a launch with no network: wiping the tokens there would
-    // throw away a session that is still valid.
+    // Only a refusal clears the stored pair. A launch or a long outage with
+    // no network must not throw away a session that is still valid.
     shouldClear: isRefused,
     post: (rt) => api.refresh(rt),
   }), [api]);
@@ -124,8 +123,10 @@ export function AuthProvider(
     if (!stored) return;
     const startEpoch = epoch.current;
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const stale = () => cancelled || epoch.current !== startEpoch;
-    (async () => {
+    const restore = async () => {
+      if (stale()) return;
       let me: DesktopUser;
       try {
         try {
@@ -142,17 +143,20 @@ export function AuthProvider(
       } catch (e) {
         if (stale()) return;
         // The server said no: the session is over. Anything else (offline,
-        // server down) keeps the tokens for a later launch; the UI stays
-        // signed out for now and a connect will offer the sign-in.
+        // server down) keeps the tokens and tries again: the machine list
+        // should come back with the server, not at the next launch. Until
+        // then the UI is signed out and a connect offers the sign-in.
         if (isRefused(e)) { clear(); setToken(null); }
+        else retry = setTimeout(() => { void restore(); }, RESTORE_RETRY_MS);
         return;
       }
       if (stale()) return;
       lastActivity.current = Date.now();
       setToken(getTokens()?.access ?? null);
       setUser(me);
-    })();
-    return () => { cancelled = true; };
+    };
+    void restore();
+    return () => { cancelled = true; clearTimeout(retry); };
   }, [api, serverUrl, refresh]);
 
   // A live remote session counts as activity. Without this, a support session
@@ -183,7 +187,9 @@ export function AuthProvider(
         return;
       }
       if (tokenExpiringSoon(tokens.access, now, REFRESH_SKEW_MS)) {
-        refresh().catch(() => signOut());
+        // Only a refusal ends the session. With the server unreachable the next
+        // tick tries again; signing out here would empty the machine list.
+        refresh().catch(e => { if (isRefused(e)) signOut(); });
       }
     }, KEEPER_TICK_MS);
     return () => clearInterval(id);

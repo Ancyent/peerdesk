@@ -14,10 +14,17 @@ import { DEFAULT_SETTINGS, type AgentStatus } from '../types';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
 const agentStatus = vi.hoisted(() => ({ current: null as unknown }));
+const settings = vi.hoisted(() => ({ access_mode: 'full', updateSetting: vi.fn() }));
 vi.mock('../context/AppContext', () => ({
   useAgentContext: () => ({ status: agentStatus.current, loading: false, start: vi.fn(), refresh: vi.fn() }),
-  useSettingsContext: () => ({ settings: DEFAULT_SETTINGS, updateSetting: vi.fn() }),
+  useSettingsContext: () => ({ settings: { ...DEFAULT_SETTINGS, access_mode: settings.access_mode }, updateSetting: settings.updateSetting }),
 }));
+const auth = vi.hoisted(() => ({ user: null as unknown, ensureFreshToken: vi.fn() }));
+vi.mock('../auth/AuthContext', () => ({ useAuth: () => auth }));
+const server = vi.hoisted(() => ({ reachable: true as boolean | null, check: vi.fn() }));
+vi.mock('../hooks/useServerReachable', () => ({ useServerReachable: () => server }));
+const list = vi.hoisted(() => ({ machines: [] as unknown[], places: [] as unknown[], status: 'signedOut', refresh: vi.fn() }));
+vi.mock('../machines/useMachines', () => ({ useMachines: () => list }));
 
 const BASE: AgentStatus = {
   running: true,
@@ -36,12 +43,16 @@ const STOPPED_EN = 'The PeerDesk service is not running.';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-function render(status: AgentStatus) {
+const onConnect = vi.fn();
+const onSignIn = vi.fn();
+const onSettings = vi.fn();
+
+function render(status: AgentStatus = BASE) {
   agentStatus.current = status;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => { root!.render(<NotifyProvider><ConfirmProvider><HomeScreen onConnect={() => {}} /></ConfirmProvider></NotifyProvider>); });
+  act(() => { root!.render(<NotifyProvider><ConfirmProvider><HomeScreen onConnect={onConnect} onSignIn={onSignIn} onSettings={onSettings} /></ConfirmProvider></NotifyProvider>); });
 }
 
 afterEach(() => {
@@ -51,13 +62,19 @@ afterEach(() => {
   container = null;
   document.body.innerHTML = '';
   vi.mocked(invoke).mockReset();
+  [onConnect, onSignIn, onSettings, settings.updateSetting, server.check, list.refresh].forEach(f => f.mockReset());
+  localStorage.clear();
+  settings.access_mode = 'full';
+  server.reachable = true;
+  auth.user = null;
+  Object.assign(list, { machines: [], places: [], status: 'signedOut' });
 });
 
 const text = () => document.body.textContent ?? '';
-const resetButton = () => document.body.querySelector('button[aria-label="Reset password"]');
-const copyButton = () => document.body.querySelector('button[aria-label="Copy password"]') as HTMLButtonElement;
+const resetButton = () => document.body.querySelector('button[aria-label="Make a new password"]');
+const copyButton = () => document.body.querySelector('button[aria-label="Copy ID and password"]') as HTMLButtonElement;
 const flushAll = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
-const ACCESS_MODE_EN = 'Access mode';
+const accessSelect = () => document.body.querySelector('select') as HTMLSelectElement | null;
 
 describe('HomeScreen and the Windows service', () => {
   it('shows service-managed notice and hides reset when managed_by_service is "running"', () => {
@@ -66,7 +83,7 @@ describe('HomeScreen and the Windows service', () => {
     expect(text()).toContain(MANAGED_EN);
     expect(text()).not.toContain(STOPPED_EN);
     expect(resetButton()).toBeNull();
-    expect(text()).not.toContain(ACCESS_MODE_EN);
+    expect(accessSelect()).toBeNull();
   });
 
   it('shows stopped warning when "stopped"', () => {
@@ -79,7 +96,7 @@ describe('HomeScreen and the Windows service', () => {
   it('shows the managed notice even before the service has reported an ID', () => {
     render({ ...BASE, peer_id: '', password: null, managed_by_service: 'running' });
     expect(text()).toContain(MANAGED_EN);
-    expect(text()).not.toContain('Start Agent');
+    expect(text()).not.toContain('PeerDesk is not running here');
   });
 
   it('unchanged when null', () => {
@@ -88,7 +105,7 @@ describe('HomeScreen and the Windows service', () => {
     expect(text()).not.toContain(MANAGED_EN);
     expect(text()).not.toContain(STOPPED_EN);
     expect(resetButton()).not.toBeNull();
-    expect(text()).toContain(ACCESS_MODE_EN);
+    expect(accessSelect()).not.toBeNull();
   });
 
   it('the notice resolves from the settings namespace too (AccountSettings, PermissionsSettings)', () => {
@@ -115,7 +132,7 @@ describe('HomeScreen password reset', () => {
 
   it('asks before replacing a permanent password, and keeps it on cancel', async () => {
     render({ ...BASE, password: null, password_set: true });
-    expect(text()).toContain('permanent password (not shown)');
+    expect(text()).toContain('Your own password (not shown)');
     await act(async () => { (resetButton() as HTMLButtonElement).click(); });
     await flush();
     expect(text()).toContain(REPLACE_TITLE_EN);
@@ -135,26 +152,153 @@ describe('HomeScreen password reset', () => {
   });
 });
 
-describe('HomeScreen controls', () => {
-  it('labels every icon-only password button, and tells reset apart from copy', () => {
-    render(BASE);
-    for (const name of ['Show', 'Copy password', 'Reset password']) {
-      expect(document.body.querySelector(`button[aria-label="${name}"]`), name).not.toBeNull();
-    }
-    const reset = resetButton() as HTMLButtonElement;
-    expect(reset.style.color).toBe('var(--red)');
-    expect(copyButton().style.color).not.toBe('var(--red)');
+describe('This PC', () => {
+  const tone = () => document.body.querySelector('[data-tone]') as HTMLElement;
+
+  it('names every icon-only button', () => {
+    render();
+    const unnamed = [...document.body.querySelectorAll('button')].filter(b => !b.textContent?.trim() && !b.getAttribute('aria-label'));
+    expect(unnamed).toEqual([]);
   });
 
-  it('labels the remote ID field', () => {
-    render(BASE);
-    const input = document.body.querySelector('input') as HTMLInputElement;
-    expect(input.closest('label')?.textContent).toContain('Remote machine ID');
+  it('hides the password on request and remembers that', () => {
+    render();
+    expect(text()).toContain('abc123');
+    act(() => { (document.body.querySelector('button[aria-label="Hide password"]') as HTMLButtonElement).click(); });
+    expect(text()).not.toContain('abc123');
+    act(() => { root!.unmount(); });
+    container!.remove();
+    render();
+    expect(text()).not.toContain('abc123');
   });
 
-  it('colours the approval pill by status', () => {
-    render({ ...BASE, approval_status: 'denied' });
-    expect(document.body.querySelector('[data-tone="bad"]')?.textContent).toContain('Denied');
+  it('says what the server connection is, worst news first', () => {
+    render();
+    expect(tone().dataset.tone).toBe('ok');
+    expect(tone().textContent).toBe('Connected to example.test');
+  });
+
+  it.each([
+    ['denied', true, 'bad', 'rejected this PC'],
+    ['denied', false, 'bad', 'rejected this PC'],
+    ['pending', true, 'warn', 'Waiting for your administrator'],
+    ['approved', false, 'bad', 'No connection to example.test'],
+    ['approved', null, 'idle', 'Connecting to example.test'],
+  ] as const)('shows approval %s with reachable %s as %s', (approval_status, reachable, want, words) => {
+    server.reachable = reachable;
+    render({ ...BASE, approval_status });
+    expect(tone().dataset.tone).toBe(want);
+    expect(tone().textContent).toContain(words);
+  });
+
+  it('changes the access level', () => {
+    render();
+    const select = accessSelect()!;
+    act(() => { select.value = 'view_only'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(settings.updateSetting).toHaveBeenCalledWith('access_mode', 'view_only');
+  });
+
+  it('offers no password to hand out while access is off', () => {
+    settings.access_mode = 'no_incoming';
+    render();
+    expect(text()).toContain('Access is off');
+    expect(text()).not.toContain('abc123');
+    expect(copyButton()).toBeNull();
+    expect(accessSelect()!.value).toBe('no_incoming');
+  });
+
+  it('offers to start when the host is not running', () => {
+    render({ ...BASE, running: false, peer_id: '' });
+    expect(text()).toContain('PeerDesk is not running here');
+  });
+
+  it('opens the access settings from Details', () => {
+    render();
+    act(() => { [...document.body.querySelectorAll('button')].find(b => b.textContent === 'Details')!.click(); });
+    expect(onSettings).toHaveBeenCalledWith('access');
+  });
+});
+
+describe('Connecting', () => {
+  const machine = (over: object) => ({
+    id: 'm', peer_id: '987654321', name: 'Reception PC', os: 'Windows 11', is_online: true, last_seen_at: null,
+    company_id: null, location_id: 'l1', approval_status: 'approved', agent_version: '0.6.19', uninstalled_at: null, ...over,
+  });
+  const signIn = () => {
+    auth.user = { id: 'u', email: 'ana@example.com', name: 'Ana' };
+    Object.assign(list, {
+      status: 'ready',
+      places: [{ id: 'l1', name: 'Main office' }, { id: 'l9', name: 'Empty place' }],
+      machines: [machine({}), machine({ peer_id: '778402615', name: 'Ana laptop', is_online: false, location_id: null })],
+    });
+  };
+  const field = () => document.body.querySelector('input') as HTMLInputElement;
+  const type = (value: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), value);
+    field().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const enter = () => act(() => { document.body.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+  const named = (name: string) => [...document.body.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === name);
+  const nav = () => [...document.body.querySelectorAll('[data-pd-nav-item]')].map(b => b.textContent);
+  const rowNames = () => [...document.body.querySelectorAll('tbody th')].map(c => c.textContent);
+
+  it('works signed out: an ID connects, and is kept under Recent', () => {
+    render();
+    expect(nav()).toEqual(['Recent0']);
+    type('987654321');
+    expect(field().value).toBe('987 654 321');
+    expect(text()).toContain('Press Enter to connect to 987 654 321.');
+    enter();
+    expect(onConnect).toHaveBeenCalledWith('987654321');
+    type('');
+    expect(rowNames()).toEqual(['987 654 321']);
+    expect(text()).not.toContain('Online');
+    act(() => { named('Sign in')!.click(); });
+    expect(onSignIn).toHaveBeenCalled();
+  });
+
+  it('does nothing on Enter for half an ID', () => {
+    render();
+    type('98765');
+    expect(text()).toContain('Digits left: 4');
+    enter();
+    expect(onConnect).not.toHaveBeenCalled();
+  });
+
+  it('lists the account, places that hold machines, and connects by name', () => {
+    signIn();
+    render();
+    expect(nav()).toEqual(['Recent0', 'Online1', 'All machines2', 'Main office1']);
+    expect(rowNames()).toEqual(['Ana laptop778 402 615', 'Reception PC987 654 321']);
+    expect(named('Connect to Ana laptop'), 'offline: no button').toBeUndefined();
+    type('recep');
+    enter();
+    expect(onConnect).toHaveBeenCalledWith('987654321');
+  });
+
+  it('opens and closes the details, giving the focus back', () => {
+    signIn();
+    render();
+    const row = () => document.body.querySelector('[data-peer="987654321"]') as HTMLButtonElement;
+    act(() => { row().click(); });
+    const details = document.body.querySelector('[data-pd-details]')!;
+    expect(details.textContent).toContain('Main office');
+    expect(details.textContent).toContain('0.6.19');
+    expect(document.activeElement).toBe(details);
+    act(() => { details.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(document.body.querySelector('[data-pd-details]')).toBeNull();
+    expect(document.activeElement).toBe(row());
+  });
+
+  it('claims nothing about machines while the server is down, and retries on request', () => {
+    signIn();
+    server.reachable = false;
+    render();
+    expect(text()).toContain('The server is not answering');
+    expect([...document.body.querySelectorAll('tbody td')].some(c => c.textContent === 'Online')).toBe(false);
+    act(() => { named('Try now')!.click(); });
+    expect(server.check).toHaveBeenCalled();
+    expect(list.refresh).toHaveBeenCalled();
   });
 });
 
@@ -173,12 +317,12 @@ describe('HomeScreen feedback', () => {
     expect(text()).toContain('Could not generate a new password');
   });
 
-  it('confirms a copied password', async () => {
+  it('copies the ID and password together, and confirms', async () => {
     writeText.mockResolvedValue(undefined);
     render(BASE);
     await act(async () => { copyButton().click(); });
     await flushAll();
-    expect(writeText).toHaveBeenCalledWith('abc123');
+    expect(writeText).toHaveBeenCalledWith('PeerDesk ID: 123 456 789\nPassword: abc123');
     expect(document.body.querySelector('[role="status"]')?.textContent).toBe('Copied');
   });
 

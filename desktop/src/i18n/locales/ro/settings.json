@@ -193,6 +193,8 @@
   },
   "account": {
     "title": "Mașina mea",
+    "sectionSignedIn": "Contul conectat",
+    "signOut": "Ieși din cont",
     "sectionDeviceInfo": "Informații mașină",
     "peerIdLabel": "ID peer",
     "copy": "Copiază",

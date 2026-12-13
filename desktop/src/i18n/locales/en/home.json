@@ -1,34 +1,97 @@
 {
   "thisDevice": {
-    "title": "This machine",
+    "title": "This PC",
+    "details": "Details",
+    "id": "ID",
     "password": "Password",
-    "passwordHidden": "•••••• — permanent password (not shown)",
-    "show": "Show",
-    "hide": "Hide",
-    "copyPassword": "Copy password",
-    "resetPassword": "Reset password",
-    "newPassword": "New password — copy now:",
-    "copy": "Copy",
-    "status": {
-      "denied": "Denied",
-      "pending": "Pending",
-      "approved": "Approved"
-    },
-    "accessMode": "Access mode",
-    "agentNotRunning": "Agent not running",
-    "starting": "Starting…",
-    "startAgent": "Start agent"
+    "temporaryPassword": "Temporary password",
+    "passwordHidden": "Your own password (not shown)",
+    "show": "Show password",
+    "hide": "Hide password",
+    "newPassword": "Make a new password",
+    "copyBoth": "Copy ID and password",
+    "copyId": "Copy ID",
+    "invite": "PeerDesk ID: {{id}}\nPassword: {{password}}",
+    "access": "Access",
+    "accessOff": "Access is off. Nobody can connect to this PC.",
+    "notRunning": "PeerDesk is not running here, so nobody can connect to this PC.",
+    "start": "Start"
+  },
+  "access": {
+    "full": "Full control",
+    "viewOnly": "Only watch",
+    "none": "No access"
+  },
+  "server": {
+    "connected": "Connected to {{host}}",
+    "checking": "Connecting to {{host}}…",
+    "down": "No connection to {{host}}",
+    "pending": "Waiting for your administrator to approve this PC. Nobody can connect to it yet.",
+    "denied": "An administrator rejected this PC. Nobody can connect to it.",
+    "none": "No server set. Add one in Settings, Network."
   },
   "connect": {
     "title": "Connect to a machine",
-    "placeholder": "Enter peer ID (e.g. 987 654 321)",
+    "label": "Machine name or ID",
+    "placeholder": "Type a name or a 9-digit ID",
     "button": "Connect",
-    "idLabel": "Remote machine ID"
+    "hint": "Names come from your account. An ID works for any machine.",
+    "hintSignedOut": "The ID is shown in PeerDesk on the other machine.",
+    "pressEnter": "Press Enter to connect to {{name}}.",
+    "matchOffline": "That machine is offline. Type its full ID to try anyway.",
+    "missingDigits": "Digits left: {{n}}",
+    "noMatch": "No machine with that name."
   },
-  "recent": {
-    "title": "Recent",
-    "empty": "No recent connections",
-    "connectTo": "Connect to {{id}}"
+  "list": {
+    "machines": "Machines",
+    "places": "Places",
+    "recent": "Recent",
+    "online": "Online",
+    "all": "All machines",
+    "matches": "Matches",
+    "machine": "Machine",
+    "place": "Place",
+    "system": "System",
+    "state": "Status",
+    "action": "Action",
+    "connectTo": "Connect to {{name}}"
+  },
+  "state": {
+    "online": "Online",
+    "offline": "Offline",
+    "seen": "Seen {{when}}",
+    "unknown": "Not known"
+  },
+  "details": {
+    "id": "ID",
+    "version": "PeerDesk"
+  },
+  "empty": {
+    "unknownId": "Not in your list",
+    "unknownIdNote": "You can still connect. You will need its password.",
+    "partialId": "Keep typing the ID",
+    "partialIdNote": "An ID has 9 digits.",
+    "noMatch": "Nothing found",
+    "noMatchNote": "Check the spelling, or type the machine's 9-digit ID.",
+    "loading": "Loading your machines…",
+    "failed": "Your machines could not be loaded",
+    "failedNote": "Trying again by itself. You can still connect with an ID.",
+    "noneOnline": "No machine is online",
+    "noRecent": "No recent connections",
+    "noRecentNote": "Machines you connect to show up here.",
+    "noMachines": "No machines yet",
+    "noMachinesNote": "Install PeerDesk on a machine and link it to your account."
+  },
+  "down": {
+    "title": "The server is not answering",
+    "note": "Trying again by itself. Check the internet connection of this machine.",
+    "retry": "Try now"
+  },
+  "account": {
+    "signIn": "Sign in",
+    "signedInAs": "Signed in as {{name}}",
+    "why": "See your machines by name",
+    "whyNote": "Sign in to find them here, with their status."
   },
   "serviceManaged": "Managed by the PeerDesk service. The password is set by your administrator.",
   "serviceStopped": "The PeerDesk service is not running."

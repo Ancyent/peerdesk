@@ -17,6 +17,9 @@ vi.mock('@tauri-apps/api/app', () => ({ getVersion: () => Promise.resolve('0.6.1
 const agent = vi.hoisted(() => ({ status: null as unknown }));
 vi.mock('../context/AppContext', () => ({ useAgentContext: () => ({ status: agent.status }) }));
 
+const auth = vi.hoisted(() => ({ user: null as unknown, signOut: vi.fn() }));
+vi.mock('../auth/AuthContext', () => ({ useAuth: () => auth }));
+
 const BASE: AgentStatus = {
   running: true,
   peer_id: '123456789',
@@ -62,6 +65,18 @@ const button = (name: string) =>
   Array.from(document.querySelectorAll('button')).find((b) => b.textContent === name) as HTMLButtonElement;
 
 describe('AccountSettings', () => {
+  it('offers sign-out only to someone signed in', async () => {
+    await render(BASE);
+    expect(button('Sign out')).toBeUndefined();
+    act(() => { root!.unmount(); });
+    auth.user = { id: '1', email: 'ana@example.com', name: 'Ana' };
+    await render(BASE);
+    expect(text()).toContain('Ana (ana@example.com)');
+    act(() => { button('Sign out').click(); });
+    expect(auth.signOut).toHaveBeenCalled();
+    auth.user = null;
+  });
+
   it('shows a new password once generated', async () => {
     invokeMock.mockResolvedValue('newpw234');
     await render(BASE);

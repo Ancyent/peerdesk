@@ -38,11 +38,15 @@ const NAV_CSS = `
 }
 `;
 
-type Page = 'general' | 'network' | 'access' | 'permissions' | 'display' | 'account';
-interface Props { onBack: () => void; }
+export type SettingsPage = 'general' | 'network' | 'access' | 'permissions' | 'display' | 'account';
+interface Props {
+  onBack: () => void;
+  /** The page to open on; the menu's "Details" goes straight to Access. */
+  initialPage?: SettingsPage;
+}
 
-export function SettingsScreen({ onBack }: Props) {
-  const [active, setActive] = useState<Page>('access');
+export function SettingsScreen({ onBack, initialPage = 'access' }: Props) {
+  const [active, setActive] = useState(initialPage);
   const { settings, loaded, updateSetting } = useSettingsContext();
   const { status, refresh } = useAgentContext();
   const { t } = useTranslation(['settings', 'common']);
@@ -52,18 +56,18 @@ export function SettingsScreen({ onBack }: Props) {
 
   const NAV = [
     { group: t('settings:nav.groups.application'), items: [
-      { id: 'general' as Page, icon: '⚙', label: t('settings:nav.items.general') },
-      { id: 'network' as Page, icon: '🌐', label: t('settings:nav.items.network') },
+      { id: 'general' as SettingsPage, icon: '⚙', label: t('settings:nav.items.general') },
+      { id: 'network' as SettingsPage, icon: '🌐', label: t('settings:nav.items.network') },
     ] },
     { group: t('settings:nav.groups.security'), items: [
-      { id: 'access' as Page, icon: '🔒', label: t('settings:nav.items.access') },
-      { id: 'permissions' as Page, icon: '🛡', label: t('settings:nav.items.permissions') },
+      { id: 'access' as SettingsPage, icon: '🔒', label: t('settings:nav.items.access') },
+      { id: 'permissions' as SettingsPage, icon: '🛡', label: t('settings:nav.items.permissions') },
     ] },
     { group: t('settings:nav.groups.session'), items: [
-      { id: 'display' as Page, icon: '🖥', label: t('settings:nav.items.display') },
+      { id: 'display' as SettingsPage, icon: '🖥', label: t('settings:nav.items.display') },
     ] },
     { group: t('settings:nav.groups.account'), items: [
-      { id: 'account' as Page, icon: '👤', label: t('settings:nav.items.account') },
+      { id: 'account' as SettingsPage, icon: '👤', label: t('settings:nav.items.account') },
     ] },
   ];
 
@@ -79,7 +83,7 @@ export function SettingsScreen({ onBack }: Props) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--bg-base)', fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', color: 'var(--text-1)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg-base)', fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', color: 'var(--text-1)' }}>
       <div style={{ background: 'var(--bg-surface)', padding: '8px 14px', display: 'flex', alignItems: 'center', gap: 7, borderBottom: '1px solid var(--border-dim)' }}>
         <Button variant="ghost" onClick={onBack} style={{ ...COMPACT_BUTTON, marginLeft: 4 }}>← {t('common:back')}</Button>
         <div style={{ flex: 1, textAlign: 'center', fontSize: 12, color: 'var(--text-2)', fontWeight: 500 }}>{t('settings:chrome.title')}</div>

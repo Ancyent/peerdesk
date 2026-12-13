@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getTokens, setTokens } from '@pd/auth';
-import { AuthProvider, useAuth } from './AuthContext';
+import { AuthProvider, RESTORE_RETRY_MS, useAuth } from './AuthContext';
 import { TwoFactorRequiredError } from './api';
 
 function seedTokens(access: string, refresh: string) { setTokens({ access, refresh }, true); }
@@ -162,6 +162,20 @@ describe('desktop AuthContext', () => {
     vi.useRealTimers();
   });
 
+  it('stays signed in when the refresh cannot reach the server, and signs out when it is refused', async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubRoutedFetch(makeToken(60));
+    const auth = mount(false);
+    await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+    fetchMock.mockImplementation(async () => { throw new TypeError('Failed to fetch'); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * KEEPER_TICK_MS); });
+    expect(host.textContent).toBe('ana@example.com');
+    fetchMock.mockImplementation(async () => ({ ok: false, status: 401, json: async () => ({}) } as Response));
+    await act(async () => { await vi.advanceTimersByTimeAsync(KEEPER_TICK_MS); });
+    expect(host.textContent).toBe('anonymous');
+    vi.useRealTimers();
+  });
+
   describe('restoring a stored session at startup', () => {
     const user = { id: '1', email: 'ana@example.com', name: 'Ana' };
     const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body } as Response);
@@ -238,10 +252,25 @@ describe('desktop AuthContext', () => {
       vi.stubGlobal('fetch', fetchMock);
       mount();
       await act(async () => { await Promise.resolve(); });
-      const before = fetchMock.mock.calls.length;
-      await act(async () => { vi.advanceTimersByTime(5 * KEEPER_TICK_MS); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5 * KEEPER_TICK_MS); });
       expect(refreshCallCount(fetchMock)).toBe(0);
-      expect(fetchMock.mock.calls.length).toBe(before);
+      vi.useRealTimers();
+    });
+
+    it('signs the user back in once the server answers again, without a restart', async () => {
+      vi.useFakeTimers();
+      seedTokens(makeToken(15 * 60), 'stored-refresh');
+      let up = false;
+      vi.stubGlobal('fetch', vi.fn(async () => {
+        if (!up) throw new TypeError('Failed to fetch');
+        return ok(user);
+      }));
+      mount();
+      await act(async () => { await vi.advanceTimersByTimeAsync(RESTORE_RETRY_MS); });
+      expect(host.textContent).toBe('anonymous');
+      up = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(RESTORE_RETRY_MS); });
+      expect(host.textContent).toBe('ana@example.com');
       vi.useRealTimers();
     });
   });

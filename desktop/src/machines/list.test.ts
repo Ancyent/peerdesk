@@ -1,0 +1,112 @@
+import { describe, it, expect } from 'vitest';
+import { buildRows, connectTarget, countFor, filterRows, formatQuery, type ApiMachine, type Place } from './list';
+
+const m = (over: Partial<ApiMachine>): ApiMachine => ({
+  id: over.peer_id ?? 'x', peer_id: '111111111', name: 'PC', os: 'Windows 11', is_online: true,
+  last_seen_at: null, company_id: null, location_id: null, approval_status: 'approved',
+  agent_version: '0.6.19', uninstalled_at: null, ...over,
+});
+
+const places: Place[] = [
+  { id: 'l1', name: 'Main office' },
+  { id: 'l2', name: 'Warehouse' },
+];
+
+const machines = [
+  m({ peer_id: '987654321', name: 'Reception PC', location_id: 'l1' }),
+  m({ peer_id: '630118942', name: 'Șef depozit', location_id: 'l2' }),
+  m({ peer_id: '778402615', name: 'Ana laptop', is_online: false, last_seen_at: '2026-12-13T08:00:00Z' }),
+];
+const build = (recents: string[] = [], own = '') => buildRows({ machines, places, recents, ownPeerId: own });
+
+describe('buildRows', () => {
+  it('names the place and keeps the state of each machine', () => {
+    const rows = build();
+    expect(rows.map(r => r.name)).toEqual(['Ana laptop', 'Reception PC', 'Șef depozit']);
+    expect(rows[1]).toMatchObject({ peerId: '987654321', place: 'Main office', placeId: 'l1', online: true });
+    expect(rows[0]).toMatchObject({ online: false, lastSeenAt: '2026-12-13T08:00:00Z', place: null });
+  });
+
+  it('leaves out this machine, uninstalled ones and ones nobody approved', () => {
+    const rows = buildRows({
+      machines: [
+        ...machines,
+        m({ peer_id: '1', name: 'gone', uninstalled_at: '2026-01-01T00:00:00Z' }),
+        m({ peer_id: '2', name: 'waiting', approval_status: 'pending' }),
+        m({ peer_id: '3', name: 'denied', approval_status: 'denied' }),
+      ],
+      places, recents: [], ownPeerId: '987654321',
+    });
+    expect(rows.map(r => r.name)).toEqual(['Ana laptop', 'Șef depozit']);
+  });
+
+  it('keeps a recent ID the account does not know, without claiming a state', () => {
+    const row = build(['555555555']).find(r => r.peerId === '555555555');
+    expect(row).toMatchObject({ name: null, online: null, recentRank: 0 });
+  });
+
+  it('falls back to the company when a machine has no location', () => {
+    const [row] = buildRows({
+      machines: [m({ company_id: 'c1' })], places: [{ id: 'c1', name: 'Acme' }], recents: [], ownPeerId: '',
+    });
+    expect(row.place).toBe('Acme');
+  });
+});
+
+describe('filterRows', () => {
+  it('lists recents in the order they were used', () => {
+    const rows = build(['778402615', '555555555', '987654321']);
+    expect(filterRows(rows, 'recent', '').map(r => r.peerId)).toEqual(['778402615', '555555555', '987654321']);
+  });
+
+  it('filters by state and by place', () => {
+    const rows = build(['555555555']);
+    expect(filterRows(rows, 'online', '').map(r => r.name)).toEqual(['Reception PC', 'Șef depozit']);
+    expect(filterRows(rows, 'place:l2', '').map(r => r.name)).toEqual(['Șef depozit']);
+    expect(countFor(rows, 'all')).toBe(3);
+  });
+
+  it('searches every machine whatever the scope, ignoring case and diacritics', () => {
+    const rows = build();
+    expect(filterRows(rows, 'recent', 'sef').map(r => r.name)).toEqual(['Șef depozit']);
+    expect(filterRows(rows, 'recent', 'RECEP').map(r => r.name)).toEqual(['Reception PC']);
+  });
+
+  it('matches the start of an ID, spaces or not', () => {
+    expect(filterRows(build(), 'recent', '987 6').map(r => r.name)).toEqual(['Reception PC']);
+  });
+
+  it('finds a machine whose name is a number', () => {
+    const rows = buildRows({ machines: [m({ peer_id: '444444444', name: '2051' })], places, recents: [], ownPeerId: '' });
+    expect(filterRows(rows, 'all', '205')).toHaveLength(1);
+  });
+});
+
+describe('connectTarget', () => {
+  it('is nothing for an empty or partial ID', () => {
+    expect(connectTarget(build(), '')).toBeNull();
+    expect(connectTarget(build(), '555 5')).toBeNull();
+  });
+
+  it('is any full ID, known or not, even one marked offline', () => {
+    expect(connectTarget(build(), '555 555 555')).toEqual({ peerId: '555555555', name: null });
+    expect(connectTarget(build(), '778402615')).toEqual({ peerId: '778402615', name: 'Ana laptop' });
+  });
+
+  it('is the first match that is not offline', () => {
+    expect(connectTarget(build(), 'rec')).toEqual({ peerId: '987654321', name: 'Reception PC' });
+    expect(connectTarget(build(), 'ana')).toBeNull();
+  });
+});
+
+describe('formatQuery', () => {
+  it('groups digits in threes and stops at nine', () => {
+    expect(formatQuery('987654')).toBe('987 654');
+    expect(formatQuery('9876543219')).toBe('987 654 321');
+    expect(formatQuery(' 987-654-321 ')).toBe('987 654 321');
+  });
+
+  it('leaves names alone, spaces and all', () => {
+    expect(formatQuery('Room 12 ')).toBe('Room 12 ');
+  });
+});

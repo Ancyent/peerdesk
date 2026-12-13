@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { styleOnce } from '@pd/ui';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { UpdateBadge } from './UpdateBadge';
 
 const appWindow = getCurrentWindow();
 
@@ -64,7 +65,7 @@ export function TitleBar() {
         alignItems: 'center',
         justifyContent: 'space-between',
         background: 'var(--bg-sidebar)',
-        borderBottom: '1px solid var(--border)',
+        borderBottom: '1px solid var(--border-dim)',
         userSelect: 'none',
         WebkitUserSelect: 'none',
       }}
@@ -89,7 +90,8 @@ export function TitleBar() {
       </div>
 
       {/* Window controls — right */}
-      <div style={{ display: 'flex' }}>
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <UpdateBadge />
         <button
           type="button"
           data-pd-winctl

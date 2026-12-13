@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { useTranslation } from 'react-i18next';
 import { useAgentContext } from '../context/AppContext';
+import { useAuth } from '../auth/AuthContext';
 import { Button, useNotify } from '@pd/ui';
 import { useConfirmPasswordReset } from './PermanentPassword';
 import { SectionTitle } from '../components/SectionTitle';
@@ -11,6 +12,7 @@ import { COMPACT_BUTTON } from '../components/buttonSizes';
 
 export function AccountSettings() {
   const { status } = useAgentContext();
+  const { user, signOut } = useAuth();
   const { t } = useTranslation('settings');
   const { notify } = useNotify();
   const [newPwd, setNewPwd] = useState<string | null>(null);
@@ -37,6 +39,18 @@ export function AccountSettings() {
   return (
     <div style={{ padding: '20px 24px' }}>
       <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 20 }}>{t('settings:account.title')}</div>
+
+      {user && (
+        <div style={{ marginBottom: 20 }}>
+          <SectionTitle>{t('settings:account.sectionSignedIn')}</SectionTitle>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0' }}>
+            <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: 'var(--text-1)', overflowWrap: 'anywhere' }}>
+              {user.name ? `${user.name} (${user.email})` : user.email}
+            </div>
+            <Button variant="secondary" onClick={signOut} style={COMPACT_BUTTON}>{t('settings:account.signOut')}</Button>
+          </div>
+        </div>
+      )}
 
       <SectionTitle>{t('settings:account.sectionDeviceInfo')}</SectionTitle>
 

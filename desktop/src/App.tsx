@@ -3,14 +3,12 @@ import type { Dispatch, SetStateAction } from 'react';
 import { ConfirmProvider } from '@pd/ui';
 import { NotifyRoot } from './NotifyRoot';
 import { HomeScreen } from './screens/HomeScreen';
-import { SettingsScreen } from './screens/SettingsScreen';
+import { SettingsScreen, type SettingsPage } from './screens/SettingsScreen';
 import { ViewerTab } from './screens/ViewerTab';
-import { StatusBar } from './components/StatusBar';
 import { TabBar } from './components/TabBar';
 import { TitleBar } from './components/TitleBar';
 import { ApprovalDialog } from './components/ApprovalDialog';
 import { UpdateDialog } from './components/UpdateDialog';
-import { UpdateBadge } from './components/UpdateBadge';
 import { AppProvider, useAgentContext, useSettingsContext } from './context/AppContext';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { LoginModal } from './auth/LoginModal';
@@ -28,6 +26,9 @@ interface AppInnerProps {
 
 function AppInner({ sessions, setSessions }: AppInnerProps) {
   const [activeTab, setActiveTab] = useState<'home' | 'settings' | string>('home');
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>('general');
+  // Sign-in asked for from the menu, with no connection waiting behind it.
+  const [signInOpen, setSignInOpen] = useState(false);
   const { status, start } = useAgentContext();
   const { settings } = useSettingsContext();
   const { user, signIn } = useAuth();
@@ -63,6 +64,11 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
   const { pendingConnect, requestConnect: handleConnect, cancel: cancelPendingConnect, handleSignIn } =
     useConnectGate(user, signIn, openSession);
 
+  const openSettings = (page: SettingsPage) => {
+    setSettingsPage(page);
+    setActiveTab('settings');
+  };
+
   const handleStateChange = useCallback((id: string, state: SessionState, error?: string) => {
     setSessions(prev => prev.map(s => s.id === id ? { ...s, state, error } : s));
   }, [setSessions]);
@@ -76,26 +82,27 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     <div style={{ fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', background: 'var(--bg-base)', height: '100%', display: 'flex', flexDirection: 'column', color: 'var(--text-1)', overflow: 'hidden' }}>
       <ApprovalDialog />
       <UpdateDialog />
-      <UpdateBadge />
       <TitleBar />
 
-      <StatusBar approvalStatus={status.approval_status} serverUrl={status.server_url} />
-
-      <TabBar
-        sessions={sessions}
-        activeTab={activeTab}
-        onTabSelect={setActiveTab}
-        onTabClose={handleCloseSession}
-        onSettings={() => setActiveTab('settings')}
-      />
+      {/* Tabs are for moving between sessions; with none open there is nothing
+          to move between, and the menu on the home screen has the settings. */}
+      {sessions.length > 0 && (
+        <TabBar
+          sessions={sessions}
+          activeTab={activeTab}
+          onTabSelect={setActiveTab}
+          onTabClose={handleCloseSession}
+          onSettings={() => openSettings('general')}
+        />
+      )}
 
       {/* Content area */}
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
         <div style={{ display: activeTab === 'home' ? 'flex' : 'none', height: '100%', flexDirection: 'column' }}>
-          <HomeScreen onConnect={handleConnect} />
+          <HomeScreen onConnect={handleConnect} onSignIn={() => setSignInOpen(true)} onSettings={openSettings} />
         </div>
         {activeTab === 'settings' && (
-          <SettingsScreen onBack={() => setActiveTab('home')} />
+          <SettingsScreen initialPage={settingsPage} onBack={() => setActiveTab('home')} />
         )}
         {sessions.map(session => (
           <div key={session.id} style={{ display: activeTab === session.id ? 'flex' : 'none', height: '100%', flexDirection: 'column' }}>
@@ -110,8 +117,17 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
         ))}
       </div>
 
-      {pendingConnect && (
-        <LoginModal onSignIn={handleSignIn} onCancel={cancelPendingConnect} />
+      {(pendingConnect || signInOpen) && (
+        <LoginModal
+          onSignIn={async (email, password) => {
+            await handleSignIn(email, password);
+            setSignInOpen(false);
+          }}
+          onCancel={() => {
+            cancelPendingConnect();
+            setSignInOpen(false);
+          }}
+        />
       )}
     </div>
   );

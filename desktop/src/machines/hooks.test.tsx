@@ -1,0 +1,136 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MACHINES_POLL_MS, useMachines } from './useMachines';
+import { REACHABLE_RETRY_MS, useServerReachable } from '../hooks/useServerReachable';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const MACHINE = { id: 'm1', peer_id: '987654321', name: 'Reception PC', location_id: 'l1', company_id: 'c1', approval_status: 'approved' };
+
+let root: Root;
+let routes: Record<string, () => Response | Promise<Response>>;
+let calls: string[];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  root = createRoot(document.createElement('div'));
+  calls = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const path = url.replace('https://s.example/api', '');
+    calls.push(path);
+    const route = routes[path];
+    if (!route) throw new Error(`no route ${path}`);
+    return route();
+  }));
+});
+afterEach(() => { act(() => root.unmount()); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+const tick = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+describe('useMachines', () => {
+  let out: ReturnType<typeof useMachines>;
+  function Probe({ userId, token = 'tok' }: { userId: string | null; token?: string | null }) {
+    out = useMachines({ serverUrl: 'https://s.example/', userId, getToken: async () => token });
+    return null;
+  }
+  beforeEach(() => {
+    routes = {
+      '/machines': () => json([MACHINE]),
+      '/companies': () => json([{ id: 'c1', name: 'Acme' }, { id: 'c2', name: 'Beta' }]),
+      '/companies/c1/locations': () => json([{ id: 'l1', name: 'Warehouse', company_id: 'c1' }, { id: 'l3', name: 'Shop', company_id: 'c1' }]),
+      '/companies/c2/locations': () => json([{ id: 'l2', name: 'Warehouse', company_id: 'c2' }]),
+    };
+  });
+
+  it('asks nothing while signed out', async () => {
+    act(() => root.render(<Probe userId={null} />));
+    await tick(MACHINES_POLL_MS * 2);
+    expect(out.status).toBe('signedOut');
+    expect(calls).toEqual([]);
+  });
+
+  it('loads machines and places, telling two warehouses apart', async () => {
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    expect(out.status).toBe('ready');
+    expect(out.machines).toHaveLength(1);
+    expect(out.places.find(p => p.id === 'l1')?.name).toBe('Acme, Warehouse');
+    expect(out.places.find(p => p.id === 'l3')?.name).toBe('Shop');
+  });
+
+  it('does not ask for the places again on every refresh', async () => {
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    await tick(MACHINES_POLL_MS);
+    expect(calls.filter(c => c === '/machines')).toHaveLength(2);
+    expect(calls.filter(c => c === '/companies')).toHaveLength(1);
+  });
+
+  it('keeps the list when a refresh fails, and recovers', async () => {
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    routes['/machines'] = () => { throw new TypeError('offline'); };
+    await tick(MACHINES_POLL_MS);
+    expect(out.status).toBe('error');
+    expect(out.machines).toHaveLength(1);
+    routes['/machines'] = () => json([MACHINE]);
+    await tick(MACHINES_POLL_MS);
+    expect(out.status).toBe('ready');
+  });
+
+  it('shows the machines even if the place names cannot be read', async () => {
+    routes['/companies'] = () => json({}, 500);
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    expect(out.status).toBe('ready');
+    expect(out.places).toEqual([]);
+  });
+
+  it('drops the list on sign-out, even with an answer still on its way', async () => {
+    let answer!: (r: Response) => void;
+    routes['/machines'] = () => new Promise<Response>(r => { answer = r; });
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    act(() => root.render(<Probe userId={null} />));
+    await act(async () => { answer(json([MACHINE])); });
+    await tick();
+    expect(out.status).toBe('signedOut');
+    expect(out.machines).toEqual([]);
+  });
+});
+
+describe('useServerReachable', () => {
+  let out: ReturnType<typeof useServerReachable>;
+  function Probe({ url }: { url: string | null }) { out = useServerReachable(url); return null; }
+
+  it('says nothing without a server', async () => {
+    routes = {};
+    act(() => root.render(<Probe url={null} />));
+    await tick(60_000);
+    expect(out.reachable).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('needs two failures before it says the server is down', async () => {
+    routes = { '/health': () => json({}, 502) };
+    act(() => root.render(<Probe url="https://s.example" />));
+    await tick();
+    expect(out.reachable).toBeNull();
+    await tick(REACHABLE_RETRY_MS);
+    expect(out.reachable).toBe(false);
+  });
+
+  it('comes back on a manual check', async () => {
+    routes = { '/health': () => { throw new TypeError('offline'); } };
+    act(() => root.render(<Probe url="https://s.example" />));
+    await tick(REACHABLE_RETRY_MS);
+    expect(out.reachable).toBe(false);
+    routes['/health'] = () => json({ status: 'ok' });
+    act(() => out.check());
+    await tick();
+    expect(out.reachable).toBe(true);
+  });
+});

@@ -193,6 +193,8 @@
   },
   "account": {
     "title": "My machine",
+    "sectionSignedIn": "Signed-in account",
+    "signOut": "Sign out",
     "sectionDeviceInfo": "Machine info",
     "peerIdLabel": "Peer ID",
     "copy": "Copy",

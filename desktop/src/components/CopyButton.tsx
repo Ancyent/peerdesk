@@ -14,6 +14,8 @@ interface Props {
   variant?: ButtonVariant;
   title?: string;
   style?: CSSProperties;
+  /** For the span around the button, e.g. to make it fill its row. */
+  wrapStyle?: CSSProperties;
   /** 'tick' swaps the label for a check mark for a moment; 'toast' says
    *  "Copied" in a toast, for a button that goes away once it has copied. */
   feedback?: 'tick' | 'toast';
@@ -32,7 +34,7 @@ const VISUALLY_HIDDEN: CSSProperties = {
  *  screen readers too) or a toast, and an error toast when the clipboard
  *  refuses. */
 export function CopyButton({
-  text, label, children, variant = 'secondary', title, style, feedback = 'tick', onCopied,
+  text, label, children, variant = 'secondary', title, style, wrapStyle, feedback = 'tick', onCopied,
 }: Props) {
   const { t } = useTranslation(['common', 'notify']);
   const { notify } = useNotify();
@@ -59,7 +61,7 @@ export function CopyButton({
   };
 
   return (
-    <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}>
+    <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0, ...wrapStyle }}>
       <Button variant={variant} aria-label={label} title={title} success={copied} style={style} onClick={copy}>
         {children ?? label}
       </Button>

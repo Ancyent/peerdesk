@@ -1,34 +1,97 @@
 {
   "thisDevice": {
-    "title": "Această mașină",
+    "title": "Acest PC",
+    "details": "Detalii",
+    "id": "ID",
     "password": "Parolă",
-    "passwordHidden": "•••••• — parolă permanentă (nu se afișează)",
-    "show": "Arată",
-    "hide": "Ascunde",
-    "copyPassword": "Copiază parola",
-    "resetPassword": "Resetează parola",
-    "newPassword": "Parolă nouă — copiaz-o acum:",
-    "copy": "Copiază",
-    "status": {
-      "denied": "Refuzat",
-      "pending": "În așteptare",
-      "approved": "Aprobat"
-    },
-    "accessMode": "Mod de acces",
-    "agentNotRunning": "Agentul nu rulează",
-    "starting": "Se pornește…",
-    "startAgent": "Pornește agentul"
+    "temporaryPassword": "Parolă temporară",
+    "passwordHidden": "Parola ta (nu se afișează)",
+    "show": "Arată parola",
+    "hide": "Ascunde parola",
+    "newPassword": "Generează o parolă nouă",
+    "copyBoth": "Copiază ID-ul și parola",
+    "copyId": "Copiază ID-ul",
+    "invite": "ID PeerDesk: {{id}}\nParolă: {{password}}",
+    "access": "Acces",
+    "accessOff": "Accesul e oprit. Nimeni nu se poate conecta la acest PC.",
+    "notRunning": "PeerDesk nu rulează aici, deci nimeni nu se poate conecta la acest PC.",
+    "start": "Pornește"
+  },
+  "access": {
+    "full": "Control total",
+    "viewOnly": "Doar privește",
+    "none": "Fără acces"
+  },
+  "server": {
+    "connected": "Conectat la {{host}}",
+    "checking": "Se conectează la {{host}}…",
+    "down": "Fără conexiune la {{host}}",
+    "pending": "Administratorul trebuie să aprobe acest PC. Încă nu se poate conecta nimeni la el.",
+    "denied": "Un administrator a respins acest PC. Nimeni nu se poate conecta la el.",
+    "none": "Niciun server setat. Adaugă unul în Setări, Rețea."
   },
   "connect": {
     "title": "Conectare la o mașină",
-    "placeholder": "Introdu ID-ul peer (ex. 987 654 321)",
+    "label": "Numele sau ID-ul mașinii",
+    "placeholder": "Scrie un nume sau un ID de 9 cifre",
     "button": "Conectează",
-    "idLabel": "ID-ul mașinii la distanță"
+    "hint": "Numele vin din contul tău. Un ID merge pentru orice mașină.",
+    "hintSignedOut": "ID-ul apare în PeerDesk, pe cealaltă mașină.",
+    "pressEnter": "Apasă Enter ca să te conectezi la {{name}}.",
+    "matchOffline": "Mașina e offline. Scrie ID-ul complet ca să încerci oricum.",
+    "missingDigits": "Cifre rămase: {{n}}",
+    "noMatch": "Nicio mașină cu numele acesta."
   },
-  "recent": {
-    "title": "Recente",
-    "empty": "Nicio conexiune recentă",
-    "connectTo": "Conectează-te la {{id}}"
+  "list": {
+    "machines": "Mașini",
+    "places": "Locații",
+    "recent": "Recente",
+    "online": "Online",
+    "all": "Toate mașinile",
+    "matches": "Rezultate",
+    "machine": "Mașină",
+    "place": "Locație",
+    "system": "Sistem",
+    "state": "Stare",
+    "action": "Acțiune",
+    "connectTo": "Conectează-te la {{name}}"
+  },
+  "state": {
+    "online": "Online",
+    "offline": "Offline",
+    "seen": "Văzută {{when}}",
+    "unknown": "Necunoscută"
+  },
+  "details": {
+    "id": "ID",
+    "version": "PeerDesk"
+  },
+  "empty": {
+    "unknownId": "Nu e în lista ta",
+    "unknownIdNote": "Te poți conecta oricum. Ai nevoie de parola ei.",
+    "partialId": "Continuă ID-ul",
+    "partialIdNote": "Un ID are 9 cifre.",
+    "noMatch": "Nimic găsit",
+    "noMatchNote": "Verifică numele sau scrie ID-ul de 9 cifre al mașinii.",
+    "loading": "Se încarcă mașinile…",
+    "failed": "Mașinile tale nu s-au putut încărca",
+    "failedNote": "Se reîncearcă singur. Te poți conecta în continuare cu un ID.",
+    "noneOnline": "Nicio mașină online",
+    "noRecent": "Nicio conexiune recentă",
+    "noRecentNote": "Aici apar mașinile la care te conectezi.",
+    "noMachines": "Nicio mașină încă",
+    "noMachinesNote": "Instalează PeerDesk pe o mașină și leag-o de contul tău."
+  },
+  "down": {
+    "title": "Serverul nu răspunde",
+    "note": "Se reîncearcă singur. Verifică internetul acestei mașini.",
+    "retry": "Încearcă acum"
+  },
+  "account": {
+    "signIn": "Conectare în cont",
+    "signedInAs": "Cont: {{name}}",
+    "why": "Vezi-ți mașinile după nume",
+    "whyNote": "Intră în cont ca să le găsești aici, cu starea lor."
   },
   "serviceManaged": "Gestionat de serviciul PeerDesk. Parola este setată de administrator.",
   "serviceStopped": "Serviciul PeerDesk nu rulează."
