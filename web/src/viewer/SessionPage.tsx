@@ -97,7 +97,9 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
   const full = useSessionFullscreen(sessionRef, () => viewerRef.current?.focus());
   // They open in the same corner, one at a time.
   const [panel, setPanel] = useState<'files' | 'clipboard' | null>(null);
-  const togglePanel = (which: 'files' | 'clipboard') => setPanel(now => (now === which ? null : which));
+  // Back to the remote screen, or typing would go nowhere.
+  const closePanel = () => { setPanel(null); viewerRef.current?.focus(); };
+  const togglePanel = (which: 'files' | 'clipboard') => { if (panel === which) closePanel(); else setPanel(which); };
   const [keepNumbers, setKeepNumbers] = useState(false);
   const [showCursor, setShowCursor] = useState(true);
   const [watchOnly, setWatchOnly] = useState(false);
@@ -236,13 +238,13 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
           <ClipboardPanel
             sync={clipboard}
             t={t}
-            onClose={() => setPanel(null)}
+            onClose={closePanel}
             canReadOnRequest={typeof navigator.clipboard?.readText === 'function'}
             style={{ position: 'absolute', top: 12, right: 12 }}
           />
         )}
         {connected && panel === 'files' && (
-          <FilesPanel name={name} transfer={transfer} onSendFile={f => { void sendFile(f); }} onClose={() => setPanel(null)} />
+          <FilesPanel name={name} transfer={transfer} onSendFile={f => { void sendFile(f); }} onClose={closePanel} />
         )}
         {full.on && (
           <FullscreenPill t={t} name={name} barOpen={full.barOpen} onBar={full.toggleBar} onLeave={full.toggle} />

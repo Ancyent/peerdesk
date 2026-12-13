@@ -1,6 +1,10 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-const CHUNK_SIZE = 64 * 1024; // 64 KB
+// The agent reads a message into 65535 bytes, and one byte more closes the
+// channel with the file half sent. The desktop app's size.
+export const CHUNK_SIZE = 16 * 1024;
+/** Chunks between two looks at the progress. */
+const BURST = 16;
 
 export interface TransferState {
   id: string;
@@ -10,11 +14,21 @@ export interface TransferState {
   status: 'sending' | 'done' | 'error';
   /** The host's own words when it refused or failed the transfer. */
   reason?: string;
+  /** Nothing was sent: there is nothing in it. */
+  empty?: true;
 }
 
 export function useFileTransfer(ftChannel: RTCDataChannel | null) {
   const [transfer, setTransfer] = useState<TransferState | null>(null);
   const pendingResolve = useRef<Map<string, (accepted: boolean) => void>>(new Map());
+
+  // A channel that closes takes the file on its way with it.
+  useEffect(() => {
+    if (!ftChannel) return;
+    const closed = () => setTransfer(s => s?.status === 'sending' ? { ...s, status: 'error' } : s);
+    ftChannel.addEventListener('close', closed);
+    return () => { ftChannel.removeEventListener('close', closed); closed(); };
+  }, [ftChannel]);
 
   const handleMessage = useCallback((data: string | ArrayBuffer) => {
     if (typeof data !== 'string') return;
@@ -43,10 +57,16 @@ export function useFileTransfer(ftChannel: RTCDataChannel | null) {
   }, []);
 
   const sendFile = useCallback(async (file: File) => {
-    if (!ftChannel || ftChannel.readyState !== 'open') return;
-
     const id = crypto.randomUUID();
-    setTransfer({ id, name: file.name, size: file.size, sent: 0, status: 'sending' });
+    // There is no piece to send for an empty one, the agent would wait for it
+    // for good, and it takes an empty message for the end of the channel.
+    if (file.size === 0) {
+      setTransfer({ id, name: file.name, size: 0, sent: 0, status: 'error', empty: true });
+      return;
+    }
+    const open = ftChannel?.readyState === 'open';
+    setTransfer({ id, name: file.name, size: file.size, sent: 0, status: open ? 'sending' : 'error' });
+    if (!ftChannel || !open) return;
 
     ftChannel.send(JSON.stringify({
       type: 'ft_offer', id, name: file.name, size: file.size, mime: file.type,
@@ -60,33 +80,33 @@ export function useFileTransfer(ftChannel: RTCDataChannel | null) {
       }, 15000);
     });
 
-    if (!accepted) {
-      setTransfer(s => s ? { ...s, status: 'error' } : null);
-      return;
-    }
+    const update = (change: Partial<TransferState>) =>
+      setTransfer(s => s && s.id === id && s.status === 'sending' ? { ...s, ...change } : s);
+    if (!accepted) { update({ status: 'error' }); return; }
 
     const buffer = await file.arrayBuffer();
     let offset = 0;
+    let burst = 0;
     while (offset < buffer.byteLength) {
-      if (ftChannel.readyState !== 'open') {
-        setTransfer(s => s ? { ...s, status: 'error' } : null);
-        return;
-      }
+      if (ftChannel.readyState !== 'open') { update({ status: 'error' }); return; }
       if (ftChannel.bufferedAmount > 1024 * 1024) {
         // Back-pressure: wait for buffer to drain
-        await new Promise(r => setTimeout(r, 50));
+        await new Promise(r => setTimeout(r, 20));
         continue;
       }
       const chunk = buffer.slice(offset, offset + CHUNK_SIZE);
       try {
         ftChannel.send(chunk);
       } catch {
-        setTransfer(s => s ? { ...s, status: 'error' } : null);
+        update({ status: 'error' });
         return;
       }
       offset += chunk.byteLength;
-      setTransfer(s => s ? { ...s, sent: offset } : null);
-      await new Promise(r => setTimeout(r, 0));
+      burst += 1;
+      if (burst % BURST === 0 || offset >= buffer.byteLength) {
+        update({ sent: offset });
+        await new Promise(r => setTimeout(r, 0));
+      }
     }
   }, [ftChannel]);
 

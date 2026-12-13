@@ -107,6 +107,12 @@ export function FileTransferModal({ ftChannel, onClose }: Props) {
   const handlePickFile = (file: File) => {
     if (!ftChannel || ftChannel.readyState !== 'open') return;
     const id = genId();
+    // There is no piece to send for an empty one, and the agent takes an empty
+    // message for the end of the channel.
+    if (file.size === 0) {
+      setOutgoing(prev => [...prev, { id, name: file.name, size: 0, sent: 0, status: 'error', errorNote: t('viewer:fileTransfer.empty') }]);
+      return;
+    }
     const CHUNK = 16 * 1024;
     setOutgoing(prev => [...prev, { id, name: file.name, size: file.size, sent: 0, status: 'pending' }]);
     ftChannel.send(JSON.stringify({ type: 'ft_offer', id, name: file.name, size: file.size }));

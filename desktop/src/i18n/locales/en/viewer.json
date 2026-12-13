@@ -117,6 +117,7 @@
     "loss": "Loss"
   },
   "fileTransfer": {
+    "empty": "The file is empty, there is nothing to send.",
     "title": "File transfer",
     "send": "Send",
     "receive": "Receive",

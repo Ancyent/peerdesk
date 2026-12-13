@@ -195,4 +195,15 @@ describe('FileTransferModal', () => {
     expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ type: 'ft_offer', name: 'a.txt', size: 5 });
     expect(text()).toContain('a.txt');
   });
+
+  it('does not offer an empty file, and says why', () => {
+    const send = vi.fn();
+    const channel = { readyState: 'open', send, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as RTCDataChannel;
+    render(<FileTransferModal ftChannel={channel} onClose={() => {}} />);
+    const input = dialog().querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File([], 'empty.txt')], configurable: true });
+    act(() => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(send).not.toHaveBeenCalled();
+    expect(text()).toContain('The file is empty');
+  });
 });

@@ -109,6 +109,7 @@
     "loss": "Pierderi"
   },
   "fileTransfer": {
+    "empty": "Fișierul este gol, nu este nimic de trimis.",
     "choose": "Alege un fișier…",
     "note": "Ajunge în Descărcări pe {{name}}.",
     "sent": "Trimis",

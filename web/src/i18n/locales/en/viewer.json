@@ -109,6 +109,7 @@
     "loss": "Loss"
   },
   "fileTransfer": {
+    "empty": "The file is empty, there is nothing to send.",
     "choose": "Choose a file…",
     "note": "It lands in Downloads on {{name}}.",
     "sent": "Sent",

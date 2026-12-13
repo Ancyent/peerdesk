@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { useFileTransfer } from './useFileTransfer';
+import { CHUNK_SIZE, useFileTransfer } from './useFileTransfer';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -21,8 +21,10 @@ function Harness({ ch }: { ch: RTCDataChannel }) {
 
 function fakeChannel() {
   const send = vi.fn();
-  const ch = { readyState: 'open', bufferedAmount: 0, send } as unknown as RTCDataChannel;
-  return { ch, send };
+  const target = new EventTarget();
+  const ch = Object.assign(target, { readyState: 'open', bufferedAmount: 0, send }) as unknown as RTCDataChannel;
+  const close = () => act(() => { Object.assign(ch, { readyState: 'closed' }); target.dispatchEvent(new Event('close')); });
+  return { ch, send, close };
 }
 
 function mount(ch: RTCDataChannel) {
@@ -95,5 +97,38 @@ describe('useFileTransfer replies after the accept', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
     expect(hook.current.transfer).toBeNull();
     vi.useRealTimers();
+  });
+
+  it('sends pieces the agent can read: 64 KB and over closes its channel', async () => {
+    const { ch, send } = fakeChannel();
+    mount(ch);
+    let done!: Promise<void>;
+    const size = 3 * 64 * 1024 + 5;
+    act(() => { done = hook.current.sendFile(new File([new Uint8Array(size)], 'big.bin')); });
+    const { id } = JSON.parse(send.mock.calls[0][0] as string) as { id: string };
+    await act(async () => { hook.current.handleMessage(JSON.stringify({ type: 'ft_accept', id })); await done; });
+    const pieces = send.mock.calls.slice(1).map(c => (c[0] as ArrayBuffer).byteLength);
+    expect(Math.max(...pieces)).toBe(CHUNK_SIZE);
+    expect(CHUNK_SIZE).toBeLessThan(65535);
+    expect(pieces.reduce((a, b) => a + b, 0)).toBe(size);
+    expect(hook.current.transfer?.sent).toBe(size);
+  });
+
+  it('says so when the channel closes under a file, and when there is none to send on', async () => {
+    const { ch, send, close } = fakeChannel();
+    mount(ch);
+    await sendAccepted(send);
+    close();
+    expect(hook.current.transfer?.status).toBe('error');
+    await act(async () => { await hook.current.sendFile(new File(['x'], 'later.txt')); });
+    expect(hook.current.transfer).toMatchObject({ name: 'later.txt', status: 'error' });
+  });
+
+  it('does not offer an empty file: the agent would close the channel over it', async () => {
+    const { ch, send } = fakeChannel();
+    mount(ch);
+    await act(async () => { await hook.current.sendFile(new File([], 'empty.txt')); });
+    expect(send).not.toHaveBeenCalled();
+    expect(hook.current.transfer).toMatchObject({ name: 'empty.txt', status: 'error', empty: true });
   });
 });

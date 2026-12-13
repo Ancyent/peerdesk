@@ -60,7 +60,7 @@ export function FilesPanel({ name, transfer, onSendFile, onClose }: Props) {
             </div>
           )}
           {transfer.status === 'error' && (
-            <InlineError size={13}>{t('viewer:fileTransfer.failed') + (transfer.reason ? `: ${transfer.reason}` : '')}</InlineError>
+            <InlineError size={13}>{transfer.empty ? t('viewer:fileTransfer.empty') : t('viewer:fileTransfer.failed') + (transfer.reason ? `: ${transfer.reason}` : '')}</InlineError>
           )}
         </div>
       )}
