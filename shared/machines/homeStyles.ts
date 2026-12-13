@@ -1,4 +1,4 @@
-import { styleOnce } from '@pd/ui';
+import { styleOnce } from '../ui/styleOnce';
 
 /* The main window's layout and the few controls that are not buttons from the
  * kit. Attribute hooks, like the rest of the app; state is read from ARIA
@@ -25,7 +25,7 @@ const CSS = `
 [data-pd-link]:hover { background: var(--bg-hover); }
 
 [data-pd-nav-list] { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-[data-pd-nav-item] { display: flex; flex: none; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 10px; font: inherit; color: var(--text-1); text-align: left; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+[data-pd-nav-item] { box-sizing: border-box; text-decoration: none; display: flex; flex: none; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 10px; font: inherit; color: var(--text-1); text-align: left; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
 [data-pd-nav-item] > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-pd-nav-item] > small { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 [data-pd-nav-item]:hover { background: var(--bg-hover); }
@@ -48,6 +48,7 @@ const CSS = `
 [data-pd-host-table] small { font-size: 12px; color: var(--text-3); }
 [data-pd-host-for] { width: 90px; }
 [data-pd-state] { width: 150px; }
+[data-pd-state-small] { display: none; }
 [data-pd-row-icon] { display: flex; color: var(--text-3); }
 [data-pd-row-name] { display: block; min-width: 0; padding: 4px 6px; margin-left: -6px; font: inherit; color: var(--text-1); text-align: left; background: transparent; border: 0; border-radius: 7px; cursor: pointer; }
 [data-pd-row-name]:hover { background: var(--bg-hover); }
@@ -75,6 +76,13 @@ const CSS = `
    window size too. */
 @media (max-width: 1080px) {
   [data-pd-details] { position: absolute; inset: 0 0 0 auto; box-shadow: -18px 0 40px -18px rgb(0 0 0 / 0.5); }
+}
+/* Only a browser gets this narrow: the state moves under the name. */
+@media (max-width: 620px) {
+  [data-pd-home-body] { padding: 18px 16px 32px; }
+  [data-pd-table] [data-pd-state] { display: none; }
+  [data-pd-state-small] { display: flex; padding: 0 0 8px 33px; }
+  [data-pd-details] { box-sizing: border-box; width: 100%; }
 }
 `;
 

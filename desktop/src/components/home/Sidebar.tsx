@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
-import type { Scope } from '../../machines/list';
-import { Icon, type IconName } from './Icon';
+import { Icon, type IconName, type Scope } from '@pd/machines';
 
 export interface NavEntry { scope: Scope; label: string; count: number; icon: IconName; }
 

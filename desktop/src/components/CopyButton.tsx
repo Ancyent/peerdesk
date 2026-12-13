@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, useNotify } from '@pd/ui';
-import type { ButtonVariant } from '@pd/ui';
+import { Button, useNotify, type ButtonVariant } from '@pd/ui';
 
 interface Props {
   /** What goes on the clipboard. */

@@ -1,4 +1,5 @@
-import { formatPeerId } from '@pd/viewer';
+import { formatPeerId } from '../viewer/peerId';
+
 /** What the machine list on the home screen shows, worked out with no React and
  *  no network: merging the account's machines with the IDs used recently on
  *  this computer, filtering, and deciding what Enter connects to. */
@@ -43,6 +44,7 @@ export interface MachineRow {
 export type Scope = 'recent' | 'online' | 'all' | `place:${string}`;
 
 export const PEER_ID_LENGTH = 9;
+export const isPeerId = (s: string) => /^\d{9}$/.test(s);
 
 const digitsOf = (s: string) => s.replace(/\D/g, '');
 /** Digits, optionally separated the way people write or paste IDs. */
@@ -57,25 +59,24 @@ interface Input {
   ownPeerId: string;
 }
 
+export const placesOf = (places: Place[]): ReadonlyMap<string, string> => new Map(places.map(p => [p.id, p.name]));
+
+/** One of the account's machines, as a list shows it. */
+export function toRow(m: ApiMachine, places: ReadonlyMap<string, string>, recentRank: number | null = null): MachineRow {
+  const placeId = m.location_id ?? m.company_id;
+  return {
+    peerId: m.peer_id, name: m.name, os: m.os,
+    placeId, place: (placeId && places.get(placeId)) || null,
+    online: m.is_online, lastSeenAt: m.last_seen_at, version: m.agent_version, recentRank,
+  };
+}
+
 export function buildRows({ machines, places, recents, ownPeerId }: Input): MachineRow[] {
-  const placeNames = new Map(places.map(p => [p.id, p.name]));
+  const names = placesOf(places);
   const rank = new Map(recents.map((id, i) => [id, i]));
   const rows: MachineRow[] = machines
     .filter(m => m.approval_status === 'approved' && !m.uninstalled_at && m.peer_id !== ownPeerId)
-    .map(m => {
-      const placeId = m.location_id ?? m.company_id;
-      return {
-        peerId: m.peer_id,
-        name: m.name,
-        os: m.os,
-        placeId,
-        place: (placeId && placeNames.get(placeId)) || null,
-        online: m.is_online,
-        lastSeenAt: m.last_seen_at,
-        version: m.agent_version,
-        recentRank: rank.get(m.peer_id) ?? null,
-      };
-    })
+    .map(m => toRow(m, names, rank.get(m.peer_id) ?? null))
     .sort((a, b) => a.name!.localeCompare(b.name!));
 
   const known = new Set(rows.map(r => r.peerId));
@@ -105,17 +106,21 @@ export function countFor(rows: MachineRow[], scope: Scope): number {
 /** The rows to show. A query searches all of them: someone typing a name does
  *  not care which list was open. */
 export function filterRows(rows: MachineRow[], scope: Scope, query: string): MachineRow[] {
-  const q = fold(query.trim());
-  if (!q) {
+  if (!query.trim()) {
     const out = rows.filter(r => inScope(r, scope));
     return scope === 'recent' ? out.sort((a, b) => a.recentRank! - b.recentRank!) : out;
   }
+  return rows.filter(r => matchesQuery(r, query));
+}
+
+/** By name, accents and capitals aside, or by the start of the ID. */
+export function matchesQuery(r: MachineRow, query: string): boolean {
+  const q = fold(query.trim());
   const idStart = looksLikeId(q) ? digitsOf(q) : null;
-  return rows.filter(r =>
-    (idStart !== null && r.peerId.startsWith(idStart))
+  return (idStart !== null && r.peerId.startsWith(idStart))
     || (r.name !== null && (fold(r.name).includes(q)
       // The field groups nine digits in threes; a name may hold them in one run.
-      || (idStart !== null && r.name.replace(/[\s-]/g, '').includes(idStart)))));
+      || (idStart !== null && r.name.replace(/[\s-]/g, '').includes(idStart))));
 }
 
 export interface ConnectTarget { peerId: string; name: string | null; }

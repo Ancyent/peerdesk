@@ -1,9 +1,8 @@
-import { useTranslation } from 'react-i18next';
-import { Button } from '@pd/ui';
+import { Button } from '../ui/Button';
+import type { T } from '../viewer/t';
 import { Icon } from './Icon';
 
-export function ServerDown({ onRetry }: { onRetry: () => void }) {
-  const { t } = useTranslation('home');
+export function ServerDown({ t, onRetry }: { t: T; onRetry: () => void }) {
   return (
     <div role="status" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--radius)', background: 'var(--red-bg)' }}>
       <span style={{ display: 'flex', color: 'var(--red)' }}><Icon name="alert" size={20} /></span>

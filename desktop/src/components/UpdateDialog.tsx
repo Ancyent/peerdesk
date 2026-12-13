@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, InlineError, Modal } from '@pd/ui';
 import { useUpdate } from '../update/UpdateManager';
-import { Icon } from './home/Icon';
+import { Icon } from '@pd/machines';
 
 export function UpdateDialog() {
   const { t } = useTranslation(['app', 'common']);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { makeMachinesApi } from './api';
-import type { ApiMachine, Place } from './list';
+import type { ApiMachine, Place } from '@pd/machines';
 
 export const MACHINES_POLL_MS = 20_000;
 

@@ -1,23 +1,37 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Button, useNotify } from '@pd/ui';
-import { formatPeerId } from '@pd/viewer';
-import { type ApiMachine, type MachineRow } from '../../machines/list';
-import { useMachineList } from '../../machines/MachinesContext';
-import { Toggle } from '../Toggle';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useNotify } from '../ui/NotifyProvider';
+import { Button } from '../ui/Button';
+import { Toggle } from '../ui/Toggle';
+import { formatPeerId } from '../viewer/peerId';
+import type { T } from '../viewer/t';
 import { Icon } from './Icon';
+import type { ApiMachine, MachineRow } from './list';
 import { MachineState } from './MachineState';
 
+/** What can be changed about a machine from its details. */
+export interface MachineActions {
+  isAdmin: boolean;
+  forgetPassword: (machineId: string) => Promise<unknown>;
+  setAutoUpdate: (machineId: string, on: boolean) => Promise<unknown>;
+}
+
 interface Props {
+  t: T;
+  language: string;
   row: MachineRow;
+  /** The account's record of it; absent for a bare ID. */
+  machine?: ApiMachine;
+  actions: MachineActions;
   stale: boolean;
   onConnect: (peerId: string) => void;
   onClose: () => void;
+  /** Instead of Connect, for a machine that cannot be connected to. */
+  lead?: ReactNode;
+  /** What else one app offers for it. */
+  children?: ReactNode;
 }
 
-export function MachineDetails({ row, stale, onConnect, onClose }: Props) {
-  const { t } = useTranslation(['home', 'common']);
-  const { machines } = useMachineList();
+export function MachineDetails({ t, language, row, machine, actions, stale, onConnect, onClose, lead, children }: Props) {
   const titleId = useId();
   const ref = useRef<HTMLElement>(null);
 
@@ -25,7 +39,6 @@ export function MachineDetails({ row, stale, onConnect, onClose }: Props) {
   useEffect(() => { ref.current?.focus(); }, [row.peerId]);
 
   const offline = row.online === false && !stale;
-  const machine = machines.find(m => m.peer_id === row.peerId);
 
   return (
     <aside
@@ -35,23 +48,27 @@ export function MachineDetails({ row, stale, onConnect, onClose }: Props) {
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0, paddingTop: 4 }}>
           <h2 id={titleId} style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)', overflowWrap: 'anywhere' }}>{row.name}</h2>
-          <MachineState row={row} stale={stale} />
+          <MachineState t={t} language={language} row={row} stale={stale} />
         </div>
         <Button variant="icon" onClick={onClose} title={t('common:close')} aria-label={t('common:close')}><Icon name="close" size={16} /></Button>
       </div>
-      <Button onClick={() => onConnect(row.peerId)} disabled={offline} style={{ padding: '11px 16px' }}>
-        {t('home:connect.button')}
-      </Button>
-      {offline && <p style={{ marginTop: -8, color: 'var(--text-2)' }}>{t('home:connect.matchOffline')}</p>}
-      <MachineFacts row={row} />
+      {lead ?? (
+        <>
+          <Button onClick={() => onConnect(row.peerId)} disabled={offline} style={{ padding: '11px 16px' }}>
+            {t('home:connect.button')}
+          </Button>
+          {offline && <p style={{ marginTop: -8, color: 'var(--text-2)' }}>{t('home:connect.matchOffline')}</p>}
+        </>
+      )}
+      <MachineFacts t={t} row={row} />
       {/* Keyed: a request for one machine must not show on the next one. */}
-      {machine && <MachineOptions key={machine.id} machine={machine} />}
+      {machine && !lead && <MachineOptions key={machine.id} t={t} machine={machine} actions={actions} />}
+      {children}
     </aside>
   );
 }
 
-export function MachineFacts({ row }: { row: MachineRow }) {
-  const { t } = useTranslation('home');
+export function MachineFacts({ t, row }: { t: T; row: MachineRow }) {
   const facts: Array<[string, string | null]> = [
     [t('home:details.id'), formatPeerId(row.peerId)],
     [t('home:list.place'), row.place],
@@ -67,10 +84,9 @@ export function MachineFacts({ row }: { row: MachineRow }) {
   );
 }
 
-export function MachineOptions({ machine }: { machine: ApiMachine }) {
-  const { t } = useTranslation('home');
+export function MachineOptions({ t, machine, actions }: { t: T; machine: ApiMachine; actions: MachineActions }) {
   const { notify } = useNotify();
-  const { isAdmin, forgetPassword, setAutoUpdate } = useMachineList();
+  const { isAdmin } = actions;
   const [forgetting, setForgetting] = useState(false);
   // What was just asked for, until the server agrees or refuses.
   const [asked, setAsked] = useState<boolean | null>(null);
@@ -78,12 +94,12 @@ export function MachineOptions({ machine }: { machine: ApiMachine }) {
 
   const forget = async () => {
     setForgetting(true);
-    try { await forgetPassword(machine.id); } catch { notify.error(t('home:details.forgetFailed')); }
+    try { await actions.forgetPassword(machine.id); } catch { notify.error(t('home:details.forgetFailed')); }
     setForgetting(false);
   };
   const toggle = async (on: boolean) => {
     setAsked(on);
-    try { await setAutoUpdate(machine.id, on); } catch { notify.error(t('home:details.autoUpdateFailed')); }
+    try { await actions.setAutoUpdate(machine.id, on); } catch { notify.error(t('home:details.autoUpdateFailed')); }
     setAsked(null);
   };
 

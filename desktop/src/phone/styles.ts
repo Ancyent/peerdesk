@@ -1,7 +1,7 @@
 import { useSessionStyles } from '@pd/viewer';
 import { styleOnce } from '@pd/ui';
 import { canHost } from '../lib/platform';
-import { useHomeStyles } from '../components/home/homeStyles';
+import { useHomeStyles } from '@pd/machines';
 
 /* The phone app. Everything here hangs on the data-phone of the Android build
  * (src/main.tsx), so a narrow desktop window and the web stay as they are.

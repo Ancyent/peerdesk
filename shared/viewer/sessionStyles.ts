@@ -1,3 +1,4 @@
+import { useSegmentedStyles } from '../ui/segmented';
 import { styleOnce } from '../ui/styleOnce';
 
 /* Connecting and the session, in both viewers. Attribute hooks, like the rest
@@ -63,12 +64,6 @@ const CSS = `
 [data-pd-bar-dot] { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--yellow); }
 [data-pd-bar-badge] { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 30px; padding: 0 11px; font-weight: 500; white-space: nowrap; color: var(--yellow); background: color-mix(in srgb, var(--yellow) 14%, transparent); border-radius: 9px; }
 
-[data-pd-seg] { display: flex; flex: none; gap: 2px; padding: 2px; background: var(--bg-hover); border-radius: 9px; }
-[data-pd-seg] > button { flex: 1; height: 28px; padding: 0 12px; font: inherit; white-space: nowrap; color: var(--text-2); background: transparent; border: 0; border-radius: 7px; cursor: pointer; }
-[data-pd-seg] > button:hover { color: var(--text-1); }
-[data-pd-seg] > button[aria-pressed='true'] { font-weight: 600; color: var(--text-1); background: var(--bg-surface); box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); }
-[data-pd-seg] > button:disabled { opacity: 0.45; cursor: default; }
-[data-pd-seg] > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 [data-pd-bar][data-vertical] [data-pd-bar-row] [data-pd-seg] { flex-direction: column; }
 [data-pd-bar][data-vertical] [data-pd-bar-row] [data-pd-seg] > button { flex: none; width: 30px; padding: 0; }
 
@@ -126,4 +121,7 @@ const CSS = `
 }
 `;
 
-export function useSessionStyles(): void { styleOnce('pd-session', CSS); }
+export function useSessionStyles(): void {
+  useSegmentedStyles();
+  styleOnce('pd-session', CSS);
+}

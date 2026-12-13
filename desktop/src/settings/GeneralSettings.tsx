@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, type Theme } from '@pd/ui';
+import { Button, ChoiceRow, Group, Row, ROW_BUTTON, SwitchRow, type Theme } from '@pd/ui';
 import i18n from '../i18n';
 import { SUPPORTED_LANGUAGES, LANGUAGE_NAMES } from '../i18n/languages';
 import { canHost } from '../lib/platform';
 import { useUpdate } from '../update/UpdateManager';
 import { chooseAppearance, currentAppearance } from '../theme/appearance';
 import type { PageProps } from './AccessSettings';
-import { ChoiceRow, Group, ROW_BUTTON, Row, SwitchRow } from './ui';
 
 const THEMES: readonly Theme[] = ['system', 'light', 'dark'];
 

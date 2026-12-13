@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
-import { Icon, type IconName } from '../components/home/Icon';
+import { Icon, type IconName } from '@pd/machines';
 import { useAgentContext, useSettingsContext } from '../context/AppContext';
 import { canHost } from '../lib/platform';
 import { AccessSettings } from '../settings/AccessSettings';

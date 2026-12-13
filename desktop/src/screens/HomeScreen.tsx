@@ -3,15 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
 import { HostAccessPage } from '../host/HostAccessPage';
 import type { Visitor } from '../host/visitor';
+import { useMachineList } from '../machines/MachinesContext';
 import { useHomeList } from '../machines/useHomeList';
 import type { SettingsPage } from './SettingsScreen';
-import { ConnectBar } from '../components/home/ConnectBar';
-import { MachineDetails } from '../components/home/MachineDetails';
-import { MachineTable } from '../components/home/MachineTable';
-import { ServerDown } from '../components/home/ServerDown';
+import { ConnectBar, MachineDetails, MachineTable, ServerDown, useHomeStyles } from '@pd/machines';
 import { Sidebar } from '../components/home/Sidebar';
 import { ThisMachinePanel } from '../components/home/ThisMachinePanel';
-import { useHomeStyles } from '../components/home/homeStyles';
 
 interface Props {
   /** Who is connected to this machine now. */
@@ -25,7 +22,8 @@ interface Props {
  *  the right. Works signed out (by ID only); an account adds the list. */
 export function HomeScreen({ visitor = null, onConnect, onSignIn, onSettings }: Props) {
   useHomeStyles();
-  const { t } = useTranslation('home');
+  const { t, i18n } = useTranslation(['home', 'common']);
+  const account = useMachineList();
   const home = useHomeList(onConnect);
   const { user, signedIn, stale, scope, searching, visible, connect, setQuery } = home;
   const [hostOpen, setHostOpen] = useState(false);
@@ -56,17 +54,17 @@ export function HomeScreen({ visitor = null, onConnect, onSignIn, onSettings }: 
         <div data-pd-home-body hidden={hostOpen}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em', color: 'var(--text-1)' }}>{t('home:connect.title')}</h1>
-            <ConnectBar query={home.query} onQuery={setQuery} target={home.target} matches={visible.length} signedIn={signedIn} onConnect={connect} />
+            <ConnectBar t={t} query={home.query} onQuery={setQuery} target={home.target} matches={visible.length} signedIn={signedIn} onConnect={connect} />
           </div>
 
-          {home.down && <ServerDown onRetry={home.retry} />}
+          {home.down && <ServerDown t={t} onRetry={home.retry} />}
 
           <section>
             <h2 style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 6 }}>
               {home.title}
             </h2>
             {visible.length > 0
-              ? <MachineTable rows={visible} stale={stale} selectedId={selected?.peerId ?? null} onSelect={setSelectedId} onConnect={connect} />
+              ? <MachineTable t={t} language={i18n.language} rows={visible} stale={stale} selectedId={selected?.peerId ?? null} onSelect={setSelectedId} onConnect={connect} />
               : home.empty()}
           </section>
 
@@ -82,7 +80,13 @@ export function HomeScreen({ visitor = null, onConnect, onSignIn, onSettings }: 
         </div>
       </main>
 
-      {selected && <MachineDetails row={selected} stale={stale} onConnect={connect} onClose={closeDetails} />}
+      {selected && (
+        <MachineDetails
+          t={t} language={i18n.language} row={selected} stale={stale} actions={account}
+          machine={account.machines.find(m => m.peer_id === selected.peerId)}
+          onConnect={connect} onClose={closeDetails}
+        />
+      )}
     </div>
   );
 }

@@ -1,11 +1,10 @@
 import { useEffect, useId, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
-import { Button, InlineError, Input, Modal, useConfirm, useNotify } from '@pd/ui';
+import { Button, InlineError, Input, Modal, ROW_BUTTON, useConfirm, useNotify } from '@pd/ui';
 import type { AgentStatus } from '../types';
 import { MIN_PASSWORD_CHARS, passwordErrorKey, validatePassword } from '../lib/password';
 import { CopyButton } from '../components/CopyButton';
-import { ROW_BUTTON } from './ui';
 
 /**
  * Generating a new password replaces a permanent one the host chose, which

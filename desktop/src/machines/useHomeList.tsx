@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthContext';
 import type { NavEntry } from '../components/home/Sidebar';
@@ -7,16 +7,7 @@ import { useServerReachable } from '../hooks/useServerReachable';
 import { addRecent, getRecents } from '../lib/recents';
 import type { SessionStart } from '../types';
 import { useMachineList } from './MachinesContext';
-import { buildRows, connectTarget, countFor, filterRows, missingDigits, type Scope } from './list';
-
-function Notice({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div style={{ padding: '24px 18px', textAlign: 'center', borderRadius: 'var(--radius)', background: 'var(--bg-hover)' }}>
-      <p style={{ fontWeight: 600, color: 'var(--text-1)' }}>{title}</p>
-      {children && <div style={{ color: 'var(--text-2)' }}>{children}</div>}
-    </div>
-  );
-}
+import { ListEmpty, buildRows, connectTarget, countFor, filterRows, type Scope } from '@pd/machines';
 
 /** Everything a home screen shows, whatever it looks like: the machines of the
  *  account and those used lately, the lists they fall in, and the search. */
@@ -69,19 +60,9 @@ export function useHomeList(onConnect: (peerId: string, start?: SessionStart) =>
     setQuery('');
     onConnect(peerId, start);
   };
-  const empty = () => {
-    if (searching) {
-      const missing = missingDigits(query);
-      if (missing === 0) return <Notice title={t('home:empty.unknownId')}>{t('home:empty.unknownIdNote')}</Notice>;
-      if (missing) return <Notice title={t('home:empty.partialId')}>{t('home:empty.partialIdNote')}</Notice>;
-      return <Notice title={t('home:empty.noMatch')}>{t('home:empty.noMatchNote')}</Notice>;
-    }
-    if (listStatus === 'loading') return <Notice title={t('home:empty.loading')} />;
-    if (signedIn && listStatus === 'error') return <Notice title={t('home:empty.failed')}>{t('home:empty.failedNote')}</Notice>;
-    if (scope === 'online') return <Notice title={t('home:empty.noneOnline')} />;
-    if (scope === 'recent') return <Notice title={t('home:empty.noRecent')}>{t('home:empty.noRecentNote')}</Notice>;
-    return <Notice title={t('home:empty.noMachines')}>{t('home:empty.noMachinesNote')}</Notice>;
-  };
+  const empty = () => (
+    <ListEmpty t={t} query={query} scope={scope} loading={listStatus === 'loading'} failed={signedIn && listStatus === 'error'} />
+  );
 
   return {
     server: status.server_url, user, signedIn, reachable, down, stale,

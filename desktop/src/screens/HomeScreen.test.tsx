@@ -278,7 +278,7 @@ describe('Connecting', () => {
   const enter = () => act(() => { document.body.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
   const named = (name: string) => [...document.body.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === name);
   const nav = () => [...document.body.querySelectorAll('[data-pd-nav-item]')].map(b => b.textContent);
-  const rowNames = () => [...document.body.querySelectorAll('tbody th')].map(c => c.textContent);
+  const rowNames = () => [...document.body.querySelectorAll('tbody th > div')].map(c => c.textContent);
 
   it('works signed out: an ID connects, and is kept under Recent', () => {
     render();

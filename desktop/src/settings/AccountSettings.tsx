@@ -1,12 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
-import { Button, Input, useNotify } from '@pd/ui';
+import { Button, Group, Input, Row, ROW_BUTTON, useNotify } from '@pd/ui';
 import { useAuth } from '../auth/AuthContext';
 import { useAgentContext } from '../context/AppContext';
-import { Icon } from '../components/home/Icon';
+import { Icon } from '@pd/machines';
 import { canHost } from '../lib/platform';
-import { Group, ROW_BUTTON, Row } from './ui';
 
 export function AccountSettings({ onSignIn }: { onSignIn: () => void }) {
   const { status, start } = useAgentContext();

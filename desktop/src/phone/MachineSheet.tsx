@@ -1,11 +1,8 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Modal } from '@pd/ui';
+import { Button, Modal, Toggle } from '@pd/ui';
 import { formatPeerId } from '@pd/viewer';
-import { MachineFacts, MachineOptions } from '../components/home/MachineDetails';
-import { MachineState } from '../components/home/MachineState';
-import { Toggle } from '../components/Toggle';
-import type { MachineRow } from '../machines/list';
+import { MachineFacts, MachineOptions, MachineState, type MachineRow } from '@pd/machines';
 import { useMachineList } from '../machines/MachinesContext';
 import type { SessionStart } from '../types';
 
@@ -21,9 +18,9 @@ interface Props {
 /** One machine, from the bottom of the screen: its password when the account
  *  has none, and what is known about it. */
 export function MachineSheet({ row, stale, open, onConnect, onClose }: Props) {
-  const { t } = useTranslation(['home', 'viewer']);
-  const { machines } = useMachineList();
-  const machine = machines.find(m => m.peer_id === row.peerId);
+  const { t, i18n } = useTranslation(['home', 'viewer']);
+  const account = useMachineList();
+  const machine = account.machines.find(m => m.peer_id === row.peerId);
   const titleId = useId();
   const fieldId = useId();
   const [password, setPassword] = useState('');
@@ -43,7 +40,7 @@ export function MachineSheet({ row, stale, open, onConnect, onClose }: Props) {
       >
         <div>
           <h2 id={titleId}>{row.name ?? formatPeerId(row.peerId)}</h2>
-          <MachineState row={row} stale={stale} />
+          <MachineState t={t} language={i18n.language} row={row} stale={stale} />
         </div>
         {asks && (
           <div data-pd-sheet-field>
@@ -63,8 +60,8 @@ export function MachineSheet({ row, stale, open, onConnect, onClose }: Props) {
         {offline
           ? <p>{t('home:phone.offline')}</p>
           : <Button type="submit" disabled={asks && !password}>{t(open ? 'home:phone.return' : 'home:connect.button')}</Button>}
-        {row.name !== null && <MachineFacts row={row} />}
-        {machine && <MachineOptions machine={machine} />}
+        {row.name !== null && <MachineFacts t={t} row={row} />}
+        {machine && <MachineOptions t={t} machine={machine} actions={account} />}
       </form>
     </Modal>
   );

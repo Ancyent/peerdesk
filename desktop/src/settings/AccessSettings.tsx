@@ -1,12 +1,10 @@
 import { useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
-import { Button, useNotify } from '@pd/ui';
+import { Button, Group, Row, ROW_BUTTON, SwitchRow, Toggle, useNotify } from '@pd/ui';
 import type { AgentStatus, AppSettings, PermissionProfile, PermissionToggles } from '../types';
-import { Toggle } from '../components/Toggle';
 import { OwnPasswordDialog, ServicePasswordDialog, useConfirmPasswordReset } from './OwnPassword';
 import { PermissionTable, asks, profileInUseFor, type TableRow } from './PermissionTable';
-import { Group, ROW_BUTTON, Row, SwitchRow } from './ui';
 
 export interface PageProps {
   settings: AppSettings;

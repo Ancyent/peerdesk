@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { canHost } from '../lib/platform';
 import type { PageProps } from './AccessSettings';
-import { ChoiceRow, Group, SwitchRow } from './ui';
+import { ChoiceRow, Group, SwitchRow } from '@pd/ui';
 
 /** How this device opens other machines. */
 export function SessionsSettings({ settings, updateSetting }: Omit<PageProps, 'status'>) {

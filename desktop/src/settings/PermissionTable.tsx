@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentStatus, AppSettings, PermissionProfile } from '../types';
-import { Toggle } from '../components/Toggle';
+import { Toggle } from '@pd/ui';
 
 /** Which profile this machine's password selects now. Mirrors the agent's rule
  *  (`select_profile` in agent/src/permissions.rs): the generated password this

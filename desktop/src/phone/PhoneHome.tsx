@@ -2,10 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
 import { formatPeerId } from '@pd/viewer';
-import { Icon } from '../components/home/Icon';
-import { MachineState } from '../components/home/MachineState';
-import { ServerDown } from '../components/home/ServerDown';
-import { formatQuery, missingDigits } from '../machines/list';
+import { formatQuery, Icon, MachineState, missingDigits, ServerDown } from '@pd/machines';
 import { useHomeList } from '../machines/useHomeList';
 import type { Session, SessionStart } from '../types';
 import { useUpdate } from '../update/UpdateManager';
@@ -23,7 +20,7 @@ interface Props {
 }
 
 export function PhoneHome({ sessions, nameOf, onConnect, onReturn, onEnd, onSignIn, onSettings }: Props) {
-  const { t } = useTranslation(['home', 'app']);
+  const { t, i18n } = useTranslation(['home', 'app']);
   const home = useHomeList(onConnect);
   const { query, target, visible } = home;
   const { available } = useUpdate();
@@ -63,7 +60,7 @@ export function PhoneHome({ sessions, nameOf, onConnect, onReturn, onEnd, onSign
       </div>
 
       <main>
-        {home.down && <ServerDown onRetry={home.retry} />}
+        {home.down && <ServerDown t={t} onRetry={home.retry} />}
 
         {sessions.length > 0 && !home.searching && (
           <section data-pd-phone-open aria-label={t('home:phone.sessions')}>
@@ -107,7 +104,7 @@ export function PhoneHome({ sessions, nameOf, onConnect, onReturn, onEnd, onSign
                             <strong>{row.name ?? formatPeerId(row.peerId)}</strong>
                             {row.name && <small>{row.place ?? formatPeerId(row.peerId)}</small>}
                           </span>
-                          <MachineState row={row} stale={home.stale} />
+                          <MachineState t={t} language={i18n.language} row={row} stale={home.stale} />
                         </button>
                       </div>
                     ))}

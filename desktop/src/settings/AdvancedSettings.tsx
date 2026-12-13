@@ -9,7 +9,7 @@ import { VIEW_MODES, toViewMode } from '../sessions/prefs';
 import type { PermissionProfile } from '../types';
 import { permissionRow, type PageProps } from './AccessSettings';
 import { PermissionTable, asks, profileInUseFor } from './PermissionTable';
-import { ChoiceRow, Group, ROW_BUTTON, Row, SwitchRow } from './ui';
+import { ChoiceRow, Group, ROW_BUTTON, Row, SwitchRow } from '@pd/ui';
 
 export function AdvancedSettings({ settings, updateSetting, status }: PageProps) {
   const { t } = useTranslation('settings');

@@ -9,7 +9,7 @@ import { formatPeerId } from '@pd/viewer';
 import type { AppSettings } from '../../types';
 import { endVisitorSession, formatDuration, useNow, type Visitor } from '../../host/visitor';
 import { CopyButton } from '../CopyButton';
-import { Icon } from './Icon';
+import { Icon } from '@pd/machines';
 
 const ICON_BUTTON: CSSProperties = { width: 28, height: 28 };
 const WIDE: CSSProperties = { display: 'flex', width: '100%' };

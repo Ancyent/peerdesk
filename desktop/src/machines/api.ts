@@ -1,7 +1,7 @@
 import { accountIdFromToken } from '@pd/auth';
 import { toIceServers, type TurnCredentials } from '@pd/viewer';
 import { AuthHttpError } from '../auth/api';
-import type { ApiMachine, Place } from './list';
+import type { ApiMachine, Place } from '@pd/machines';
 
 /** A request left hanging by a sleeping laptop or a changed network must not
  *  hold the list up for good. */

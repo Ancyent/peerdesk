@@ -1,24 +1,40 @@
-import { useTranslation } from 'react-i18next';
-import { Button } from '@pd/ui';
-import { formatPeerId } from '@pd/viewer';
-import { type MachineRow } from '../../machines/list';
+import type { ReactNode } from 'react';
+import { Button, LinkButton } from '../ui/Button';
+import { formatPeerId } from '../viewer/peerId';
+import type { T } from '../viewer/t';
 import { HIDDEN_TEXT } from './homeStyles';
 import { Icon } from './Icon';
+import type { MachineRow } from './list';
 import { MachineState } from './MachineState';
 
 interface Props {
+  t: T;
+  language: string;
   rows: MachineRow[];
   /** The server is not answering, so states shown are old news. */
   stale: boolean;
   selectedId: string | null;
   onSelect: (peerId: string) => void;
   onConnect: (peerId: string) => void;
+  /** Where a session with it lives, so a browser can open it in a tab. */
+  hrefFor?: (peerId: string) => string;
+  /** Instead of Connect, for a list of machines to decide about. */
+  action?: (row: MachineRow) => ReactNode;
+  /** How wide that is. */
+  actionWidth?: number;
 }
 
-export function MachineTable({ rows, stale, selectedId, onSelect, onConnect }: Props) {
-  const { t } = useTranslation('home');
+export function MachineTable({ t, language, rows, stale, selectedId, onSelect, onConnect, hrefFor, action, actionWidth = 112 }: Props) {
   // Bare IDs have no state to show; a column of nothing only raises questions.
   const showState = rows.some(r => r.online !== null);
+  const connect = (r: MachineRow, label: string) => {
+    if (!stale && r.online === false) return null;
+    const look = {
+      variant: 'secondary' as const, 'aria-label': t('home:list.connectTo', { name: label }),
+      onClick: () => onConnect(r.peerId), style: { padding: '8px 13px', fontSize: 13 }, children: t('home:connect.button'),
+    };
+    return hrefFor ? <LinkButton href={hrefFor(r.peerId)} {...look} /> : <Button {...look} />;
+  };
   return (
     <table data-pd-table>
       <thead>
@@ -27,15 +43,15 @@ export function MachineTable({ rows, stale, selectedId, onSelect, onConnect }: P
           <th scope="col" data-pd-optional style={{ width: '20%' }}>{t('home:list.place')}</th>
           <th scope="col" data-pd-optional style={{ width: '18%' }}>{t('home:list.system')}</th>
           {showState && <th scope="col" data-pd-state>{t('home:list.state')}</th>}
-          <th scope="col" style={{ width: 112 }}><span style={HIDDEN_TEXT}>{t('home:list.action')}</span></th>
+          <th scope="col" data-pd-action style={{ width: actionWidth }}><span style={HIDDEN_TEXT}>{t('home:list.action')}</span></th>
         </tr>
       </thead>
       <tbody>
         {rows.map(r => {
           const id = formatPeerId(r.peerId);
-          const label = r.name ?? id;
           return (
-            <tr key={r.peerId}>
+            // The hook is published: a theme can style a machine by it.
+            <tr key={r.peerId} data-pd-machine data-offline={r.online === false ? '1' : undefined}>
               <th scope="row">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <span data-pd-row-icon><Icon name="screen" size={21} /></span>
@@ -49,20 +65,12 @@ export function MachineTable({ rows, stale, selectedId, onSelect, onConnect }: P
                     </button>
                   )}
                 </div>
+                <MachineState t={t} language={language} row={r} stale={stale} small />
               </th>
               <td data-pd-optional>{r.place}</td>
               <td data-pd-optional>{r.os}</td>
-              {showState && <td><MachineState row={r} stale={stale} /></td>}
-              <td style={{ textAlign: 'right', paddingRight: 0 }}>
-                {(stale || r.online !== false) && (
-                  <Button
-                    variant="secondary" aria-label={t('home:list.connectTo', { name: label })}
-                    onClick={() => onConnect(r.peerId)} style={{ padding: '8px 13px', fontSize: 13 }}
-                  >
-                    {t('home:connect.button')}
-                  </Button>
-                )}
-              </td>
+              {showState && <td data-pd-state><MachineState t={t} language={language} row={r} stale={stale} /></td>}
+              <td style={{ textAlign: 'right', paddingRight: 0 }}>{action ? action(r) : connect(r, r.name ?? id)}</td>
             </tr>
           );
         })}

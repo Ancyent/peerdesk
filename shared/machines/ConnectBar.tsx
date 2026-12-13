@@ -1,11 +1,12 @@
 import { useId } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Button } from '@pd/ui';
-import { formatPeerId } from '@pd/viewer';
-import { formatQuery, missingDigits, type ConnectTarget } from '../../machines/list';
+import { Button } from '../ui/Button';
+import { formatPeerId } from '../viewer/peerId';
+import type { T } from '../viewer/t';
 import { Icon } from './Icon';
+import { formatQuery, missingDigits, type ConnectTarget } from './list';
 
 interface Props {
+  t: T;
   query: string;
   onQuery: (q: string) => void;
   target: ConnectTarget | null;
@@ -17,8 +18,7 @@ interface Props {
 
 /** One field for both ways of saying which machine: its name or its ID. The
  *  line under it always says what Enter will do. */
-export function ConnectBar({ query, onQuery, target, matches, signedIn, onConnect }: Props) {
-  const { t } = useTranslation('home');
+export function ConnectBar({ t, query, onQuery, target, matches, signedIn, onConnect }: Props) {
   const hintId = useId();
   const missing = missingDigits(query);
 
