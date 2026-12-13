@@ -75,6 +75,7 @@ const CSS = `
 [data-pd-pop] { position: absolute; display: flex; flex-direction: column; gap: 14px; width: 318px; max-width: calc(100vw - 16px); max-height: calc(100vh - 80px); padding: 16px; box-sizing: border-box; overflow-y: auto; font-size: 13px; color: var(--text-1); background: var(--bg-surface); border: 1px solid var(--border-dim); border-radius: 14px; box-shadow: 0 18px 50px -8px rgb(0 0 0 / 0.55); }
 [data-pd-pop]:focus, [data-pd-notice-cover] > :focus { outline: none !important; }
 [data-pd-pop] p { margin: 0; color: var(--text-2); }
+[data-pd-pop] [data-pd-pop-note] { padding: 4px 10px 0; font-size: 12px; }
 [data-pd-pop] hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--border-dim); }
 [data-pd-pop] [data-pd-seg] > button { padding: 0 4px; }
 [data-pd-pop-numbers] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; font-variant-numeric: tabular-nums; }
@@ -107,7 +108,7 @@ const CSS = `
 [data-pd-full-pill] button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 
 /* Labels go before buttons do. */
-@media (max-width: 1000px) {
+@media (max-width: 860px) {
   :is([data-pd-bar-btn], [data-pd-bar-badge]) > [data-pd-bar-label] { display: none; }
   [data-pd-bar-btn] { padding: 0 8px; }
 }

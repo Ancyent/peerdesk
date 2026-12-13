@@ -5,9 +5,9 @@ import { useNotify } from '@pd/ui';
 import { useRemoteAudio } from '@pd/audio';
 import { ClipboardPanel, KeyGate, isPasteShortcut, useClipboardSync } from '@pd/clipboard';
 import {
-  ConnectSheet, FullscreenPill, SessionBar, SessionNotice, StatsOverlay, WheelSteps,
+  ConnectSheet, FullscreenPill, SessionBar, SessionNotice, StatsOverlay,
   formatAgo, formatPeerId, normToPx, pxToNorm, sendKeyCombo, sessionFlexDirection, toToolbarPosition,
-  useSavedPassword, useSessionFullscreen, useStats, useViewerSession, type SendFn, type SessionPhase,
+  useLastPicture, useSavedPassword, useSessionFullscreen, useStats, useViewerSession, useWheel, type SendFn, type SessionPhase,
 } from '@pd/viewer';
 import { FileTransferModal } from '../components/FileTransferModal';
 import { isTouchDevice, useTouchInput } from '../hooks/useTouchInput';
@@ -64,8 +64,12 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
 
   const s = useViewerSession({
     url: signalingUrl,
-    // Through the backend, which holds the key this machine was set up with.
-    iceServers: () => invoke<RTCIceServer[]>('get_turn_credentials'),
+    // As the signed-in person, else with the key this machine was set up with,
+    // if it has one: the service keeps its own, and phones have none.
+    iceServers: async () => {
+      const own = user ? await list.iceServers().catch(() => null) : null;
+      return own ?? invoke<RTCIceServer[]>('get_turn_credentials');
+    },
     onClipboard: raw => clipboardReceiveRef.current?.(raw),
     canAsk: password.ready,
     ask: send => send({ type: 'request_challenge', peer_id: session.id }),
@@ -81,11 +85,14 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
         ...(ticket ? { ticket } : {}),
       });
     },
+    onLosing: () => last.hold(),
     onJoined: password.accepted,
     onFailed: f => password.failed(f.kind === 'wrongPassword'),
   });
   const { phase, link } = s;
   const connected = phase === 'connected';
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const last = useLastPicture(() => videoRef.current, connected);
 
   // With a saved password there is nothing to ask: start at once.
   useEffect(() => { void password.useSaved(s.connect); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -110,7 +117,6 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   const [keepNumbers, setKeepNumbers] = useState(false);
   const [showCursor, setShowCursor] = useState(true);
   const [watchOnly, setWatchOnly] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
   // The whole session (bar + remote screen): what fullscreen covers.
   const sessionRef = useRef<HTMLDivElement>(null);
   // The whole session, not the <video>: a fullscreen video element gets the
@@ -118,7 +124,6 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   // remote machine, and leaves no way back to the bar.
   const full = useSessionFullscreen(sessionRef, () => videoRef.current?.focus());
   const keyGate = useRef(new KeyGate()).current;
-  const wheel = useRef(new WheelSteps()).current;
 
   // Two-way clipboard sync through the system clipboard (no focus or prompt
   // needed), only where the host announced it: an agent older than the
@@ -145,6 +150,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   // Phones and tablets (the Android build): fingers on the remote screen and
   // the on-screen keyboard behind a button of the bar.
   const touch = useTouchInput(videoRef, canInput, link.sendInput);
+  useWheel(() => videoRef.current, canInput, (dx, dy) => link.sendInput({ type: 'scroll', delta_x: dx, delta_y: dy }));
 
   const inSession = connected || phase === 'lost' || phase === 'taken';
   useEffect(() => {
@@ -201,6 +207,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
           showCursor={showCursor} onShowCursor={setShowCursor}
           keepNumbers={keepNumbers} onKeepNumbers={setKeepNumbers}
           canInput={s.capabilities?.input} watchOnly={watchOnly} onWatchOnly={setWatchOnly}
+          canCtrlAltDel={s.capabilities?.ctrlAltDel}
           onKeys={(combo) => { sendKeyCombo(combo, link.sendInput); videoRef.current?.focus(); }}
           onKeyboard={isTouchDevice() ? touch.toggleKeyboard : undefined} keyboardOpen={touch.keyboardOpen}
           canFiles={s.capabilities?.file_transfer} filesOpen={showFiles} onFiles={() => {
@@ -260,8 +267,8 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
             const ev = { type: 'key_up', key: e.key, code: e.code };
             keyGate.run(() => link.sendInput(ev));
           }}
-          onWheel={e => { if (!canInput) return; e.preventDefault(); const w = wheel.push(e.deltaX, e.deltaY, e.deltaMode); if (w) link.sendInput({ type: 'scroll', delta_x: w.dx, delta_y: w.dy }); }}
         />
+        {last.picture}
         {showCursor && link.cursor && videoRef.current && (() => {
           const r = videoRef.current.getBoundingClientRect();
           const cr = videoRef.current.parentElement?.getBoundingClientRect();

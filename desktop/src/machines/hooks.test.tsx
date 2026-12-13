@@ -50,6 +50,13 @@ describe('useMachines', () => {
 
   const tokenFor = (account: string) => `h.${btoa(JSON.stringify({ account_id: account }))}.s`;
 
+  it('asks for the relay servers as the signed-in person', async () => {
+    routes['/turn/credentials'] = () => json({ urls: ['turn:r:1', 'stun:r:1'], username: 'u', credential: 'c', ttl: 60 });
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    expect(await out.iceServers()).toEqual([{ urls: ['stun:r:1'] }, { urls: ['turn:r:1'], username: 'u', credential: 'c' }]);
+  });
+
   it('knows an admin by the account in use, not by any other', async () => {
     routes['/auth/accounts'] = () => json([{ account_id: 'a1', role: 'admin' }, { account_id: 'a2', role: 'member' }]);
     act(() => root.render(<Probe userId="u1" token={tokenFor('a1')} />));

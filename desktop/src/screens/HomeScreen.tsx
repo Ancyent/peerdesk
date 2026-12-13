@@ -80,6 +80,8 @@ export function HomeScreen({ onConnect, onSignIn, onSettings }: Props) {
 
   const connect = (peerId: string) => {
     setRecents(addRecent(peerId));
+    // Coming back finds the list, not what was searched for.
+    setQuery('');
     onConnect(peerId);
   };
   const closeDetails = () => {

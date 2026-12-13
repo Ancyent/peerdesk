@@ -6,6 +6,9 @@ export const RETRY_DELAYS_MS = [0, 1_000, 2_000, 4_000, 8_000, 15_000];
 export const GIVE_UP_MS = 120_000;
 /** How long a new offer on the old link may take. */
 export const REOFFER_MS = 10_000;
+/** The same, right after the network came back: it has to be quick or not at
+ *  all, since the link to the server may not have survived. */
+export const REOFFER_ONLINE_MS = 5_000;
 /** How long a new request may go without any answer. The viewer makes this
  *  longer, with `expect`, once the host may be asking someone to accept. */
 export const REJOIN_MS = 15_000;
@@ -48,6 +51,15 @@ export class Reconnector {
     if (this.trying) return;
     this.begin();
     if (this.steps.reoffer()) this.expect(REOFFER_MS);
+    else this.rejoin();
+  }
+
+  /** This computer is on a network again: what was sent meanwhile went nowhere,
+   *  and there is no reason to wait for the next turn. */
+  online(): void {
+    if (!this.trying) return;
+    this.begin();
+    if (this.steps.reoffer()) this.expect(REOFFER_ONLINE_MS);
     else this.rejoin();
   }
 
@@ -115,6 +127,10 @@ export function useReconnect(steps: ReconnectSteps): { phase: ReconnectPhase; re
     reoffer: () => latest.current.reoffer(),
     rejoin: () => latest.current.rejoin(),
   }, setPhase), []);
-  useEffect(() => () => reconnector.stop(), [reconnector]);
+  useEffect(() => {
+    const online = () => reconnector.online();
+    window.addEventListener('online', online);
+    return () => { window.removeEventListener('online', online); reconnector.stop(); };
+  }, [reconnector]);
   return { phase, reconnector };
 }

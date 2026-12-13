@@ -144,6 +144,18 @@ describe('SessionBar', () => {
     expect(host.textContent).toContain('bar.state.relay');
   });
 
+  it('holds back Ctrl+Alt+Delete only where the host said it cannot take it, and says why', () => {
+    const p = bar({ canCtrlAltDel: undefined });
+    click('bar.keys');
+    expect(named('keys.ctrlAltDel')!.disabled).toBe(false);
+    expect(host.textContent).not.toContain('keys.ctrlAltDelNote');
+    render(<SessionBar {...p} canCtrlAltDel={false} />);
+    const off = named('keys.ctrlAltDel')!;
+    expect(off.disabled).toBe(true);
+    expect(document.getElementById(off.getAttribute('aria-describedby')!)!.textContent).toBe('keys.ctrlAltDelNote');
+    expect(named('keys.windows')!.disabled).toBe(false);
+  });
+
   it('offers nothing about pictures or keys for a machine without a screen', () => {
     bar({ terminal: true, displays: screens });
     expect(named('bar.picture')).toBeUndefined();

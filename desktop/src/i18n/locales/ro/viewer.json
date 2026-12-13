@@ -85,6 +85,7 @@
   },
   "keys": {
     "ctrlAltDel": "Trimite Ctrl + Alt + Delete",
+    "ctrlAltDelNote": "Acea mașină primește Ctrl + Alt + Delete doar dacă PeerDesk e instalat ca serviciu.",
     "windows": "Trimite tasta Windows",
     "altTab": "Trimite Alt + Tab",
     "watchOnly": "Doar privește",

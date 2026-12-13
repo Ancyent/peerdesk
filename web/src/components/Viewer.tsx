@@ -1,9 +1,10 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
-import { WheelSteps, normToPx } from '@pd/viewer';
+import { normToPx, useLastPicture, useWheel } from '@pd/viewer';
 import { KeyGate, isPasteShortcut } from '@pd/clipboard';
 
 interface Props {
   stream: MediaStream | null;
+  connected: boolean;
   isViewOnly?: boolean;
   onMouseMove: (x: number, y: number) => void;
   onMouseDown: (button: number) => void;
@@ -24,21 +25,25 @@ export interface ViewerHandle {
   videoElement: HTMLVideoElement | null;
   /** Sends the keyboard to the remote screen. */
   focus: () => void;
+  /** Keeps the picture that is there now; see useLastPicture. */
+  holdPicture: () => void;
 }
 
 export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
-  { stream, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, onScroll, cursor, onBeforePaste, onUserGesture },
+  { stream, connected, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, onScroll, cursor, onBeforePaste, onUserGesture },
   ref
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const keyGate = useRef(new KeyGate()).current;
-  const wheel = useRef(new WheelSteps()).current;
+  useWheel(() => surfaceRef.current, !isViewOnly, onScroll);
+  const last = useLastPicture(() => videoRef.current, connected);
 
   useImperativeHandle(ref, () => ({
     get videoElement() { return videoRef.current; },
     focus: () => surfaceRef.current?.focus(),
+    holdPicture: last.hold,
   }));
 
   useEffect(() => {
@@ -75,6 +80,7 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
     <div style={{ width: '100%', height: '100%', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div ref={wrapRef} style={{ position: 'relative', width: '100%', height: '100%' }}>
         <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', display: 'block', objectFit: 'contain', background: '#000' }} />
+        {last.picture}
         {/* This computer's pointer hides only when the remote one is drawn. */}
         <div ref={surfaceRef} tabIndex={0} style={{ position: 'absolute', inset: 0, outline: 'none', cursor: isViewOnly || !cursor ? 'default' : 'none' }}
           onMouseMove={e => { if (isViewOnly) return; const p = relPos(e); if (p.inBounds) onMouseMove(p.x, p.y); }}
@@ -89,7 +95,6 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
             else keyGate.run(() => onKeyDown(key, code));
           }}
           onKeyUp={e => { if (isViewOnly) return; e.preventDefault(); const { key, code } = e; keyGate.run(() => onKeyUp(key, code)); }}
-          onWheel={e => { if (isViewOnly) return; e.preventDefault(); const s = wheel.push(e.deltaX, e.deltaY, e.deltaMode); if (s) onScroll(s.dx, s.dy); }}
           onMouseEnter={e => { if (!isViewOnly) (e.currentTarget as HTMLDivElement).focus(); }}
           onContextMenu={e => e.preventDefault()}
         />

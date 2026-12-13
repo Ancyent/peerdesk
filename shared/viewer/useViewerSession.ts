@@ -26,10 +26,12 @@ export type ViewerMessage =
   | { type: 'session_mode'; mode: 'gui' | 'terminal' }
   // `clipboard` and `audio` are absent from agents older than those features,
   // which never had them: absence means no, unlike for the other three.
-  | { type: 'capabilities'; input: boolean; file_transfer: boolean; terminal: boolean; clipboard?: boolean; audio?: boolean };
+  | { type: 'capabilities'; input: boolean; file_transfer: boolean; terminal: boolean; clipboard?: boolean; audio?: boolean; ctrl_alt_del?: boolean };
 
 export interface Capabilities {
   input: boolean; file_transfer: boolean; terminal: boolean; clipboard: boolean; audio: boolean;
+  /** Undefined for an older agent, which never said. */
+  ctrlAltDel?: boolean;
 }
 
 /** - `asking`: the request is on its way, the password is being checked.
@@ -64,6 +66,8 @@ export interface ViewerSessionOptions {
   ask: (send: SendFn) => void | Promise<void>;
   /** Answers the server's challenge, for a client that logs in with one. */
   answerChallenge?: (nonce: string, send: SendFn) => Promise<void>;
+  /** The connection is about to close under a picture someone is looking at. */
+  onLosing?: () => void;
   /** The host accepted: the password was right. */
   onJoined?: () => void;
   onFailed?: (f: Failure) => void;
@@ -105,6 +109,9 @@ export function useViewerSession(options: ViewerSessionOptions) {
   const request = useRef(0);
   const deadline = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const waitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Someone there had to accept this session. If nobody did, a slow answer
+  // while it comes back is the network's, not a person's.
+  const askedSomeone = useRef(false);
 
   const link = usePeerLink({
     send: m => tell(m),
@@ -116,6 +123,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
         reconnector.stop();
         setPhase('connected');
       } else if (phaseRef.current === 'connected') {
+        opts.current.onLosing?.();
         setPhase('lost');
         reconnector.lost();
       } else {
@@ -158,7 +166,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
 
   const attemptFailed = (f: Failure) => {
     // Coming back: try again by itself only when that can change the answer.
-    if (reconnector.trying && f.retryable) { reconnector.failed(); return; }
+    if (reconnector.trying && f.retryable) { answered(); reconnector.failed(); return; }
     if (phaseRef.current === 'connected') return;
     // Already given up: the dialog says so, and a late failure adds nothing.
     if (phaseRef.current === 'lost' && f.retryable) return;
@@ -236,6 +244,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
         break;
       case 'session_taken_over':
         reconnector.stop();
+        if (phaseRef.current === 'connected') opts.current.onLosing?.();
         hangUp();
         setTakenBy(msg.by_name ?? null);
         setPhase('taken');
@@ -243,7 +252,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
       case 'capabilities':
         setCapabilities({
           input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal,
-          clipboard: msg.clipboard === true, audio: msg.audio === true,
+          clipboard: msg.clipboard === true, audio: msg.audio === true, ctrlAltDel: msg.ctrl_alt_del,
         });
         break;
       case 'session_mode':
@@ -264,7 +273,10 @@ export function useViewerSession(options: ViewerSessionOptions) {
   }, () => {
     allow(ANSWER_MS, NO_ANSWER);
     clearTimeout(waitTimer.current);
-    waitTimer.current = setTimeout(() => setSlow(true), WAITING_AFTER_MS);
+    waitTimer.current = setTimeout(() => {
+      if (!reconnector.trying) askedSomeone.current = true;
+      setSlow(true);
+    }, WAITING_AFTER_MS);
   });
 
   const switchDisplay = (index: number) => {
@@ -293,6 +305,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
     setFailure(null);
     setTakenBy(null);
     setPhase('asking');
+    askedSomeone.current = false;
     latest.current.ask();
   }, [reconnector, setPhase]);
 
@@ -314,7 +327,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
   return {
     phase, failure, takenBy, mode, capabilities,
     /** The request is taking long enough that someone there has to accept. */
-    waiting: slow && (phase === 'asking' || phase === 'lost'),
+    waiting: slow && (phase === 'asking' || (phase === 'lost' && askedSomeone.current)),
     /** Coming back did not work; only the user can start it again now. */
     gaveUp: phase === 'lost' && retryPhase === 'gaveUp',
     displays, display, quality, link,

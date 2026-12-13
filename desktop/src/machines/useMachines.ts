@@ -99,6 +99,7 @@ export function useMachines({ serverUrl, userId, getToken }: Options) {
     const patch = (id: string, change: Partial<ApiMachine>) =>
       setMachines(list => list.map(m => (m.id === id ? { ...m, ...change } : m)));
     return {
+      iceServers: () => withToken((a, token) => a.iceServers(token)),
       async savedPassword(id: string): Promise<string | null> {
         const password = await withToken((a, token) => a.savedPassword(token, id));
         if (password === null) patch(id, { has_saved_password: false });

@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach, beforeEach, vi, onTestFinished } from 
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
+import { invoke } from '@tauri-apps/api/core';
 import { NotifyProvider } from '@pd/ui';
 import '../i18n';
 import { ViewerTab } from './ViewerTab';
@@ -27,9 +28,11 @@ const fakeAudioStream = vi.hoisted(() => ({ current: null as MediaStream | null 
 const sendInput = vi.hoisted(() => ({ current: vi.fn() }));
 const capturedOnSignal = vi.hoisted(() => ({ current: undefined as ((m: unknown) => void) | undefined }));
 
+const relays = vi.hoisted(() => ({ current: (async () => []) as () => Promise<unknown> }));
 const linkEvent = vi.hoisted(() => ({ current: (() => {}) as (e: 'up' | 'lost') => void }));
 vi.mock('../../../shared/viewer/usePeerLink', () => ({
-  usePeerLink: (o: { onLink: (e: 'up' | 'lost') => void; onClipboard?: (raw: unknown) => void }) => {
+  usePeerLink: (o: { onLink: (e: 'up' | 'lost') => void; iceServers: () => Promise<unknown>; onClipboard?: (raw: unknown) => void }) => {
+    relays.current = o.iceServers;
     capturedOnClipboard.current = o.onClipboard;
     linkEvent.current = o.onLink;
     return {
@@ -82,7 +85,7 @@ vi.mock('../../../shared/viewer/useSignaling', () => ({
 // The account's machines; empty unless a test fills it.
 const machines = vi.hoisted(() => ({
   list: [] as unknown[],
-  savedPassword: vi.fn(), savePassword: vi.fn(), forgetPassword: vi.fn(),
+  savedPassword: vi.fn(), savePassword: vi.fn(), forgetPassword: vi.fn(), iceServers: vi.fn(),
 }));
 vi.mock('../machines/MachinesContext', () => ({
   useMachineList: () => ({ ...machines, machines: machines.list }),
@@ -195,7 +198,7 @@ afterEach(() => {
   fakeLocal.writes = [];
   authState.current = { user: null, accessToken: null };
   machines.list = [];
-  [machines.savedPassword, machines.savePassword, machines.forgetPassword, onStateChange, onClose].forEach(f => f.mockReset());
+  [machines.savedPassword, machines.savePassword, machines.forgetPassword, machines.iceServers, onStateChange, onClose].forEach(f => f.mockReset());
   vi.restoreAllMocks();
 });
 
@@ -205,6 +208,20 @@ describe('ViewerTab connecting', () => {
     authState.current = { user: { id: '1' }, accessToken: 'tok' };
     machines.list = [{ ...MACHINE, ...over }];
   };
+
+  it('takes the relay servers from the account, else from this machine\'s own setup', async () => {
+    const invoked = vi.mocked(invoke);
+    invoked.mockImplementation(async cmd => (cmd === 'get_turn_credentials' ? [{ urls: 'turn:own' }] : []));
+    onTestFinished(() => { invoked.mockImplementation(async () => []); });
+    machines.iceServers.mockResolvedValue([{ urls: 'turn:account' }]);
+    mount();
+    expect(await relays.current(), 'signed out').toEqual([{ urls: 'turn:own' }]);
+    signedIn();
+    act(() => { root!.render(tab()); });
+    expect(await relays.current()).toEqual([{ urls: 'turn:account' }]);
+    machines.iceServers.mockRejectedValue(new Error('down'));
+    expect(await relays.current(), 'the server did not answer').toEqual([{ urls: 'turn:own' }]);
+  });
 
   it('shows the remote screen once the connection is up, not before', async () => {
     mount();

@@ -1,4 +1,5 @@
 import { accountIdFromToken } from '@pd/auth';
+import { toIceServers, type TurnCredentials } from '@pd/viewer';
 import { AuthHttpError } from '../auth/api';
 import type { ApiMachine, Place } from './list';
 
@@ -64,6 +65,11 @@ export function makeMachinesApi(serverUrl: string) {
     async setAutoUpdate(accessToken: string, machineId: string, on: boolean): Promise<void> {
       await request(`/machines/${machineId}/update-policy`, accessToken, 'PATCH', { auto_update: on });
     },
+
+    /** STUN and relay servers. Without a relay, machines on different networks
+     *  may connect and show nothing. */
+    iceServers: async (accessToken: string) =>
+      toIceServers(await get<TurnCredentials>('/turn/credentials', accessToken)),
 
     machines: (accessToken: string) => get<ApiMachine[]>('/machines', accessToken),
 

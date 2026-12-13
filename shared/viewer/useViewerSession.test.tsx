@@ -42,8 +42,9 @@ let iceServers: () => Promise<RTCIceServer[]>;
 let canAsk = true;
 const onJoined = vi.fn();
 const onFailed = vi.fn();
+const onLosing = vi.fn();
 function Probe() {
-  s = useViewerSession({ url: 'ws://x', iceServers: () => iceServers(), ask: send => ask(send), canAsk: () => canAsk, onJoined, onFailed });
+  s = useViewerSession({ url: 'ws://x', iceServers: () => iceServers(), ask: send => ask(send), canAsk: () => canAsk, onJoined, onFailed, onLosing });
   return null;
 }
 
@@ -63,7 +64,7 @@ async function loseLink() { await go('disconnected'); await tick(LINK_GRACE_MS);
 beforeEach(() => {
   vi.useFakeTimers();
   FakeSocket.all = []; FakePc.all = [];
-  onJoined.mockReset(); onFailed.mockReset();
+  onJoined.mockReset(); onFailed.mockReset(); onLosing.mockReset();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   ask = send => send({ type: 'join', peer_id: '1', password: 'p' });
   iceServers = async () => [];
@@ -148,6 +149,50 @@ describe('connecting', () => {
 });
 
 describe('a connection that is lost', () => {
+  it('tells before the picture goes, and only when there was one', async () => {
+    await connected();
+    let closed: boolean | null = null;
+    onLosing.mockImplementation(() => { closed = pc().closed; });
+    await say({ type: 'session_taken_over', by_name: 'Ana' });
+    expect(closed).toBe(false);
+    expect(s.phase).toBe('taken');
+    await connected();
+    await loseLink();
+    expect(onLosing).toHaveBeenCalledTimes(2);
+    await say({ type: 'session_taken_over' });
+    expect(onLosing).toHaveBeenCalledTimes(2);
+  });
+
+  it('a host that let this session in by itself is not asking anyone now', async () => {
+    await connected();
+    await dropSocket();
+    await loseLink();
+    await tick();
+    await openSocket();
+    await tick(WAITING_AFTER_MS);
+    expect(s.phase).toBe('lost');
+    expect(s.waiting).toBe(false);
+  });
+
+  it('a host that is away is not someone deciding', async () => {
+    await askToJoin();
+    await tick(WAITING_AFTER_MS);
+    await say({ type: 'joined' });
+    await go('connected');
+    await dropSocket();
+    await loseLink();
+    const refuse = async () => { await openSocket(); await say({ type: 'error', code: 'agent_not_found' }); };
+    // Each time it waits longer, in the end longer than it takes to suspect
+    // that someone there is deciding.
+    for (const wait of [0, 1_000, 2_000, 4_000]) { await tick(wait); await refuse(); }
+    const asked = joins();
+    expect(asked).toBe(5);
+    await tick(WAITING_AFTER_MS);
+    expect(joins(), 'still the same wait').toBe(asked);
+    expect(s.phase).toBe('lost');
+    expect(s.waiting).toBe(false);
+  });
+
   it('comes back with a new offer, without asking the host again', async () => {
     await connected();
     await loseLink();
@@ -160,7 +205,10 @@ describe('a connection that is lost', () => {
   });
 
   it('asks again from the beginning when that does not help, and only once while someone decides', async () => {
-    await connected();
+    await askToJoin();
+    await tick(WAITING_AFTER_MS);
+    await say({ type: 'joined' });
+    await go('connected');
     await loseLink();
     await tick(REOFFER_MS + 10);
     expect(joins()).toBe(1);

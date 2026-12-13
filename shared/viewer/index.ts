@@ -20,7 +20,9 @@ export {
   useViewerSession,
   type Capabilities, type SendFn, type SessionPhase, type ViewerMessage, type ViewerSession,
 } from './useViewerSession';
-export { WheelSteps } from './wheelSteps';
+export { toIceServers, type TurnCredentials } from './iceServers';
+export { useWheel } from './useWheel';
+export { useLastPicture } from './useLastPicture';
 export { TouchGestures, type TouchPoint, type GestureOutput, type GestureOptions } from './touchGestures';
 export { SENTINEL as SOFT_KEYBOARD_SENTINEL, typedKeys, rearm as rearmSoftKeyboard, type KeyPress } from './softKeyboard';
 export { SessionBar, FullscreenPill, type SessionBarProps } from './SessionBar';

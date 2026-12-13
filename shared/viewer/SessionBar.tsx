@@ -39,6 +39,9 @@ export interface SessionBarProps {
   watchOnly: boolean;
   onWatchOnly: (on: boolean) => void;
   onKeys: (combo: KeyCombo) => void;
+  /** Same reading as `canInput`. Windows brings up its security screen only for
+   *  the PeerDesk service, not for the app someone runs there. */
+  canCtrlAltDel?: boolean;
   /** Opens the phone's keyboard. Given only on touch devices. */
   onKeyboard?: () => void;
   keyboardOpen?: boolean;
@@ -337,15 +340,22 @@ function Picture({ t, quality, onQuality, stats, showCursor, onShowCursor, keepN
   );
 }
 
-function Keys({ t, onKeys, watchOnly, onWatchOnly, onSent }: SessionBarProps & { onSent: () => void }) {
+function Keys({ t, onKeys, canCtrlAltDel, watchOnly, onWatchOnly, onSent }: SessionBarProps & { onSent: () => void }) {
+  const note = useId();
+  const cannot = (id: KeyCombo) => id === 'ctrlAltDel' && canCtrlAltDel === false;
   return (
     <>
       <div>
         {(Object.keys(KEY_COMBOS) as KeyCombo[]).map(id => (
-          <button key={id} type="button" data-pd-pop-item disabled={watchOnly} onClick={() => { onKeys(id); onSent(); }}>
+          <button
+            key={id} type="button" data-pd-pop-item
+            disabled={watchOnly || cannot(id)} aria-describedby={cannot(id) ? note : undefined}
+            onClick={() => { onKeys(id); onSent(); }}
+          >
             {t(`viewer:keys.${id}`)}
           </button>
         ))}
+        {canCtrlAltDel === false && <p id={note} data-pd-pop-note>{t('viewer:keys.ctrlAltDelNote')}</p>}
       </div>
       <hr />
       <Switch label={t('viewer:keys.watchOnly')} note={t('viewer:keys.watchOnlyNote')} on={watchOnly} onChange={onWatchOnly} />

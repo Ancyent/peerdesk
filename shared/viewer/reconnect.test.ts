@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { GIVE_UP_MS, REJOIN_MS, REOFFER_MS, Reconnector, RETRY_DELAYS_MS } from './reconnect';
+import { GIVE_UP_MS, REJOIN_MS, REOFFER_MS, REOFFER_ONLINE_MS, Reconnector, RETRY_DELAYS_MS } from './reconnect';
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -88,5 +88,37 @@ describe('Reconnector', () => {
     vi.advanceTimersByTime(GIVE_UP_MS);
     expect(rejoin).not.toHaveBeenCalled();
     expect(phases).toEqual([]);
+  });
+
+  it('back on a network it tries at once, instead of waiting for its turn', () => {
+    const { r, reoffer, rejoin } = setup(false);
+    rejoin.mockImplementation(() => r.failed());
+    r.lost();
+    vi.advanceTimersByTime(20_000);
+    const before = rejoin.mock.calls.length;
+    r.online();
+    expect(rejoin).toHaveBeenCalledTimes(before + 1);
+    expect(reoffer).toHaveBeenCalledTimes(2);
+  });
+
+  it('back on a network, an old link that does not answer is dropped sooner', () => {
+    const { r, reoffer, rejoin } = setup();
+    r.lost();
+    vi.advanceTimersByTime(3_000);
+    r.online();
+    expect(reoffer).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(REOFFER_ONLINE_MS + RETRY_DELAYS_MS[0] + 1);
+    expect(rejoin).toHaveBeenCalledTimes(1);
+  });
+
+  it('a network coming back means nothing to a session that is up, or over', () => {
+    const { r, reoffer, rejoin } = setup();
+    r.online();
+    expect(reoffer).not.toHaveBeenCalled();
+    r.lost();
+    vi.advanceTimersByTime(GIVE_UP_MS * 2);
+    const n = rejoin.mock.calls.length;
+    r.online();
+    expect(rejoin).toHaveBeenCalledTimes(n);
   });
 });

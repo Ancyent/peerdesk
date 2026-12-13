@@ -261,7 +261,7 @@ describe('Connecting', () => {
     expect(text()).toContain('Press Enter to connect to 987 654 321.');
     enter();
     expect(onConnect).toHaveBeenCalledWith('987654321');
-    type('');
+    expect(field().value, 'the list is there on the way back').toBe('');
     expect(rowNames()).toEqual(['987 654 321']);
     expect(text()).not.toContain('Online');
     act(() => { named('Sign in')!.click(); });

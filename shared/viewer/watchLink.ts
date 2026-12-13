@@ -2,6 +2,26 @@
  *  dropped packet burst reads as "disconnected" and comes back by itself. */
 export const LINK_GRACE_MS = 5_000;
 
+/** How often the link is asked whether anything came in. */
+export const PULSE_MS = 1_000;
+/** This many times in a row nothing did: it is gone. Both ends check on each
+ *  other every two or three seconds even when the screen stands still, and the
+ *  browser itself takes some 15 s to call a dead link disconnected. */
+export const SILENT_PULSES = 6;
+
+/** Everything the other end sent so far, or null where the webview does not
+ *  say. */
+async function received(pc: RTCPeerConnection): Promise<number | null> {
+  let sum: number | null = null;
+  (await pc.getStats()).forEach((r) => {
+    if (r.type !== 'candidate-pair') return;
+    for (const n of [r.bytesReceived, r.requestsReceived, r.responsesReceived]) {
+      if (typeof n === 'number') sum = (sum ?? 0) + n;
+    }
+  });
+  return sum;
+}
+
 export type LinkEvent = 'up' | 'lost';
 
 /** Reports a peer connection coming up and going away. Returns a function that
@@ -14,6 +34,19 @@ export function watchLink(
   let up = false;
   let lost = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  let heard: number | null = null;
+  let silent = 0;
+  const pulse = setInterval(() => {
+    if (!up) return;
+    received(pc).then((now) => {
+      // Nothing to go by.
+      if (!now || !up) return;
+      silent = now === heard ? silent + 1 : 0;
+      heard = now;
+      if (silent >= SILENT_PULSES) gone();
+    }).catch(() => { /* closed while asking */ });
+  }, PULSE_MS);
 
   const gone = () => {
     clearTimeout(timer);
@@ -39,7 +72,7 @@ export function watchLink(
       clearTimeout(timer);
       timer = undefined;
       lost = false;
-      if (!up) { up = true; on('up'); }
+      if (!up) { up = true; silent = 0; on('up'); }
     }
   };
 
@@ -48,6 +81,7 @@ export function watchLink(
   channel?.addEventListener('open', check);
   return () => {
     clearTimeout(timer);
+    clearInterval(pulse);
     pc.removeEventListener('connectionstatechange', check);
     pc.removeEventListener('iceconnectionstatechange', check);
     channel?.removeEventListener('open', check);

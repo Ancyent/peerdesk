@@ -25,12 +25,14 @@ export function parseStats(cur: RTCStatsReport, prev?: RTCStatsReport): LiveStat
   const curMap = cur as unknown as Map<string, any>;
   curMap.forEach((r) => {
     if (r.type === 'inbound-rtp' && r.kind === 'video') inbound = r;
-    if (r.type === 'candidate-pair' && (r.nominated || r.state === 'succeeded') && r.currentRoundTripTime != null) {
-      rttMs = Math.round(r.currentRoundTripTime * 1000);
-    }
-    // Several pairs can have worked; the nominated one carries the picture.
+    // Several pairs can have worked, and more than one be nominated.
     if (r.type === 'candidate-pair' && r.state === 'succeeded' && (r.nominated || !pair)) pair = r;
   });
+  // Where the browser names the pair in use, that one counts.
+  curMap.forEach((r) => {
+    if (r.type === 'transport' && r.selectedCandidatePairId) pair = curMap.get(r.selectedCandidatePairId) ?? pair;
+  });
+  if (pair?.currentRoundTripTime != null) rttMs = Math.round(pair.currentRoundTripTime * 1000);
   if (!inbound) return null;
   if (inbound.codecId) {
     const c = curMap.get(inbound.codecId);

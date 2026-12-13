@@ -32,7 +32,7 @@ const key = (type: string, init: KeyboardEventInit) =>
 
 function base() {
   return {
-    stream: null,
+    stream: null, connected: true,
     onMouseMove: () => {}, onMouseDown: () => {}, onMouseUp: () => {}, onScroll: () => {},
   };
 }

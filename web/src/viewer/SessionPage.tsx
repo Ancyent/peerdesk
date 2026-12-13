@@ -6,7 +6,7 @@ import { ClipboardPanel, browserClipboard, useClipboardSync } from '@pd/clipboar
 import { useNotify } from '@pd/ui';
 import {
   ConnectSheet, FullscreenPill, SessionBar, SessionNotice, StatsOverlay,
-  formatAgo, formatPeerId, saveScreenshot, sendKeyCombo, sessionFlexDirection, toToolbarPosition,
+  formatAgo, formatPeerId, saveScreenshot, sendKeyCombo, sessionFlexDirection, toIceServers, toToolbarPosition,
   useSavedPassword, useSessionFullscreen, useStats, useViewerSession,
 } from '@pd/viewer';
 import { api, type MachineOut } from '../api/client';
@@ -31,13 +31,7 @@ interface Props {
 async function iceServers(): Promise<RTCIceServer[]> {
   const token = getTokens()?.access;
   if (!token) return [];
-  const { urls, username, credential } = await api.turn.credentials(token);
-  const stun = urls.filter(u => u.startsWith('stun:'));
-  const turn = urls.filter(u => u.startsWith('turn:'));
-  return [
-    ...(stun.length ? [{ urls: stun }] : []),
-    ...(turn.length ? [{ urls: turn, username, credential }] : []),
-  ];
+  return toIceServers(await api.turn.credentials(token));
 }
 
 /** The session is over when this unmounts. */
@@ -67,6 +61,7 @@ export function SessionPage({ machine: opened, onClose }: Props) {
     onSaveFailed: () => notify.error(t('viewer:sheet.saveFailed')),
   });
 
+  const viewerRef = useRef<ViewerHandle>(null);
   const clipboardReceiveRef = useRef<((raw: unknown) => void) | null>(null);
   const s = useViewerSession({
     url: getConfig().signalingUrl,
@@ -82,6 +77,7 @@ export function SessionPage({ machine: opened, onClose }: Props) {
       // the computer slept.
       send(buildJoin(peerId, password.current(), getTokens()?.access ?? accessToken, ticket));
     },
+    onLosing: () => viewerRef.current?.holdPicture(),
     onJoined: password.accepted,
     onFailed: f => password.failed(f.kind === 'wrongPassword'),
   });
@@ -102,7 +98,6 @@ export function SessionPage({ machine: opened, onClose }: Props) {
     return () => { clearInterval(id); setSessionActive(false); };
   }, [busy, setSessionActive]);
 
-  const viewerRef = useRef<ViewerHandle>(null);
   const sessionRef = useRef<HTMLDivElement>(null);
   const full = useSessionFullscreen(sessionRef, () => viewerRef.current?.focus());
   const [showFiles, setShowFiles] = useState(false);
@@ -203,6 +198,7 @@ export function SessionPage({ machine: opened, onClose }: Props) {
           keepNumbers={keepNumbers} onKeepNumbers={setKeepNumbers}
           onScreenshot={() => { const video = viewerRef.current?.videoElement; if (video) saveScreenshot(video); }}
           canInput={s.capabilities?.input} watchOnly={watchOnly} onWatchOnly={setWatchOnly}
+          canCtrlAltDel={s.capabilities?.ctrlAltDel}
           onKeys={(combo) => { sendKeyCombo(combo, link.sendInput); viewerRef.current?.focus(); }}
           canFiles={s.capabilities?.file_transfer} filesOpen={showFiles} onFiles={() => setShowFiles(v => !v)}
           canClipboard={clipboardOn} clipboardOpen={showClipboard} clipboardPending={clipboard.pendingWrite}
@@ -233,6 +229,7 @@ export function SessionPage({ machine: opened, onClose }: Props) {
             <Viewer
               ref={viewerRef}
               stream={link.stream}
+              connected={connected}
               isViewOnly={viewOnly}
               cursor={showCursor ? link.cursor : null}
               onMouseMove={(x, y) => link.sendInput({ type: 'mouse_move', x, y })}

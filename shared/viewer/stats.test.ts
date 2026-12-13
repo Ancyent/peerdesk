@@ -44,4 +44,21 @@ describe('parseStats', () => {
     expect(route('host', 'relay')).toBe('relay');
     expect(parseStats(makeReport([{ id: 'v', type: 'inbound-rtp', kind: 'video' }]))!.route).toBeNull();
   });
+
+  it('reads the pair in use when several were good enough', () => {
+    const s = parseStats(makeReport([
+      { id: 'v', type: 'inbound-rtp', kind: 'video' },
+      { id: 't', type: 'transport', selectedCandidatePairId: 'straight' },
+      { id: 'straight', type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.002, localCandidateId: 'h', remoteCandidateId: 'h' },
+      { id: 'relayed', type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.09, localCandidateId: 'r', remoteCandidateId: 'h' },
+      { id: 'h', type: 'local-candidate', candidateType: 'host' },
+      { id: 'r', type: 'local-candidate', candidateType: 'relay' },
+    ]))!;
+    expect(s.route).toBe('direct');
+    expect(s.rttMs).toBe(2);
+  });
+
+  it('says nothing about the delay when no pair measured it', () => {
+    expect(parseStats(makeReport([{ id: 'v', type: 'inbound-rtp', kind: 'video' }]))!.rttMs).toBeFalsy();
+  });
 });

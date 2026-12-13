@@ -85,6 +85,7 @@
   },
   "keys": {
     "ctrlAltDel": "Send Ctrl + Alt + Delete",
+    "ctrlAltDelNote": "That machine takes Ctrl + Alt + Delete only where PeerDesk is installed as a service.",
     "windows": "Send the Windows key",
     "altTab": "Send Alt + Tab",
     "watchOnly": "Only watch",
