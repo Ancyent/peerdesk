@@ -42,6 +42,8 @@ class ConnectionState:
     viewer_pending: Dict[str, WebSocket] = field(default_factory=dict)
     # viewer_session_id → {"id": ..., "name": ...}; absent when unidentified
     viewer_identity: Dict[str, ViewerIdentity] = field(default_factory=dict)
+    # viewer_session_id → the session it continues; absent for a new request
+    viewer_resumes: Dict[str, str] = field(default_factory=dict)
 
 
 async def register_agent(
@@ -127,14 +129,56 @@ async def handle_viewer_authenticated(
     viewer_ws: WebSocket,
     remote_ip: str = "unknown",
     identity: Optional[ViewerIdentity] = None,
+    resume: object = None,
 ) -> str:
-    """Create viewer session and queue for agent approval. Returns viewer_session_id."""
+    """Create viewer session and queue for agent approval. Returns viewer_session_id.
+
+    `resume` is the session this viewer had and lost, sent when its client comes
+    back by itself. Such a request never takes the host from someone else.
+    """
     viewer_id = str(uuid.uuid4())
+    if isinstance(resume, str) and resume:
+        state.viewer_resumes[viewer_id] = resume
+        if await refuse_resume(state, peer_id, viewer_id, viewer_ws):
+            return viewer_id
     if identity:
         state.viewer_identity[viewer_id] = identity
     # Don't register yet — wait for agent approval
     await request_approval(state, peer_id, viewer_id, viewer_ws, remote_ip)
     return viewer_id
+
+
+async def refuse_resume(
+    state: ConnectionState, peer_id: str, viewer_id: str, viewer_ws: WebSocket
+) -> bool:
+    """Turn away a client coming back by itself to a host someone else has now.
+
+    Nobody asked for that moment: the person may not even be at the screen. They
+    are told who has the host, the same way as if they had been there when it
+    was taken, and can take it back on purpose. Returns True when turned away.
+    """
+    resumes = state.viewer_resumes.get(viewer_id)
+    holder = state.agent_to_viewer.get(peer_id)
+    if not resumes or not holder or holder in (resumes, viewer_id):
+        return False
+    state.viewer_resumes.pop(viewer_id, None)
+    state.viewer_identity.pop(viewer_id, None)
+    try:
+        await viewer_ws.send_text(json.dumps(_taken_over_by(state, holder)))
+    except Exception:
+        # Gone again already; there is nobody to tell.
+        pass
+    return True
+
+
+def _taken_over_by(state: ConnectionState, viewer_id: str) -> dict:
+    # Name the person when we know it. The key is absent rather than empty when
+    # we do not, so the client has one fallback to handle instead of two.
+    payload = {"type": "session_taken_over"}
+    taker = state.viewer_identity.get(viewer_id)
+    if taker:
+        payload["by_name"] = taker["name"]
+    return payload
 
 
 def release_viewer(state: ConnectionState, viewer_id: str) -> None:
@@ -149,6 +193,7 @@ def release_viewer(state: ConnectionState, viewer_id: str) -> None:
     state.viewer_connections.pop(viewer_id, None)
     state.viewer_pending.pop(viewer_id, None)
     state.viewer_identity.pop(viewer_id, None)
+    state.viewer_resumes.pop(viewer_id, None)
 
 
 async def handle_join(
@@ -160,6 +205,7 @@ async def handle_join(
     remote_ip: str = "unknown",
     token: Optional[str] = None,
     ticket: Optional[str] = None,
+    resume: object = None,
 ) -> Optional[str]:
     """Returns viewer_session_id on success, None on failure."""
     agent_data = await redis.hgetall(f"agent:{peer_id}")
@@ -185,7 +231,7 @@ async def handle_join(
 
     identity = await resolve_viewer(token)
     return await handle_viewer_authenticated(
-        state, redis, peer_id, viewer_ws, remote_ip, identity=identity
+        state, redis, peer_id, viewer_ws, remote_ip, identity=identity, resume=resume
     )
 
 
@@ -236,6 +282,9 @@ async def handle_approval(
     if not viewer_ws:
         return
     if approved:
+        # Someone else may have got in while the host was deciding.
+        if await refuse_resume(state, peer_id, viewer_id, viewer_ws):
+            return
         # The agent closes its previous PeerConnection on every offer
         # (agent/src/lib.rs), so admitting a second viewer ends the first one's
         # session. Say so: otherwise the old window shows the generic
@@ -246,15 +295,8 @@ async def handle_approval(
             state.viewer_to_agent.pop(displaced_id, None)
             state.viewer_identity.pop(displaced_id, None)
             if displaced_ws:
-                # Name the person taking over when we know it. The key is absent
-                # rather than empty when we do not, so the client has one
-                # fallback to handle instead of two.
-                payload = {"type": "session_taken_over"}
-                taker = state.viewer_identity.get(viewer_id)
-                if taker:
-                    payload["by_name"] = taker["name"]
                 try:
-                    await displaced_ws.send_text(json.dumps(payload))
+                    await displaced_ws.send_text(json.dumps(_taken_over_by(state, viewer_id)))
                 except Exception:
                     # A displaced socket that is already dead must not stop the
                     # new viewer from joining.

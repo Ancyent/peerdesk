@@ -5,7 +5,9 @@ import json
 from unittest.mock import AsyncMock
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from session import ConnectionState, register_agent, unregister_agent, handle_approval
+from session import (
+    ConnectionState, handle_approval, handle_viewer_authenticated, register_agent, release_viewer, unregister_agent,
+)
 
 
 @pytest.mark.asyncio
@@ -444,3 +446,74 @@ async def test_releasing_a_displaced_viewer_keeps_the_new_viewers_link():
 
     assert state.agent_to_viewer["123456789"] == "new"
     assert "old" not in state.viewer_to_agent
+
+
+def _state_held_by(holder: str, holder_ws) -> ConnectionState:
+    state = ConnectionState()
+    state.agent_connections["123456789"] = AsyncMock()
+    state.viewer_connections[holder] = holder_ws
+    state.viewer_to_agent[holder] = "123456789"
+    state.agent_to_viewer["123456789"] = holder
+    return state
+
+
+def _types(ws) -> list:
+    return [json.loads(c.args[0])["type"] for c in ws.send_text.call_args_list]
+
+
+@pytest.mark.asyncio
+async def test_coming_back_by_itself_never_takes_the_host_from_someone_else():
+    holder_ws, back_ws = AsyncMock(), AsyncMock()
+    state = _state_held_by("holder", holder_ws)
+    state.viewer_identity["holder"] = {"id": "u2", "name": "Bob"}
+
+    vid = await handle_viewer_authenticated(
+        state, AsyncMock(), "123456789", back_ws, identity={"id": "u1", "name": "Ana"}, resume="mine")
+
+    assert json.loads(back_ws.send_text.call_args.args[0]) == {"type": "session_taken_over", "by_name": "Bob"}
+    assert _types(state.agent_connections["123456789"]) == [], "the host must not be asked"
+    assert _types(holder_ws) == []
+    assert state.agent_to_viewer["123456789"] == "holder"
+    assert vid not in state.viewer_pending
+    assert vid not in state.viewer_identity
+    assert vid not in state.viewer_resumes
+
+
+@pytest.mark.asyncio
+async def test_coming_back_replaces_its_own_session_the_server_still_holds():
+    own_ws, back_ws = AsyncMock(), AsyncMock()
+    state = _state_held_by("mine", own_ws)
+
+    vid = await handle_viewer_authenticated(state, AsyncMock(), "123456789", back_ws, resume="mine")
+    await handle_approval(state, "123456789", vid, True)
+
+    assert _types(back_ws) == ["joined"]
+    assert state.agent_to_viewer["123456789"] == vid
+    release_viewer(state, vid)
+    assert state.viewer_resumes == {}
+
+
+@pytest.mark.asyncio
+async def test_coming_back_gives_way_to_someone_accepted_while_the_host_decided():
+    other_ws, back_ws = AsyncMock(), AsyncMock()
+    state = ConnectionState()
+    state.agent_connections["123456789"] = AsyncMock()
+    back = await handle_viewer_authenticated(state, AsyncMock(), "123456789", back_ws, resume="mine")
+    other = await handle_viewer_authenticated(state, AsyncMock(), "123456789", other_ws)
+    await handle_approval(state, "123456789", other, True)
+    await handle_approval(state, "123456789", back, True)
+
+    assert _types(back_ws) == ["session_taken_over"]
+    assert _types(other_ws) == ["joined"]
+    assert state.agent_to_viewer["123456789"] == other
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resume", [None, "", 7, ["mine"]])
+async def test_asking_on_purpose_still_takes_over(resume):
+    holder_ws, new_ws = AsyncMock(), AsyncMock()
+    state = _state_held_by("holder", holder_ws)
+    vid = await handle_viewer_authenticated(state, AsyncMock(), "123456789", new_ws, resume=resume)
+    await handle_approval(state, "123456789", vid, True)
+    assert _types(holder_ws) == ["session_taken_over"]
+    assert _types(new_ws) == ["joined"]

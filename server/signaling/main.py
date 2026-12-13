@@ -170,7 +170,8 @@ async def websocket_endpoint(ws: WebSocket):
                         # resolves to None (never raises) and the viewer stays anonymous.
                         identity = await resolve_viewer(data.get("token"))
                         viewer_id = await handle_viewer_authenticated(
-                            state, redis_client, peer_id_req, ws, viewer_ip, identity=identity
+                            state, redis_client, peer_id_req, ws, viewer_ip, identity=identity,
+                            resume=data.get("resume"),
                         )
                         viewer_ids.add(viewer_id)
                     else:
@@ -183,6 +184,7 @@ async def websocket_endpoint(ws: WebSocket):
                         state, redis_client, data["peer_id"], data["password"], ws, viewer_ip,
                         token=data.get("token"),
                         ticket=data.get("ticket"),
+                        resume=data.get("resume"),
                     )
                     if viewer_id:
                         viewer_ids.add(viewer_id)
