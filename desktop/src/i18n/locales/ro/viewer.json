@@ -28,7 +28,8 @@
     "noAccessAsk": "Cere-i administratorului să te adauge.",
     "otherAccount": "Folosește alt cont",
     "failed": "Nu s-a putut face conexiunea la {{name}}",
-    "saveFailed": "Ești conectat, dar parola nu a putut fi salvată."
+    "saveFailed": "Ești conectat, dar parola nu a putut fi salvată.",
+    "changeMachine": "Schimbă ID-ul"
   },
   "notice": {
     "lost": "Conexiune pierdută",
@@ -62,7 +63,8 @@
     "fullscreen": "Ecran complet",
     "leaveFullscreen": "Ieși din ecran complet",
     "showBar": "Arată sau ascunde bara sesiunii",
-    "disconnect": "Deconectează"
+    "disconnect": "Deconectează",
+    "screensHeld": "Legătura cu serverul s-a pierdut. Conectează-te din nou ca să schimbi ecranul."
   },
   "picture": {
     "sharp": "Clară",

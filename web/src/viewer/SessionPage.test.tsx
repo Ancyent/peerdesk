@@ -103,6 +103,36 @@ describe('SessionPage', () => {
     expect(joins()[0].peer_id).toBe('123456789');
   });
 
+  it('leaves the ID as typed until the field is left, so the caret stays', async () => {
+    await mount();
+    const id = host.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
+    fill(id, '123 56 789');
+    expect(id.value).toBe('123 56 789');
+    fill(id, '123 056 789');
+    fill(id, '123056789');
+    expect(id.value).toBe('123056789');
+    act(() => { id.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    expect(id.value).toBe('123 056 789');
+    fill(id, '1230567890');
+    fill(password(), 'pw');
+    expect(named('Connect').disabled, 'ten digits are no ID').toBe(true);
+  });
+
+  it('lets a wrong ID be corrected after no answer', async () => {
+    await mount();
+    fill(password(), 'pw'); await submit();
+    await say({ type: 'error', code: 'not_found' });
+    act(() => { named('Change the ID').click(); });
+    fill(host.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!, '123456789');
+    fill(password(), 'pw'); await submit();
+    expect(joins().map(j => j.peer_id)).toEqual(['987654321', '123456789']);
+  });
+
+  it('shows whose product it is above the window', async () => {
+    await mount();
+    expect(host.querySelector('[data-pd-sheet-brand]')!.textContent).toBe('PeerDesk');
+  });
+
   it('covers the picture while the connection is lost, and stays signed in', async () => {
     await mount();
     fill(password(), 'pw'); await submit();

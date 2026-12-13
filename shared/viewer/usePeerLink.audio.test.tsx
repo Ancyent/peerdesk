@@ -24,7 +24,7 @@ class FakePC {
   localDescription: { type: string; sdp: string } | null = null;
   offerOptions: unknown = null;
   constructor() { FakePC.last = this; }
-  createDataChannel() { return { readyState: 'connecting', addEventListener() {} }; }
+  createDataChannel() { return { readyState: 'connecting', addEventListener() {}, removeEventListener() {} }; }
   async createOffer(opts: unknown) { this.offerOptions = opts; return { type: 'offer', sdp: OFFER_SDP }; }
   async setLocalDescription(d: { type: string; sdp: string }) {
     if (FakePC.refuseEditedSdp && d.sdp !== OFFER_SDP) throw new Error('InvalidModificationError');

@@ -9,10 +9,10 @@ import { failureOf, type Failure } from './viewerErrors';
 
 /** What both viewers exchange with the signaling server. */
 export type ViewerMessage =
-  | { type: 'join'; peer_id: string; password: string; token?: string; ticket?: string }
+  | { type: 'join'; peer_id: string; password: string; token?: string; ticket?: string; resume?: string }
   | { type: 'request_challenge'; peer_id: string }
   | { type: 'challenge'; nonce: string }
-  | { type: 'auth_response'; peer_id: string; response: string; token?: string; ticket?: string }
+  | { type: 'auth_response'; peer_id: string; response: string; token?: string; ticket?: string; resume?: string }
   | { type: 'joined'; viewer_id?: string }
   | { type: 'offer'; sdp: string }
   | { type: 'answer'; sdp: string }
@@ -57,6 +57,9 @@ export interface ViewerSessionOptions {
   url: string;
   iceServers: () => Promise<RTCIceServer[]>;
   onClipboard?: (raw: unknown) => void;
+  /** There is still something to ask with. Without it, a session that would ask
+   *  again goes back to the start instead. */
+  canAsk?: () => boolean;
   /** Starts a request from the beginning. Runs again for every reconnect. */
   ask: (send: SendFn) => void | Promise<void>;
   /** Answers the server's challenge, for a client that logs in with one. */
@@ -92,6 +95,11 @@ export function useViewerSession(options: ViewerSessionOptions) {
 
   // The server still knows this viewer and the host: a new offer gets there.
   const linked = useRef(false);
+  const [serverLink, setServerLink] = useState(false);
+  const setLinked = (on: boolean) => { linked.current = on; setServerLink(on); };
+  // The server's name for this session. Sent when coming back by itself, so
+  // the server does not take the host from whoever got it meanwhile.
+  const viewerId = useRef<string | null>(null);
   // Bumped whenever a request starts or everything stops; an answer prepared
   // for an older one (a ticket on its way, a password check) is dropped.
   const request = useRef(0);
@@ -130,12 +138,22 @@ export function useViewerSession(options: ViewerSessionOptions) {
     else deadline.current = setTimeout(() => attemptFailed(otherwise), ms);
   };
 
-  const hangUp = () => {
+  /** Nothing is open or expected any more; the last picture stays. */
+  const cut = () => {
     request.current++;
     clearTimers();
-    linked.current = false;
-    link.disconnect();
+    setLinked(false);
+    link.close();
     signaling.close();
+  };
+  const hangUp = () => { cut(); link.disconnect(); };
+  const end = () => { reconnector.stop(); hangUp(); setFailure(null); setPhase('idle'); };
+
+  /** What this request says to the server; nothing once it is not the latest. */
+  const sender = (mine: number): SendFn => (m) => {
+    if (mine !== request.current) return;
+    const resume = reconnector.trying && viewerId.current;
+    signaling.send(resume && (m.type === 'join' || m.type === 'auth_response') ? { ...m, resume } : m);
   };
 
   const attemptFailed = (f: Failure) => {
@@ -152,17 +170,17 @@ export function useViewerSession(options: ViewerSessionOptions) {
   };
 
   const ask = () => {
+    if (opts.current.canAsk?.() === false) { end(); return; }
     const mine = ++request.current;
-    linked.current = false;
+    setLinked(false);
     toldHost.current = false;
     answered();
     link.close();
     // A new socket each time: the server ties a request to the socket.
     signaling.close();
     allow(SERVER_MS, UNREACHABLE);
-    const send: SendFn = m => { if (mine === request.current) signaling.send(m); };
     Promise.resolve()
-      .then(() => opts.current.ask(send))
+      .then(() => opts.current.ask(sender(mine)))
       .catch(() => { if (mine === request.current) attemptFailed(COULD_NOT_ASK); });
   };
 
@@ -185,14 +203,16 @@ export function useViewerSession(options: ViewerSessionOptions) {
   const signaling = useSignaling<ViewerMessage>(options.url, (msg) => {
     switch (msg.type) {
       case 'challenge': {
+        // Nobody is asking any more.
+        if (phaseRef.current !== 'asking' && !reconnector.trying) break;
         const mine = request.current;
-        const send: SendFn = m => { if (mine === request.current) signaling.send(m); };
-        opts.current.answerChallenge?.(msg.nonce, send)
+        opts.current.answerChallenge?.(msg.nonce, sender(mine))
           .catch(() => { if (mine === request.current) attemptFailed(COULD_NOT_ASK); });
         break;
       }
       case 'joined':
-        linked.current = true;
+        setLinked(true);
+        viewerId.current = msg.viewer_id ?? null;
         answered();
         if (!reconnector.trying) setPhase('opening');
         allow(OPEN_MS, NO_LINK);
@@ -211,7 +231,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
         if (phaseRef.current !== 'connected') attemptFailed(failureOf(msg));
         break;
       case 'agent_disconnected':
-        linked.current = false;
+        setLinked(false);
         if (phaseRef.current !== 'connected') attemptFailed(NO_ANSWER);
         break;
       case 'session_taken_over':
@@ -239,7 +259,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
       }
     }
   }, () => {
-    linked.current = false;
+    setLinked(false);
     if (phaseRef.current !== 'connected') attemptFailed(UNREACHABLE);
   }, () => {
     allow(ANSWER_MS, NO_ANSWER);
@@ -256,8 +276,11 @@ export function useViewerSession(options: ViewerSessionOptions) {
 
   // The functions above read only refs and stable callbacks, so the ones kept
   // from any render do the same; these are stable for effects and children.
-  const latest = useRef({ ask, hangUp, switchDisplay });
-  latest.current = { ask, hangUp, switchDisplay };
+  const latest = useRef({ ask, cut, hangUp, end, switchDisplay });
+  latest.current = { ask, cut, hangUp, end, switchDisplay };
+
+  // An answer that comes later must not bring back what the dialog says is over.
+  useEffect(() => { if (retryPhase === 'gaveUp') latest.current.cut(); }, [retryPhase]);
 
   /** Asks to connect, from the beginning: a first time, or after it ended. */
   const connect = useCallback(() => {
@@ -274,12 +297,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
   }, [reconnector, setPhase]);
 
   /** Ends everything, whatever was going on. */
-  const stop = useCallback(() => {
-    reconnector.stop();
-    latest.current.hangUp();
-    setFailure(null);
-    setPhase('idle');
-  }, [reconnector, setPhase]);
+  const stop = useCallback(() => latest.current.end(), []);
 
   const setQuality = useCallback((q: QualitySettings) => {
     qualityRef.current = q;
@@ -300,6 +318,8 @@ export function useViewerSession(options: ViewerSessionOptions) {
     /** Coming back did not work; only the user can start it again now. */
     gaveUp: phase === 'lost' && retryPhase === 'gaveUp',
     displays, display, quality, link,
+    /** The host still hears what goes through the server, a change of screen. */
+    serverLink,
     connect, stop, setQuality,
     retry: useCallback(() => reconnector.retry(), [reconnector]),
     switchDisplay: useCallback((index: number) => latest.current.switchDisplay(index), []),

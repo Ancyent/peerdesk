@@ -6,12 +6,15 @@ import { styleOnce } from '../ui/styleOnce';
  *
  * Colours come only from the theme tokens: an uploaded theme restyles this. */
 const CSS = `
-[data-pd-sheet-page] { display: flex; align-items: center; justify-content: center; flex: 1; min-width: 0; min-height: 100%; padding: 16px; box-sizing: border-box; background: var(--bg-base); }
+[data-pd-sheet-page] { display: flex; flex-direction: column; gap: 22px; align-items: center; justify-content: center; flex: 1; min-width: 0; min-height: 100%; padding: 16px; box-sizing: border-box; background: var(--bg-base); }
 [data-pd-sheet] { display: flex; flex-direction: column; gap: 18px; width: 420px; max-width: 100%; box-sizing: border-box; padding: 26px 26px 20px; font-size: 13px; line-height: 1.45; color: var(--text-1); background: var(--bg-surface); border: 1px solid var(--border-dim); border-radius: 14px; box-shadow: 0 18px 50px -12px rgb(0 0 0 / 0.45); }
+[data-pd-sheet]:focus { outline: none !important; }
 [data-pd-sheet] :is(h1, h2, p) { margin: 0; }
 [data-pd-sheet] h1 { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
 [data-pd-sheet] p { color: var(--text-2); overflow-wrap: anywhere; }
 [data-pd-sheet] label { font-weight: 500; }
+[data-pd-sheet-brand] { font-size: 16px; font-weight: 700; color: var(--text-1); }
+[data-pd-sheet-brand] img { display: block; height: 36px; max-width: 200px; object-fit: contain; }
 [data-pd-sheet-field] { display: flex; flex-direction: column; gap: 6px; }
 [data-pd-sheet-field] input { height: 38px; padding: 0 12px; box-sizing: border-box; width: 100%; font: inherit; font-size: 14px; color: var(--text-1); background: var(--bg-hover); border: 1px solid var(--border-dim); border-radius: 9px; }
 [data-pd-sheet-field] input::placeholder { color: var(--text-3); opacity: 1; }
@@ -30,19 +33,21 @@ const CSS = `
 
 [data-pd-notice-cover] { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; background: rgb(8 12 15 / 0.62); }
 
-[data-pd-bar] { position: relative; z-index: 25; display: flex; flex: none; font-size: 13px; line-height: 1.3; color: var(--text-1); background: var(--bg-surface); }
+[data-pd-bar] { position: relative; z-index: 25; display: flex; flex: none; align-items: center; font-size: 13px; line-height: 1.3; color: var(--text-1); background: var(--bg-surface); }
+[data-pd-bar][data-vertical] { flex-direction: column; }
 [data-pd-bar][data-position='top'] { border-bottom: 1px solid var(--border-dim); }
 [data-pd-bar][data-position='bottom'] { border-top: 1px solid var(--border-dim); }
 [data-pd-bar][data-position='left'] { border-right: 1px solid var(--border-dim); }
 [data-pd-bar][data-position='right'] { border-left: 1px solid var(--border-dim); }
-[data-pd-bar-row] { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; min-height: 0; padding: 7px 12px; overflow: auto; scrollbar-width: none; }
+[data-pd-bar-row] { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; min-height: 0; padding: 7px 6px 7px 12px; overflow: auto; scrollbar-width: none; }
 [data-pd-bar-row]::-webkit-scrollbar { display: none; }
 [data-pd-bar][data-vertical] [data-pd-bar-row] { flex-direction: column; padding: 10px 7px; }
 [data-pd-bar-name] { flex: 1 1 60px; min-width: 60px; padding-left: 4px; }
 [data-pd-bar-name] > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-pd-bar-name] > strong { font-size: 14px; font-weight: 600; }
 [data-pd-bar-name] > span { font-size: 12px; color: var(--text-2); }
-[data-pd-bar-space] { flex: 1; }
+[data-pd-bar] > [data-pd-bar-hang-up] { margin: 0 12px 0 0; }
+[data-pd-bar][data-vertical] > [data-pd-bar-hang-up] { margin: 0 0 10px; }
 [data-pd-bar-hang-up] > svg { display: none; }
 [data-pd-bar][data-vertical] [data-pd-bar-hang-up] > svg { display: block; }
 [data-pd-bar][data-vertical] [data-pd-bar-hang-up] > span { display: none; }
@@ -103,14 +108,14 @@ const CSS = `
 
 /* Labels go before buttons do. */
 @media (max-width: 1000px) {
-  [data-pd-bar-btn] > [data-pd-bar-label] { display: none; }
+  :is([data-pd-bar-btn], [data-pd-bar-badge]) > [data-pd-bar-label] { display: none; }
   [data-pd-bar-btn] { padding: 0 8px; }
 }
 @media (max-width: 620px) {
   [data-pd-bar-row] { gap: 2px; padding: 5px 6px; }
   [data-pd-bar-row] [data-pd-seg] > button { padding: 0 9px; }
   [data-pd-bar-seg-word] { display: none; }
-  /* Its icon takes over: the way out must never be cut off. */
+  [data-pd-bar]:not([data-vertical]) > [data-pd-bar-hang-up] { margin: 0 6px 0 0; }
   [data-pd-bar-hang-up] > svg { display: block; }
   [data-pd-bar-hang-up] > span { display: none; }
 }

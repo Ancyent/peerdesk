@@ -39,10 +39,11 @@ let root: Root;
 let s: ViewerSession;
 let ask: (send: SendFn) => void | Promise<void>;
 let iceServers: () => Promise<RTCIceServer[]>;
+let canAsk = true;
 const onJoined = vi.fn();
 const onFailed = vi.fn();
 function Probe() {
-  s = useViewerSession({ url: 'ws://x', iceServers: () => iceServers(), ask: send => ask(send), onJoined, onFailed });
+  s = useViewerSession({ url: 'ws://x', iceServers: () => iceServers(), ask: send => ask(send), canAsk: () => canAsk, onJoined, onFailed });
   return null;
 }
 
@@ -66,6 +67,7 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   ask = send => send({ type: 'join', peer_id: '1', password: 'p' });
   iceServers = async () => [];
+  canAsk = true;
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('RTCPeerConnection', FakePc);
   root = createRoot(document.createElement('div'));
@@ -218,6 +220,57 @@ describe('a connection that is lost', () => {
     await tick();
     expect(FakeSocket.all.length).toBe(before + 1);
     expect(s.gaveUp).toBe(false);
+  });
+});
+
+describe('coming back by itself', () => {
+  const resumes = () => FakeSocket.all.flatMap(w => w.sent)
+    .filter(m => m.type === 'join').map(m => (m as { resume?: string }).resume);
+
+  it('says which session it continues, so it takes the host from nobody; a person asking does not', async () => {
+    await askToJoin();
+    await say({ type: 'joined', viewer_id: 'v1' });
+    await go('connected');
+    await dropSocket();
+    await loseLink();
+    await tick(); await openSocket();
+    expect(resumes()).toEqual([undefined, 'v1']);
+    await say({ type: 'session_taken_over', by_name: 'Bob' });
+    expect(s.phase).toBe('taken');
+    expect(s.takenBy).toBe('Bob');
+    await askToJoin();
+    expect(resumes()).toEqual([undefined, 'v1', undefined]);
+  });
+
+  it('goes back to the start when there is nothing left to ask with', async () => {
+    await connected();
+    await dropSocket();
+    canAsk = false;
+    await loseLink();
+    await tick();
+    expect(s.phase).toBe('idle');
+    expect(joins()).toBe(1);
+  });
+
+  it('is over once it gave up: a late answer changes nothing', async () => {
+    await connected();
+    await dropSocket();
+    await loseLink();
+    await tick(GIVE_UP_MS * 2);
+    expect(s.gaveUp).toBe(true);
+    expect(socket().readyState).toBe(3);
+    const links = FakePc.all.length;
+    await say({ type: 'joined' });
+    expect(FakePc.all.length).toBe(links);
+    expect(s.gaveUp).toBe(true);
+  });
+
+  it('tells when a change of screen would not reach the host', async () => {
+    await connected();
+    expect(s.serverLink).toBe(true);
+    await say({ type: 'agent_disconnected' });
+    expect(s.phase).toBe('connected');
+    expect(s.serverLink).toBe(false);
   });
 });
 

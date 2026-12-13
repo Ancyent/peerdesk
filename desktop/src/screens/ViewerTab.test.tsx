@@ -316,6 +316,72 @@ describe('ViewerTab connecting', () => {
   });
 });
 
+describe('ViewerTab when the account changes', () => {
+  const become = (id: string | null) => act(async () => {
+    authState.current = { user: id ? { id } : null, accessToken: id ? `tok${id}` : null };
+    root!.render(tab());
+  });
+  const field = () => container!.querySelector('input[type="password"]');
+  const start = async (has_saved_password: boolean) => {
+    authState.current = { user: { id: '1' }, accessToken: 'tok1' };
+    machines.list = [{ id: 'm1', peer_id: '123456789', name: 'Reception PC', is_online: true, last_seen_at: null, has_saved_password }];
+    machines.savedPassword.mockResolvedValue('from-account');
+    machines.savePassword.mockResolvedValue(undefined);
+    mount();
+    await flush();
+  };
+
+  it('asks for a password instead of trying again with the one of the account that left', async () => {
+    await start(true);
+    await signal({ type: 'error', code: 'agent_not_found' });
+    expect(button('Try again')).toBeDefined();
+    await become(null);
+    expect(field()).not.toBeNull();
+    expect(requests()).toBe(1);
+  });
+
+  it('ends a request that was made with it', async () => {
+    await start(true);
+    await become(null);
+    expect(field()).not.toBeNull();
+    await signal({ type: 'challenge', nonce: 'n' });
+    await flush(50);
+    const answers = sentSignals.current.filter(m => (m as { type: string }).type === 'auth_response');
+    expect(answers).toEqual([]);
+  });
+
+  it('does not connect the next account with it, nor touch that account\'s own', async () => {
+    await start(true);
+    await signal({ type: 'error', code: 'ticket_required' });
+    await become('2');
+    expect(requests()).toBe(1);
+    await askToConnect('typo');
+    await signal({ type: 'error', code: 'auth_failed' });
+    expect(machines.forgetPassword).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing into an account that did not ask for it', async () => {
+    await start(false);
+    await askToConnect('right', true);
+    await become('2');
+    await signal({ type: 'joined' });
+    expect(machines.savePassword).not.toHaveBeenCalled();
+  });
+
+  it('leaves a live session alone, and does not start it again by itself after', async () => {
+    await start(true);
+    await signal({ type: 'joined' });
+    await act(async () => { linkEvent.current('up'); });
+    await become(null);
+    expect(container!.querySelector('video')).not.toBeNull();
+    await signal({ type: 'agent_disconnected' });
+    await act(async () => { linkEvent.current('lost'); });
+    await flush();
+    expect(field()).not.toBeNull();
+    expect(requests()).toBe(1);
+  });
+});
+
 describe('ViewerTab when the connection is lost', () => {
   it('keeps the picture, says it is trying, and sends no input', async () => {
     const video = await reachSession();

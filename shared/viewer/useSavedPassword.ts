@@ -27,15 +27,25 @@ export function useSavedPassword(options: Options) {
   const [refused, setRefused] = useState(false);
   const fetchId = useRef(0);
 
-  const from = (s: 'saved' | 'typed') => { sourceRef.current = s; setSource(s); };
+  const from = (s: 'saved' | 'typed' | null) => { sourceRef.current = s; setSource(s); };
   const cancel = useCallback(() => { fetchId.current++; setFetching(false); }, []);
-  useEffect(() => cancel, [cancel]);
-  // Signed out, or someone else signed in: the answer on its way is not theirs.
-  useEffect(() => cancel, [options.userId, cancel]);
+  // Closed, signed out, or someone else signed in. The saved password, and the
+  // one on its way, belong to the account that left; a typed one stays with
+  // the person at the keyboard, but goes into no account they did not choose.
+  useEffect(() => () => {
+    cancel();
+    toSave.current = null;
+    setRefused(false);
+    if (sourceRef.current !== 'saved') return;
+    password.current = '';
+    from(null);
+  }, [options.userId, cancel]);
 
   return {
     /** The one to prove to the server. */
     current: useCallback(() => password.current, []),
+    /** There is one. */
+    ready: useCallback(() => sourceRef.current !== null, []),
     usingSaved: source === 'saved',
     fetching, refused, cancel,
 

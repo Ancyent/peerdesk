@@ -83,10 +83,11 @@ export function usePeerLink(options: PeerLinkOptions) {
     const pc = new RTCPeerConnection({ iceServers: lastServers.current });
     const channel = (label: string, init: RTCDataChannelInit = { ordered: true }) => pc.createDataChannel(label, init);
     const cursorCh = channel('cursor', { ordered: false, maxRetransmits: 0 });
+    const input = channel('input');
     const link: Link = {
       pc,
-      stopWatching: watchLink(pc, e => opts.current.onLink(e)),
-      input: channel('input'),
+      stopWatching: watchLink(pc, e => opts.current.onLink(e), input),
+      input,
       clipboard: channel('clipboard'),
       files: channel('filetransfer'),
       control: channel('control'),

@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { LINK_GRACE_MS, watchLink } from './watchLink';
 
 class FakePc extends EventTarget {
-  connectionState = 'new';
+  connectionState: string | undefined = 'new';
+  iceConnectionState = 'new';
+  ice(state: string) { this.iceConnectionState = state; this.dispatchEvent(new Event('iceconnectionstatechange')); }
   go(state: string) { this.connectionState = state; this.dispatchEvent(new Event('connectionstatechange')); }
 }
 
@@ -38,6 +40,32 @@ describe('watchLink', () => {
     vi.advanceTimersByTime(LINK_GRACE_MS);
     pc.go('failed');
     expect(events).toEqual(['up', 'lost']);
+  });
+
+  it('does not count a route without agreed keys as up', () => {
+    const { pc, events } = setup();
+    pc.go('connecting'); pc.ice('connected');
+    expect(events).toEqual([]);
+    pc.go('failed');
+    expect(events).toEqual(['lost']);
+  });
+
+  it('believes the route where the webview says nothing better', () => {
+    const { pc, events } = setup();
+    pc.connectionState = undefined;
+    pc.ice('connected');
+    expect(events).toEqual(['up']);
+  });
+
+  it('counts an open channel as up, whatever the states say', () => {
+    const pc = new FakePc();
+    const channel = Object.assign(new EventTarget(), { readyState: 'connecting' });
+    const events: string[] = [];
+    watchLink(pc as unknown as RTCPeerConnection, e => events.push(e), channel as unknown as RTCDataChannel);
+    pc.go('connecting'); pc.ice('connected');
+    channel.readyState = 'open';
+    channel.dispatchEvent(new Event('open'));
+    expect(events).toEqual(['up']);
   });
 
   it('reports a failure at once', () => {

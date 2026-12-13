@@ -85,6 +85,9 @@ describe('SessionBar', () => {
     expect(one.getAttribute('aria-pressed')).toBe('true');
     act(() => two.click());
     expect(p.onDisplay).toHaveBeenCalledWith(4);
+    bar({ displays: screens, display: 7, displaysHeld: true });
+    expect(two.disabled).toBe(true);
+    expect(two.title).toBe('bar.screensHeld');
     bar({ displays: screens.slice(0, 1) });
     expect(host.querySelector('[aria-label="bar.screens"]')).toBeNull();
   });
@@ -216,6 +219,25 @@ describe('ConnectSheet', () => {
     expect(host.textContent).toContain('sheet.opening');
     click('sheet.cancel');
     expect(p.onClose).toHaveBeenCalled();
+  });
+
+  it('keeps the keyboard in the window when the form gives way', () => {
+    sheet({ phase: 'asking' });
+    expect(document.activeElement).toBe(host.querySelector('[data-testid="connect-sheet"]'));
+  });
+
+  it('goes back to the fields above the password when the machine does not answer', () => {
+    const failure = failureOf({ type: 'error', code: 'not_found' });
+    sheet({ phase: 'failed', failure });
+    expect(named('sheet.changeMachine')).toBeUndefined();
+    const children = <input aria-label="id" />;
+    sheet({ phase: 'failed', failure, children });
+    click('sheet.changeMachine');
+    expect(host.querySelector('[aria-label="id"]')).not.toBeNull();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    sheet({ phase: 'asking', children });
+    sheet({ phase: 'failed', failure, children });
+    expect(password()).toBeNull();
   });
 
   it('offers the next step for each way it can end', () => {

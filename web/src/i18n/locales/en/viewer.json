@@ -30,7 +30,8 @@
     "failed": "Could not connect to {{name}}",
     "saveFailed": "You are connected, but the password could not be saved.",
     "machineId": "Machine ID",
-    "thatMachine": "that machine"
+    "thatMachine": "that machine",
+    "changeMachine": "Change the ID"
   },
   "notice": {
     "lost": "Connection lost",
@@ -64,7 +65,8 @@
     "fullscreen": "Full screen",
     "leaveFullscreen": "Leave full screen",
     "showBar": "Show or hide the session bar",
-    "disconnect": "Disconnect"
+    "disconnect": "Disconnect",
+    "screensHeld": "The link to the server was lost. Connect again to change screens."
   },
   "picture": {
     "sharp": "Sharp",

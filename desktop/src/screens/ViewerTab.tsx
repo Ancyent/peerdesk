@@ -30,7 +30,8 @@ interface Props {
 
 const STATES: Record<SessionPhase, SessionState> = {
   idle: 'connecting', asking: 'negotiating', opening: 'negotiating', connected: 'connected',
-  // Still someone's session: they must not be signed out for being idle.
+  // Still someone's session: they must not be signed out for being idle. Once
+  // it gave up nobody is working in it; see below.
   lost: 'connected',
   taken: 'error', failed: 'error',
 };
@@ -66,6 +67,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
     // Through the backend, which holds the key this machine was set up with.
     iceServers: () => invoke<RTCIceServer[]>('get_turn_credentials'),
     onClipboard: raw => clipboardReceiveRef.current?.(raw),
+    canAsk: password.ready,
     ask: send => send({ type: 'request_challenge', peer_id: session.id }),
     answerChallenge: async (nonce: string, send: SendFn) => {
       const [response, { token, ticket }] = await Promise.all([
@@ -88,15 +90,19 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   // With a saved password there is nothing to ask: start at once.
   useEffect(() => { void password.useSaved(s.connect); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Signed in as someone else after "no access": ask again as them.
+  // The account changed. A request or a wait that used its saved password ends:
+  // whoever is here now types one. A session that is up goes on. Signed in as
+  // someone else after "no access", a typed password is tried again as them.
   const askedAs = useRef(user?.id);
   useEffect(() => {
     if (askedAs.current === user?.id) return;
     askedAs.current = user?.id;
-    if (user && phase === 'failed' && s.failure?.kind === 'noAccess') s.connect();
-  }, [user, phase, s.failure, s.connect]);
+    if (!password.ready()) {
+      if (phase !== 'connected' && phase !== 'idle') s.stop();
+    } else if (user && phase === 'failed' && s.failure?.kind === 'noAccess') s.connect();
+  }, [user, phase, s.failure, s.connect, s.stop, password.ready]);
 
-  const sessionState = STATES[phase];
+  const sessionState = s.gaveUp ? 'error' : STATES[phase];
   useEffect(() => { onStateChange(session.id, sessionState); }, [session.id, sessionState, onStateChange]);
 
   const [showFiles, setShowFiles] = useState(false);
@@ -110,7 +116,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   // The whole session, not the <video>: a fullscreen video element gets the
   // webview's native media controls, which swallow clicks meant for the
   // remote machine, and leaves no way back to the bar.
-  const full = useSessionFullscreen(sessionRef);
+  const full = useSessionFullscreen(sessionRef, () => videoRef.current?.focus());
   const keyGate = useRef(new KeyGate()).current;
   const wheel = useRef(new WheelSteps()).current;
 
@@ -189,7 +195,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
         <SessionBar
           t={t} name={name} position={position} stats={stats}
           link={connected ? 'up' : phase === 'lost' && !s.gaveUp ? 'trying' : 'ended'}
-          displays={s.displays} display={s.display}
+          displays={s.displays} display={s.display} displaysHeld={!s.serverLink}
           onDisplay={(i) => { s.switchDisplay(i); videoRef.current?.focus(); }}
           quality={s.quality} onQuality={s.setQuality}
           showCursor={showCursor} onShowCursor={setShowCursor}
@@ -197,7 +203,11 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
           canInput={s.capabilities?.input} watchOnly={watchOnly} onWatchOnly={setWatchOnly}
           onKeys={(combo) => { sendKeyCombo(combo, link.sendInput); videoRef.current?.focus(); }}
           onKeyboard={isTouchDevice() ? touch.toggleKeyboard : undefined} keyboardOpen={touch.keyboardOpen}
-          canFiles={s.capabilities?.file_transfer} filesOpen={showFiles} onFiles={() => setShowFiles(true)}
+          canFiles={s.capabilities?.file_transfer} filesOpen={showFiles} onFiles={() => {
+            // The dialog is outside the session, so full screen would hide it.
+            if (full.on) full.toggle();
+            setShowFiles(true);
+          }}
           canClipboard={clipboardOn} clipboardOpen={showClipboard} clipboardPending={clipboard.pendingWrite}
           onClipboard={() => setShowClipboard(v => !v)}
           canAudio={audioOn} audioMuted={audio.muted} audioBlocked={audio.blocked} onAudio={audio.toggle}

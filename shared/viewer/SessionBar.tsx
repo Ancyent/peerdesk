@@ -22,6 +22,8 @@ export interface SessionBarProps {
   displays: DisplayInfo[];
   display: number;
   onDisplay: (index: number) => void;
+  /** The request for another screen would not reach the host. */
+  displaysHeld?: boolean;
 
   quality: QualitySettings;
   onQuality: (q: QualitySettings) => void;
@@ -145,10 +147,11 @@ export function SessionBar(p: SessionBarProps) {
         {!p.terminal && screens.length > 1 && (
           <div data-pd-seg role="group" aria-label={t('viewer:bar.screens')}>
             {screens.map((d, i) => {
-              const title = t('viewer:bar.screenTitle', { n: i + 1, width: d.width, height: d.height });
+              const label = t('viewer:bar.screenTitle', { n: i + 1, width: d.width, height: d.height });
               return (
                 <button
-                  key={d.index} type="button" title={title} aria-label={title} aria-pressed={d.index === p.display} disabled={!up}
+                  key={d.index} type="button" aria-label={label} aria-pressed={d.index === p.display}
+                  title={up && p.displaysHeld ? t('viewer:bar.screensHeld') : label} disabled={!up || p.displaysHeld}
                   onClick={() => p.onDisplay(d.index)}
                 >
                   {!vertical && <span data-pd-bar-seg-word>{t('viewer:bar.screen')} </span>}{i + 1}
@@ -183,15 +186,16 @@ export function SessionBar(p: SessionBarProps) {
           icon: 'expand', label: t(p.isFullscreen ? 'viewer:bar.leaveFullscreen' : 'viewer:bar.fullscreen'),
           pressed: p.isFullscreen, onClick: p.onFullscreen, role: 'fullscreen-button', always: true,
         })}
-        {vertical && <span data-pd-bar-space />}
-        <button
-          type="button" data-pd-bar-btn data-pd-bar-hang-up data-danger="" data-icon={vertical ? '' : undefined}
-          aria-label={t('viewer:bar.disconnect')} title={t('viewer:bar.disconnect')} onClick={p.onDisconnect}
-        >
-          <SessionIcon name="hangUp" />
-          <span>{t('viewer:bar.disconnect')}</span>
-        </button>
       </div>
+      {/* Outside the row, which scrolls when the window is too small for it: the
+          way out must always be in sight. */}
+      <button
+        type="button" data-pd-bar-btn data-pd-bar-hang-up data-danger="" data-icon={vertical ? '' : undefined}
+        aria-label={t('viewer:bar.disconnect')} title={t('viewer:bar.disconnect')} onClick={p.onDisconnect}
+      >
+        <SessionIcon name="hangUp" />
+        <span>{t('viewer:bar.disconnect')}</span>
+      </button>
 
       {pop && (
         <Popover

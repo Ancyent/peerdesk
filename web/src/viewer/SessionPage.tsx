@@ -11,10 +11,12 @@ import {
 } from '@pd/viewer';
 import { api, type MachineOut } from '../api/client';
 import { useAuth } from '../auth/useAuth';
+import { useBrandingContext } from '../branding/BrandingContext';
 import { FileTransferBar } from '../components/FileTransferBar';
 import { TerminalView } from '../components/TerminalView';
 import { Viewer, type ViewerHandle } from '../components/Viewer';
 import { getConfig } from '../config';
+import { brandLogo } from '../hooks/useBranding';
 import { useFileTransfer } from '../hooks/useFileTransfer';
 import { buildJoin } from '../lib/joinMessage';
 
@@ -43,7 +45,13 @@ export function SessionPage({ machine: opened, onClose }: Props) {
   const { t, i18n } = useTranslation(['viewer', 'common']);
   const { notify } = useNotify();
   const { user, accessToken, setSessionActive } = useAuth();
-  const [peerId, setPeerId] = useState(opened.peer_id);
+  const branding = useBrandingContext();
+  // The customer's own logo, else the active theme's, else none: the name then.
+  const logo = brandLogo(branding);
+  // As typed while it is being typed: grouping the digits on every key would
+  // move the caret, and the next digit would land in another place.
+  const [idText, setIdText] = useState(formatPeerId(opened.peer_id));
+  const peerId = idText.replace(/\D/g, '');
   // Another ID is another machine: nothing of this one's goes with it.
   const machine = peerId === opened.peer_id ? opened : null;
   const name = machine?.name ?? formatPeerId(peerId);
@@ -64,6 +72,7 @@ export function SessionPage({ machine: opened, onClose }: Props) {
     url: getConfig().signalingUrl,
     iceServers,
     onClipboard: raw => clipboardReceiveRef.current?.(raw),
+    canAsk: password.ready,
     // Team access: the API decides whether this user may reach the machine and
     // signs the answer; signaling accepts each ticket once, so every request
     // gets its own. Best-effort: see obtainConnectTicket.
@@ -85,7 +94,7 @@ export function SessionPage({ machine: opened, onClose }: Props) {
   useEffect(() => { void password.useSaved(s.connect); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Someone working in a session is not idle, even while it is coming back.
-  const busy = connected || phase === 'lost';
+  const busy = connected || (phase === 'lost' && !s.gaveUp);
   useEffect(() => {
     setSessionActive(busy);
     if (!busy) return;
@@ -95,7 +104,7 @@ export function SessionPage({ machine: opened, onClose }: Props) {
 
   const viewerRef = useRef<ViewerHandle>(null);
   const sessionRef = useRef<HTMLDivElement>(null);
-  const full = useSessionFullscreen(sessionRef);
+  const full = useSessionFullscreen(sessionRef, () => viewerRef.current?.focus());
   const [showFiles, setShowFiles] = useState(false);
   const [showClipboard, setShowClipboard] = useState(false);
   const [keepNumbers, setKeepNumbers] = useState(false);
@@ -153,13 +162,15 @@ export function SessionPage({ machine: opened, onClose }: Props) {
           onAgain={s.connect}
           onClose={end}
           incomplete={peerId.length !== 9}
+          brand={logo ? <img src={logo} alt={branding.brand_name} /> : branding.brand_name}
         >
           <div data-pd-sheet-field>
             <label htmlFor={peerIdField}>{t('viewer:sheet.machineId')}</label>
             <input
               id={peerIdField} type="text" inputMode="numeric" autoComplete="off"
-              value={formatPeerId(peerId)}
-              onChange={e => setPeerId(e.target.value.replace(/\D/g, '').slice(0, 9))}
+              value={idText}
+              onChange={e => setIdText(e.target.value)}
+              onBlur={() => setIdText(formatPeerId(peerId))}
             />
           </div>
         </ConnectSheet>
@@ -185,7 +196,7 @@ export function SessionPage({ machine: opened, onClose }: Props) {
         <SessionBar
           t={t} name={name} position={position} stats={stats} terminal={terminal}
           link={connected ? 'up' : phase === 'lost' && !s.gaveUp ? 'trying' : 'ended'}
-          displays={s.displays} display={s.display}
+          displays={s.displays} display={s.display} displaysHeld={!s.serverLink}
           onDisplay={(i) => { s.switchDisplay(i); viewerRef.current?.focus(); }}
           quality={s.quality} onQuality={s.setQuality}
           showCursor={showCursor} onShowCursor={setShowCursor}
