@@ -12,7 +12,7 @@ const TODO_ICON: Record<TodoList, IconName> = { pending: 'check', rejected: 'sto
 const MANAGE: { page: AppPage; icon: IconName; label: string; admin?: true }[] = [
   { page: 'team', icon: 'people', label: 'nav:team', admin: true },
   { page: 'organization', icon: 'building', label: 'nav:organization' },
-  { page: 'api-keys', icon: 'key', label: 'nav:apiKeys' },
+  { page: 'api-keys', icon: 'key', label: 'nav:apiKeys', admin: true },
   { page: 'downloads', icon: 'download', label: 'nav:downloads' },
   { page: 'branding', icon: 'palette', label: 'nav:branding', admin: true },
   // For the whole account; one's own are under one's name.

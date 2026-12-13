@@ -35,6 +35,7 @@
   "searchLabel": "Search machines",
   "getPeerDesk": "Download PeerDesk",
   "details": {
+    "added": "Added",
     "interval": "Look for updates every",
     "units": "A number and m, h, d or w: 30m, 24h, 7d, 2w.",
     "intervalInvalid": "From 5m to 90d. {{units}}",

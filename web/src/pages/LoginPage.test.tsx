@@ -61,6 +61,7 @@ describe('LoginPage', () => {
     mocks.login.mockResolvedValue({ access_token: '', refresh_token: '', token_type: 'bearer', requires_2fa: true, temp_token: 'tmp' });
     await submit();
     expect(input(CODE)).not.toBeNull();
+    expect(document.activeElement).toBe(input(CODE));
     expect(getTokens()).toBeNull();
 
     mocks.loginCode.mockRejectedValueOnce(new ApiError(401, 'Invalid TOTP code'));

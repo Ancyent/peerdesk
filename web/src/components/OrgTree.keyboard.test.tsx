@@ -21,8 +21,9 @@ vi.mock('../api/client', () => ({
   ApiError: class ApiError extends Error {},
 }));
 
+const auth = vi.hoisted(() => ({ accessToken: 'test-token', role: 'admin' }));
 vi.mock('../auth/useAuth', () => ({
-  useAuth: () => ({ accessToken: 'test-token' }),
+  useAuth: () => auth,
 }));
 
 import { OrgTree, type OrgNode } from './OrgTree';

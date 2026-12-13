@@ -35,6 +35,7 @@
   "searchLabel": "Caută mașini",
   "getPeerDesk": "Descarcă PeerDesk",
   "details": {
+    "added": "Adăugată",
     "interval": "Caută actualizări la fiecare",
     "units": "Un număr și m, h, d sau w (minute, ore, zile, săptămâni): 30m, 24h, 7d, 2w.",
     "intervalInvalid": "Între 5m și 90d. {{units}}",

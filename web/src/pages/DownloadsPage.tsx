@@ -155,14 +155,15 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
         </Group>
       )}
 
-      {state === 'ok' && release && (
+      {/* A token and its command work without the list of files. */}
+      {state !== 'loading' && (
         <>
           <Choice
             label={t('downloads:page.system')} value={os} onChange={onOsChange}
             options={OS_TABS.map(x => ({ value: x.id, label: t(x.label), disabled: !x.enabled }))}
           />
 
-          <Group title={t('downloads:page.app')} note={t(tab.hasDeploy ? 'downloads:page.appNote' : 'downloads:page.appNoteViewer')}>
+          {release && <Group title={t('downloads:page.app')} note={t(tab.hasDeploy ? 'downloads:page.appNote' : 'downloads:page.appNoteViewer')}>
             {isLinux && (
               <div style={{ padding: '12px 16px' }}>
                 <Choice
@@ -180,7 +181,7 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
                 <CodeBlock code={d.installHint.replace(/<file>/g, viewerAsset.name)} />
               </Command>
             )}
-          </Group>
+          </Group>}
 
           {tab.hasDeploy && (
             <Group title={t('downloads:page.agent')} note={t('downloads:page.agentNote')}>
@@ -240,14 +241,14 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
                       agentBold: <b />,
                       notPackageBold: <b />,
                       installCmd: <code>curl … | bash</code>,
-                      uninstallCmd: <code>{`apt/dnf/zypper remove ${release.linux_package || DEFAULT_LINUX_PACKAGE}`}</code>,
+                      uninstallCmd: <code>{`apt/dnf/zypper remove ${release?.linux_package || DEFAULT_LINUX_PACKAGE}`}</code>,
                       extCmd: <code>.deb/.rpm</code>,
                     }}
                   />
                 </div>
                 {viewerAsset && (
                   <Command label={t('downloads:page.clientViewerLabel', { distro: t(d.label) })}>
-                    <CodeBlock code={uninstallHint(d, release.linux_package).replace(/<file>/g, viewerAsset.name)} />
+                    <CodeBlock code={uninstallHint(d, release?.linux_package).replace(/<file>/g, viewerAsset.name)} />
                   </Command>
                 )}
                 <Command label={t('downloads:page.agentUninstallLabel')}><CodeBlock code={AGENT_UNINSTALL_LINUX} /></Command>

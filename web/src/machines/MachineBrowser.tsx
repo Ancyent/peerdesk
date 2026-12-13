@@ -1,7 +1,8 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
-import { MachineDetails, MachineTable, ServerDown, useHomeStyles, type MachineRow } from '@pd/machines';
+import { MachineDetails, MachineTable, ServerDown, focusIsLost, useHomeStyles, type MachineRow } from '@pd/machines';
+import { formatDate } from '../i18n/format';
 import { pathFor } from '../routing/paths';
 import { standing } from './lists';
 import { useMachinesData } from './MachinesContext';
@@ -39,6 +40,24 @@ export function MachineBrowser({ header, title, rows, empty, onConnect, clearing
   // Looked for among all of them: one that was just approved stays open.
   const selected = [...sorted.usable, ...Object.values(sorted.todo).flat()].find(r => r.peerId === selectedId && r.name !== null);
   const machine = selected && byPeer.get(selected.peerId);
+  // Gone: it must not open by itself should it ever come back.
+  if (selectedId && !selected && status === 'ready') setSelectedId(null);
+
+  // Whatever had the focus may leave with its row or with the details. It then
+  // goes to the row they belonged to, or to the first thing in the list.
+  const ref = useRef<HTMLDivElement>(null);
+  const lastFocus = useRef<Element | null>(null);
+  const openId = selected?.peerId ?? null;
+  const lastOpen = useRef<string | null>(null);
+  useEffect(() => {
+    if (openId) lastOpen.current = openId;
+    if (!lastFocus.current || lastFocus.current.isConnected) return;
+    lastFocus.current = null;
+    if (!focusIsLost()) return;
+    const main = ref.current?.querySelector<HTMLElement>('[data-pd-home-main]');
+    (main?.querySelector<HTMLElement>(`[data-pd-row-name][data-peer="${lastOpen.current}"]`)
+      ?? main?.querySelector<HTMLElement>('input, button:not(:disabled), a[href]') ?? main)?.focus();
+  });
 
   /** What to do about a machine nobody can connect to; undefined for others. */
   const decide = (peerId: string, wide: boolean): ReactNode | undefined => {
@@ -63,15 +82,9 @@ export function MachineBrowser({ header, title, rows, empty, onConnect, clearing
   };
   const two = isAdmin && rows.some(r => { const m = byPeer.get(r.peerId); return m && ['pending', 'rejected'].includes(standing(m, inactiveAfterDays)); });
 
-  const close = () => {
-    const id = selectedId;
-    setSelectedId(null);
-    document.querySelector<HTMLElement>(`[data-pd-row-name][data-peer="${id}"]`)?.focus();
-  };
-
   return (
-    <div data-pd-home data-details={selected ? '' : undefined}>
-      <div data-pd-home-main>
+    <div ref={ref} onFocus={e => { lastFocus.current = e.target; }} data-pd-home data-details={selected ? '' : undefined}>
+      <div data-pd-home-main tabIndex={-1} style={{ outline: 'none' }}>
         <div data-pd-home-body>
           {header}
           {stale && <ServerDown t={t} onRetry={() => { void refresh(); }} />}
@@ -92,7 +105,8 @@ export function MachineBrowser({ header, title, rows, empty, onConnect, clearing
       {selected && (
         <MachineDetails
           t={t} language={i18n.language} row={selected} stale={stale} machine={machine} actions={actions}
-          onConnect={onConnect} onClose={close} lead={decide(selected.peerId, true)}
+          onConnect={onConnect} onClose={() => setSelectedId(null)}
+          facts={machine && [[t('machines:details.added'), formatDate(machine.created_at)]]} lead={decide(selected.peerId, true)}
         >
           {machine && isAdmin && ['usable', 'inactive'].includes(standing(machine, inactiveAfterDays)) && (
             <>

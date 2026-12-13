@@ -207,6 +207,7 @@ describe('machines to decide about', () => {
     await open('/machines?list=pending');
     expect(named('Approve: Kiosk')).toBeUndefined();
     expect(menu()).not.toContain('Team');
+    expect(menu()).not.toContain('API keys');
     await pick('Uninstalled');
     expect(named('Remove: Gone')).toBeUndefined();
     expect(named('Delete all (1)')).toBeUndefined();
@@ -214,6 +215,12 @@ describe('machines to decide about', () => {
     await details('111111111');
     expect(named('Delete machine')).toBeUndefined();
     expect(named('Forget')).toBeDefined();
+  });
+
+  it('take a member who follows an address for administrators to the machines', async () => {
+    auth.role = 'member';
+    await open('/api-keys');
+    expect(names()).toContain('Reception');
   });
 });
 
@@ -235,6 +242,37 @@ describe('a machine\'s details', () => {
     await click('Save');
     expect(set).toHaveBeenCalledWith('tok', 'm1', { update_check_interval: '7d' });
     expect(field().value).toBe('7d');
+  });
+
+  it('stay closed when a machine that was gone comes back', async () => {
+    await open('/machines');
+    await details('222222222');
+    const look = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    const all = list;
+    list = all.filter(m => m.id !== 'm2');
+    await look();
+    expect(document.querySelector('[data-pd-details]')).toBeNull();
+    list = all;
+    await look();
+    expect(names()).toContain('Laptop');
+    expect(document.querySelector('[data-pd-details]')).toBeNull();
+  });
+
+  it('never leave the keyboard nowhere', async () => {
+    vi.spyOn(api.machines, 'clearSavedPassword').mockResolvedValue(undefined as never);
+    vi.spyOn(api.machines, 'approve').mockResolvedValue(undefined as never);
+    await open('/machines');
+    await details('111111111');
+    await act(async () => { named('Forget')!.focus(); });
+    await click('Forget');
+    const panel = document.querySelector('[data-pd-details]')!;
+    expect(document.activeElement).toBe(panel);
+    await act(async () => { panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(document.activeElement).toBe(document.querySelector('[data-peer="111111111"]'));
+    await pick('Waiting');
+    await act(async () => { named('Approve: Kiosk')!.focus(); });
+    await click('Approve: Kiosk');
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it('delete it after asking, and close', async () => {
@@ -293,6 +331,23 @@ describe('what can change underneath', () => {
     expect(body()).toContain('The server is not answering');
     await click('Try now');
     expect(body()).not.toContain('The server is not answering');
+  });
+
+  it('an answer that never comes is said, and asked for again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open('/machines');
+    vi.mocked(api.machines.list).mockImplementationOnce(() => new Promise(() => {}));
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(body()).not.toContain('The server is not answering');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(body()).toContain('The server is not answering');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(body()).not.toContain('The server is not answering');
+  });
+
+  it('an address of a session without a machine is the list, kept fresh', async () => {
+    await open('/viewer/');
+    expect(names()).toHaveLength(4);
   });
 
   it('looks again by itself, but not during a session', async () => {

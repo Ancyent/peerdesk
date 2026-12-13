@@ -57,7 +57,9 @@ function Twist({ open }: { open: boolean }) {
 
 export function OrgTree({ selected, onSelect, machineCounts, selectable, onChanged }: Props) {
   const { t } = useTranslation('organization');
-  const { accessToken } = useAuth();
+  const { accessToken, role } = useAuth();
+  // The server lets only administrators change it.
+  const canEdit = !selectable && role === 'admin';
   const { notify } = useNotify();
   const [companies, setCompanies] = useState<CompanyOut[]>([]);
   const [locations, setLocations] = useState<Record<string, LocationOut[]>>({});
@@ -258,10 +260,10 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable, onChang
         else spec.activate();
         break;
       case 'F2':
-        if (!selectable && node.type !== 'all') startEdit(node.type, node.id, spec.name);
+        if (canEdit && node.type !== 'all') startEdit(node.type, node.id, spec.name);
         break;
       case 'Delete':
-        if (!selectable && node.type !== 'all') void doDelete(node.type, node.id, spec.name);
+        if (canEdit && node.type !== 'all') void doDelete(node.type, node.id, spec.name);
         break;
       default: return;
     }
@@ -341,7 +343,7 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable, onChang
     // can see, not managing the org tree -- rendering them here would put a
     // hover-away delete button one misclick from cascading a company's
     // locations and groups while someone is just trying to grant access.
-    if (selectable) return badge(id);
+    if (!canEdit) return badge(id);
     if (editing && editing.id === id) return badge(id);
     const child = childTypeOf(type);
     // Shown on hover, on keyboard focus within the row, and always on touch
@@ -378,7 +380,7 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable, onChang
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', fontSize: 13 }}>
       <div style={{ minHeight: 44, boxSizing: 'border-box', padding: '4px 10px 4px 16px', borderBottom: '1px solid var(--border-dim)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ fontWeight: 600, color: 'var(--text-1)' }}>{t('organization:tree.title')}</span>
-        <button onClick={() => setAdding(true)} title={t('organization:tree.addCompany')} aria-label={t('organization:tree.addCompany')} style={{ ...iconBtn, width: 30, height: 30, color: 'var(--accent)' }}><Icon name="plus" /></button>
+        {role === 'admin' && <button onClick={() => setAdding(true)} title={t('organization:tree.addCompany')} aria-label={t('organization:tree.addCompany')} style={{ ...iconBtn, width: 30, height: 30, color: 'var(--accent)' }}><Icon name="plus" /></button>}
       </div>
       <div style={{ flex: 1, overflow: 'auto', padding: 8 }}>
         <div ref={treeRef} role="tree" aria-label={t('organization:tree.title')}>

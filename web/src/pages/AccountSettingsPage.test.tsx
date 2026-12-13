@@ -14,6 +14,9 @@ vi.mock('../api/client', () => ({
 }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ accessToken: 'tok', role: 'admin' }) }));
 
+const refresh = vi.fn();
+vi.mock('../machines/MachinesContext', () => ({ useMachinesData: () => ({ refresh }) }));
+
 import { AccountSettingsPage } from './AccountSettingsPage';
 
 let root: Root | null = null;
@@ -37,6 +40,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   get.mockReset();
   update.mockReset();
+  refresh.mockReset();
 });
 
 describe('AccountSettingsPage', () => {

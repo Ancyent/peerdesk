@@ -30,6 +30,9 @@ const lookupFailure = (e: unknown): Failure => (e instanceof ApiError && e.statu
   ? { kind: 'noAccess', key: 'viewer:errors.accessRequired', retryable: false }
   : { kind: 'other', key: 'viewer:errors.signalingUnreachable', retryable: true });
 
+/** The server refuses a member everything on these. */
+const ADMIN_PAGES: RoutablePage[] = ['api-keys', 'branding', 'team', 'account-settings'];
+
 interface Props {
   place: Place;
   go: (page: RoutablePage, sub?: string | null, params?: Record<string, string>) => void;
@@ -99,7 +102,8 @@ export function Workspace({ place, go }: Props) {
     );
   }
 
-  const page: AppPage = ['login', 'register', 'invite', 'viewer'].includes(place.page) ? 'machines' : place.page as AppPage;
+  const refused = role !== null && !isAdmin && ADMIN_PAGES.includes(place.page);
+  const page: AppPage = refused || ['login', 'register', 'invite', 'viewer'].includes(place.page) ? 'machines' : place.page as AppPage;
   const keyId = place.params.key;
   const list = listFor(place.params.list ?? (keyId ? 'all' : undefined), sorted, places);
 
@@ -118,7 +122,7 @@ export function Workspace({ place, go }: Props) {
         />
       )}
       {page === 'organization' && <OrganizationPage onConnect={connect} orgNode={orgNode} />}
-      {page === 'api-keys' && <ApiKeysPage onNavigateToMachines={key => go('machines', null, { key })} />}
+      {page === 'api-keys' && isAdmin && <ApiKeysPage onNavigateToMachines={key => go('machines', null, { key })} />}
       {page === 'downloads' && <DownloadsPage os={coerceOs(place.sub)} onOsChange={os => go('downloads', os)} />}
       {page === 'branding' && isAdmin && <BrandingPage />}
       {page === 'settings' && <SettingsPage />}

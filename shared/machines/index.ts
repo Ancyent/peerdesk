@@ -1,6 +1,7 @@
 // The machine list, shared by the web and desktop clients: what is in it, how
 // it is searched, and the pieces that draw it. Like shared/viewer, components
 // take a `t` translate function; each app owns its `home:*` catalog.
+export { focusIsLost } from './focus';
 export {
   PEER_ID_LENGTH, buildRows, connectTarget, countFor, filterRows, formatQuery, isPeerId, matchesQuery, missingDigits, namePlaces, placesOf, toRow,
   type ApiMachine, type ConnectTarget, type MachineRow, type Place, type Scope,

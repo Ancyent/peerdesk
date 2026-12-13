@@ -4,6 +4,7 @@ import { Button, Group, InlineError, Input, Row, useNotify } from '@pd/ui';
 import { useAuth } from '../auth/useAuth';
 import { api } from '../api/client';
 import { localizeError } from '../api/errors';
+import { useMachinesData } from '../machines/MachinesContext';
 import { MAX_INACTIVE_AFTER_DAYS, MIN_INACTIVE_AFTER_DAYS } from '../machines/lifecycle';
 import { PageHeader } from '../components/PageHeader';
 
@@ -12,6 +13,7 @@ import { PageHeader } from '../components/PageHeader';
 export function AccountSettingsPage() {
   const { t } = useTranslation(['settings', 'common']);
   const { accessToken } = useAuth();
+  const { refresh } = useMachinesData();
   const { notify } = useNotify();
   const [saved, setSaved] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
@@ -40,6 +42,8 @@ export function AccountSettingsPage() {
       setDraft(String(out.inactive_after_days));
       setError('');
       notify.success(t('settings:account.saved'));
+      // The lists go by it.
+      void refresh();
     } catch (e) {
       setError(localizeError(e));
     } finally {

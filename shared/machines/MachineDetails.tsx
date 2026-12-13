@@ -6,6 +6,7 @@ import { formatPeerId } from '../viewer/peerId';
 import type { T } from '../viewer/t';
 import { Icon } from './Icon';
 import type { ApiMachine, MachineRow } from './list';
+import { focusIsLost } from './focus';
 import { MachineState } from './MachineState';
 
 /** What can be changed about a machine from its details. */
@@ -27,22 +28,33 @@ interface Props {
   onClose: () => void;
   /** Instead of Connect, for a machine that cannot be connected to. */
   lead?: ReactNode;
+  /** What else there is to know about it: names and values. */
+  facts?: Array<[string, string]>;
   /** What else one app offers for it. */
   children?: ReactNode;
 }
 
-export function MachineDetails({ t, language, row, machine, actions, stale, onConnect, onClose, lead, children }: Props) {
+export function MachineDetails({ t, language, row, machine, actions, stale, onConnect, onClose, lead, facts, children }: Props) {
   const titleId = useId();
   const ref = useRef<HTMLElement>(null);
 
   // Opened from a row: take the focus there, so the keyboard continues here.
   useEffect(() => { ref.current?.focus(); }, [row.peerId]);
+  // A button that did its work and is gone leaves the focus nowhere, and the
+  // keyboard outside this panel.
+  const lastFocus = useRef<Element | null>(null);
+  useEffect(() => {
+    if (!lastFocus.current || lastFocus.current.isConnected) return;
+    lastFocus.current = null;
+    if (focusIsLost()) ref.current?.focus();
+  });
 
   const offline = row.online === false && !stale;
 
   return (
     <aside
       ref={ref} data-pd-details aria-labelledby={titleId} tabIndex={-1}
+      onFocus={e => { lastFocus.current = e.target; }}
       onKeyDown={e => { if (e.key === 'Escape') onClose(); }}
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
@@ -60,7 +72,7 @@ export function MachineDetails({ t, language, row, machine, actions, stale, onCo
           {offline && <p style={{ marginTop: -8, color: 'var(--text-2)' }}>{t('home:connect.matchOffline')}</p>}
         </>
       )}
-      <MachineFacts t={t} row={row} />
+      <MachineFacts t={t} row={row} more={facts} />
       {/* Keyed: a request for one machine must not show on the next one. */}
       {machine && !lead && <MachineOptions key={machine.id} t={t} machine={machine} actions={actions} />}
       {children}
@@ -68,12 +80,13 @@ export function MachineDetails({ t, language, row, machine, actions, stale, onCo
   );
 }
 
-export function MachineFacts({ t, row }: { t: T; row: MachineRow }) {
+export function MachineFacts({ t, row, more = [] }: { t: T; row: MachineRow; more?: Array<[string, string]> }) {
   const facts: Array<[string, string | null]> = [
     [t('home:details.id'), formatPeerId(row.peerId)],
     [t('home:list.place'), row.place],
     [t('home:list.system'), row.os],
     [t('home:details.version'), row.version],
+    ...more,
   ];
   return (
     <dl>
