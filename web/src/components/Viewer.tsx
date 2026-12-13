@@ -22,6 +22,8 @@ interface Props {
 
 export interface ViewerHandle {
   videoElement: HTMLVideoElement | null;
+  /** Sends the keyboard to the remote screen. */
+  focus: () => void;
 }
 
 export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
@@ -30,10 +32,14 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const keyGate = useRef(new KeyGate()).current;
   const wheel = useRef(new WheelSteps()).current;
 
-  useImperativeHandle(ref, () => ({ get videoElement() { return videoRef.current; } }));
+  useImperativeHandle(ref, () => ({
+    get videoElement() { return videoRef.current; },
+    focus: () => surfaceRef.current?.focus(),
+  }));
 
   useEffect(() => {
     const video = videoRef.current;
@@ -69,7 +75,8 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
     <div style={{ width: '100%', height: '100%', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div ref={wrapRef} style={{ position: 'relative', width: '100%', height: '100%' }}>
         <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', display: 'block', objectFit: 'contain', background: '#000' }} />
-        <div tabIndex={0} style={{ position: 'absolute', inset: 0, outline: 'none', cursor: isViewOnly ? 'default' : 'none' }}
+        {/* This computer's pointer hides only when the remote one is drawn. */}
+        <div ref={surfaceRef} tabIndex={0} style={{ position: 'absolute', inset: 0, outline: 'none', cursor: isViewOnly || !cursor ? 'default' : 'none' }}
           onMouseMove={e => { if (isViewOnly) return; const p = relPos(e); if (p.inBounds) onMouseMove(p.x, p.y); }}
           onMouseDown={e => { onUserGesture?.(); if (isViewOnly) return; e.preventDefault(); const p = relPos(e); if (p.inBounds) onMouseDown(e.button); }}
           onMouseUp={e => { if (isViewOnly) return; e.preventDefault(); const p = relPos(e); if (p.inBounds) onMouseUp(e.button); }}

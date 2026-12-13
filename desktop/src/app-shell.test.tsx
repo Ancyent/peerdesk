@@ -82,6 +82,6 @@ describe('the app around the home screen', () => {
     vi.stubGlobal('WebSocket', class { close() {} send() {} addEventListener() {} });
     await act(async () => { named('Connect to Reception PC').click(); });
     expect(named('Home')).toBeDefined();
-    expect(document.body.querySelector('[role="tab"]')?.textContent).toContain('987654321');
+    expect(document.body.querySelector('[role="tab"]')?.textContent).toContain('Reception PC');
   });
 });

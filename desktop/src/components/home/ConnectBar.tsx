@@ -1,7 +1,8 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
-import { formatPeerId, formatQuery, missingDigits, type ConnectTarget } from '../../machines/list';
+import { formatPeerId } from '@pd/viewer';
+import { formatQuery, missingDigits, type ConnectTarget } from '../../machines/list';
 import { Icon } from './Icon';
 
 interface Props {

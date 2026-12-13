@@ -65,10 +65,10 @@ describe('SettingsPage toolbar position', () => {
     expect(labels).toEqual(['Top', 'Left', 'Bottom', 'Right']);
   });
 
-  it('marks the left edge as current when the user never chose', () => {
+  it('marks the top edge as current when the user never chose', () => {
     mount(null);
-    expect(optionButton('Left').getAttribute('aria-checked')).toBe('true');
-    for (const other of ['Top', 'Bottom', 'Right']) {
+    expect(optionButton('Top').getAttribute('aria-checked')).toBe('true');
+    for (const other of ['Left', 'Bottom', 'Right']) {
       expect(optionButton(other).getAttribute('aria-checked')).toBe('false');
     }
   });

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { formatAgo } from '../../lib/ago';
+import { formatAgo } from '@pd/viewer';
 import type { MachineRow } from '../../machines/list';
 
 /** Online, or when it was last seen. Shape as well as colour tells the two

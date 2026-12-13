@@ -2,13 +2,9 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { useWebRTC } from './useWebRTC';
-import type { SignalingMessage } from '../types/messages';
+import { usePeerLink, type PeerMessage } from './usePeerLink';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-vi.mock('@pd/auth', () => ({ getTokens: () => null }));
-vi.mock('../api/client', () => ({ api: {} }));
 
 const OFFER_SDP = [
   'v=0',
@@ -34,18 +30,20 @@ class FakePC {
     if (FakePC.refuseEditedSdp && d.sdp !== OFFER_SDP) throw new Error('InvalidModificationError');
     this.localDescription = d;
   }
+  addEventListener() {}
+  removeEventListener() {}
   close() {}
 }
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
-let rtc: ReturnType<typeof useWebRTC>;
-let sent: SignalingMessage[];
+let rtc: ReturnType<typeof usePeerLink>;
+let sent: PeerMessage[];
 
 function mount() {
   sent = [];
   function Harness() {
-    rtc = useWebRTC((m) => { sent.push(m); });
+    rtc = usePeerLink({ send: (m) => { sent.push(m); }, iceServers: async () => [], onLink: () => {} });
     return null;
   }
   container = document.createElement('div');
@@ -70,9 +68,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const offerSent = () => sent.find((m): m is Extract<SignalingMessage, { type: 'offer' }> => m.type === 'offer');
+const offerSent = () => sent.find((m): m is Extract<PeerMessage, { type: 'offer' }> => m.type === 'offer');
 
-describe('useWebRTC audio', () => {
+describe('usePeerLink audio', () => {
   it('asks the host for audio, in stereo', async () => {
     mount();
     await act(async () => { await rtc.startOffer(); });

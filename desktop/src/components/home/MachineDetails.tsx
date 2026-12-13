@@ -1,7 +1,10 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@pd/ui';
-import { formatPeerId, type MachineRow } from '../../machines/list';
+import { Button, useNotify } from '@pd/ui';
+import { formatPeerId } from '@pd/viewer';
+import { type ApiMachine, type MachineRow } from '../../machines/list';
+import { useMachineList } from '../../machines/MachinesContext';
+import { Toggle } from '../Toggle';
 import { Icon } from './Icon';
 import { MachineState } from './MachineState';
 
@@ -14,6 +17,7 @@ interface Props {
 
 export function MachineDetails({ row, stale, onConnect, onClose }: Props) {
   const { t } = useTranslation(['home', 'common']);
+  const { machines } = useMachineList();
   const titleId = useId();
   const ref = useRef<HTMLElement>(null);
 
@@ -21,6 +25,7 @@ export function MachineDetails({ row, stale, onConnect, onClose }: Props) {
   useEffect(() => { ref.current?.focus(); }, [row.peerId]);
 
   const offline = row.online === false && !stale;
+  const machine = machines.find(m => m.peer_id === row.peerId);
 
   const facts: Array<[string, string | null]> = [
     [t('home:details.id'), formatPeerId(row.peerId)],
@@ -50,6 +55,56 @@ export function MachineDetails({ row, stale, onConnect, onClose }: Props) {
           <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
         ))}
       </dl>
+      {/* Keyed: a request for one machine must not show on the next one. */}
+      {machine && <MachineOptions key={machine.id} machine={machine} />}
     </aside>
+  );
+}
+
+function MachineOptions({ machine }: { machine: ApiMachine }) {
+  const { t } = useTranslation('home');
+  const { notify } = useNotify();
+  const { isAdmin, forgetPassword, setAutoUpdate } = useMachineList();
+  const [forgetting, setForgetting] = useState(false);
+  // What was just asked for, until the server agrees or refuses.
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const autoUpdate = asked ?? machine.auto_update;
+
+  const forget = async () => {
+    setForgetting(true);
+    try { await forgetPassword(machine.id); } catch { notify.error(t('home:details.forgetFailed')); }
+    setForgetting(false);
+  };
+  const toggle = async (on: boolean) => {
+    setAsked(on);
+    try { await setAutoUpdate(machine.id, on); } catch { notify.error(t('home:details.autoUpdateFailed')); }
+    setAsked(null);
+  };
+
+  return (
+    <div data-pd-options>
+      <div>
+        <span>
+          <strong>{t('home:details.savedPassword')}</strong>
+          {machine.has_saved_password ? t('home:details.passwordSaved') : t('home:details.passwordNone')}
+        </span>
+        {machine.has_saved_password && (
+          <Button variant="secondary" loading={forgetting} onClick={() => { void forget(); }} style={{ padding: '7px 12px', fontSize: 13 }}>
+            {t('home:details.forget')}
+          </Button>
+        )}
+      </div>
+      {autoUpdate !== undefined && (
+        <div>
+          <span>
+            <strong>{t('home:details.autoUpdate')}</strong>
+            {!isAdmin && (autoUpdate ? t('home:details.autoUpdateOn') : t('home:details.autoUpdateOff'))}
+          </span>
+          {isAdmin && (
+            <Toggle label={t('home:details.autoUpdate')} value={autoUpdate} disabled={asked !== null} onChange={on => { void toggle(on); }} />
+          )}
+        </div>
+      )}
+    </div>
   );
 }

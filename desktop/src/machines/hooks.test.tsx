@@ -48,6 +48,40 @@ describe('useMachines', () => {
     };
   });
 
+  const tokenFor = (account: string) => `h.${btoa(JSON.stringify({ account_id: account }))}.s`;
+
+  it('knows an admin by the account in use, not by any other', async () => {
+    routes['/auth/accounts'] = () => json([{ account_id: 'a1', role: 'admin' }, { account_id: 'a2', role: 'member' }]);
+    act(() => root.render(<Probe userId="u1" token={tokenFor('a1')} />));
+    await tick();
+    expect(out.isAdmin).toBe(true);
+    act(() => root.render(<Probe userId="u2" token={tokenFor('a2')} />));
+    await tick();
+    expect(out.isAdmin).toBe(false);
+  });
+
+  it('shows a saved, forgotten or changed setting at once', async () => {
+    routes['/machines/m1/saved-password'] = () => new Response(null, { status: 204 });
+    routes['/machines/m1/update-policy'] = () => json({});
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    await act(async () => { await out.savePassword('m1', 'pw'); });
+    expect(out.machines[0].has_saved_password).toBe(true);
+    await act(async () => { await out.setAutoUpdate('m1', false); });
+    expect(out.machines[0].auto_update).toBe(false);
+    await act(async () => { await out.forgetPassword('m1'); });
+    expect(out.machines[0].has_saved_password).toBe(false);
+  });
+
+  it('reads no saved password as none, and a failure as a failure', async () => {
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    routes['/machines/m1/saved-password'] = () => json({}, 404);
+    await act(async () => { expect(await out.savedPassword('m1')).toBeNull(); });
+    routes['/machines/m1/saved-password'] = () => json({}, 500);
+    await act(async () => { await expect(out.savedPassword('m1')).rejects.toThrow(); });
+  });
+
   it('asks nothing while signed out', async () => {
     act(() => root.render(<Probe userId={null} />));
     await tick(MACHINES_POLL_MS * 2);

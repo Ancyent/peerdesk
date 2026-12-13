@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { AppSettings } from '../types';
 import { Toggle } from '../components/Toggle';
 import { RadioGroup } from '../components/RadioGroup';
-import { TOOLBAR_POSITIONS, toToolbarPosition } from '../lib/toolbarPosition';
+import { TOOLBAR_POSITIONS, toToolbarPosition } from '@pd/viewer';
 
 interface Props {
   settings: AppSettings;

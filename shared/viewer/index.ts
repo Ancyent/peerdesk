@@ -4,18 +4,31 @@
 export type { T } from './t';
 export { PRESETS, DEFAULT_PRESET, clampCustom, type QualitySettings, type PresetId } from './quality';
 export { parseStats, type LiveStats } from './stats';
+export { useStats } from './useStats';
 export { normToPx, pxToNorm, type Box } from './viewerGeom';
-export { pickerItemColors, type PickerItemColors } from './pickerColors';
-export { viewerErrorKey, isWrongPasswordKey } from './viewerErrors';
+export { viewerErrorKey, isWrongPasswordKey, failureOf, type Failure, type FailureKind } from './viewerErrors';
 export { formatPeerId } from './peerId';
 export { cornerStyle, type Corner } from './corner';
 export { StatsOverlay, type StatsOverlayProps } from './StatsOverlay';
-export { DisplaySelector, type DisplayInfo, type DisplaySelectorProps } from './DisplaySelector';
-export { QualitySelector, type QualitySelectorProps } from './QualitySelector';
+export { orderedDisplays, type DisplayInfo } from './displays';
 export {
-  VIEWER_ACTIONS, viewerActions,
-  type ViewerAction, type ViewerActionId, type ViewerActionCaps,
-} from './toolbarActions';
+  TOOLBAR_POSITIONS, DEFAULT_TOOLBAR_POSITION, toToolbarPosition, isVerticalToolbar, sessionFlexDirection,
+  type ToolbarPosition,
+} from './toolbarPosition';
+export { usePeerLink, type PeerMessage } from './usePeerLink';
+export {
+  useViewerSession,
+  type Capabilities, type SendFn, type SessionPhase, type ViewerMessage, type ViewerSession,
+} from './useViewerSession';
 export { WheelSteps } from './wheelSteps';
 export { TouchGestures, type TouchPoint, type GestureOutput, type GestureOptions } from './touchGestures';
 export { SENTINEL as SOFT_KEYBOARD_SENTINEL, typedKeys, rearm as rearmSoftKeyboard, type KeyPress } from './softKeyboard';
+export { SessionBar, FullscreenPill, type SessionBarProps } from './SessionBar';
+export { SessionNotice, type SessionNoticeProps } from './SessionNotice';
+export { ConnectSheet, type ConnectSheetProps } from './ConnectSheet';
+export { useSessionStyles } from './sessionStyles';
+export { sendKeyCombo, type KeyCombo } from './keyCombos';
+export { saveScreenshot } from './saveScreenshot';
+export { useSavedPassword } from './useSavedPassword';
+export { useSessionFullscreen } from './useSessionFullscreen';
+export { formatAgo } from './ago';

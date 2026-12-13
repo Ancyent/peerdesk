@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Button, useNotify } from '@pd/ui';
 import { useAgentContext, useSettingsContext } from '../../context/AppContext';
 import { useConfirmPasswordReset } from '../../settings/PermanentPassword';
-import { formatPeerId } from '../../machines/list';
+import { formatPeerId } from '@pd/viewer';
 import type { AppSettings } from '../../types';
 import { CopyButton } from '../CopyButton';
 import { Icon } from './Icon';

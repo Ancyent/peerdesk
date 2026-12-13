@@ -11,9 +11,11 @@ import { ApprovalDialog } from './components/ApprovalDialog';
 import { UpdateDialog } from './components/UpdateDialog';
 import { AppProvider, useAgentContext, useSettingsContext } from './context/AppContext';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { MachinesProvider, useMachineList } from './machines/MachinesContext';
 import { LoginModal } from './auth/LoginModal';
 import { useConnectGate } from './auth/useConnectGate';
 import { createOsNotifier } from './lib/osNotify';
+import { formatPeerId } from '@pd/viewer';
 import type { Session, SessionState } from './types';
 
 // Created once at module scope so its dedup set survives re-renders of App.
@@ -32,6 +34,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
   const { status, start } = useAgentContext();
   const { settings } = useSettingsContext();
   const { user, signIn } = useAuth();
+  const { machines } = useMachineList();
 
   const signalingUrl = useMemo(() =>
     status.server_url
@@ -89,6 +92,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
       {sessions.length > 0 && (
         <TabBar
           sessions={sessions}
+          nameOf={id => machines.find(m => m.peer_id === id)?.name ?? formatPeerId(id)}
           activeTab={activeTab}
           onTabSelect={setActiveTab}
           onTabClose={handleCloseSession}
@@ -111,6 +115,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
               signalingUrl={signalingUrl}
               onStateChange={handleStateChange}
               onClose={() => handleCloseSession(session.id)}
+              onOtherAccount={() => setSignInOpen(true)}
               toolbarPosition={settings.toolbar_position}
             />
           </div>
@@ -119,8 +124,8 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
 
       {(pendingConnect || signInOpen) && (
         <LoginModal
-          onSignIn={async (email, password) => {
-            await handleSignIn(email, password);
+          onSignIn={async (email, password, code) => {
+            await handleSignIn(email, password, code);
             setSignInOpen(false);
           }}
           onCancel={() => {
@@ -146,7 +151,9 @@ function AuthedApp() {
 
   return (
     <AuthProvider serverUrl={status.server_url ?? ''} sessionActive={sessionActive}>
-      <AppInner sessions={sessions} setSessions={setSessions} />
+      <MachinesProvider>
+        <AppInner sessions={sessions} setSessions={setSessions} />
+      </MachinesProvider>
     </AuthProvider>
   );
 }

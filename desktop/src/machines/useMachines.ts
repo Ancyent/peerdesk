@@ -23,6 +23,7 @@ export function useMachines({ serverUrl, userId, getToken }: Options) {
   const [machines, setMachines] = useState<ApiMachine[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
   const [status, setStatus] = useState<MachinesStatus>('signedOut');
+  const [isAdmin, setIsAdmin] = useState(false);
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
   const api = useMemo(() => (serverUrl ? makeMachinesApi(serverUrl) : null), [serverUrl]);
@@ -31,6 +32,7 @@ export function useMachines({ serverUrl, userId, getToken }: Options) {
   useEffect(() => {
     setMachines([]);
     setPlaces([]);
+    setIsAdmin(false);
     if (!api || !userId) {
       setStatus('signedOut');
       loadRef.current = () => {};
@@ -42,6 +44,7 @@ export function useMachines({ serverUrl, userId, getToken }: Options) {
     // Place IDs already looked up. Names are fetched again only when a machine
     // points somewhere new, not on every poll.
     const asked = new Set<string>();
+    let roleKnown = false;
 
     const load = async () => {
       if (running) return;
@@ -54,6 +57,14 @@ export function useMachines({ serverUrl, userId, getToken }: Options) {
         if (cancelled) return;
         setMachines(next);
         setStatus('ready');
+        // Not worth holding the list for, and the next poll tries again.
+        if (!roleKnown) {
+          api.role(token).then((role) => {
+            if (cancelled) return;
+            roleKnown = true;
+            setIsAdmin(role === 'admin');
+          }).catch(() => {});
+        }
         const unseen = next.flatMap(m => [m.location_id, m.company_id])
           .filter((id): id is string => !!id && !asked.has(id));
         if (unseen.length === 0) return;
@@ -77,5 +88,36 @@ export function useMachines({ serverUrl, userId, getToken }: Options) {
   }, [api, userId]);
 
   const refresh = useCallback(() => loadRef.current(), []);
-  return { machines, places, status, refresh };
+
+  const actions = useMemo(() => {
+    const withToken = async <T>(run: (a: NonNullable<typeof api>, token: string) => Promise<T>): Promise<T> => {
+      const token = api && await getTokenRef.current();
+      if (!api || !token) throw new Error('signed out');
+      return run(api, token);
+    };
+    // What was just changed shows at once, not at the next poll.
+    const patch = (id: string, change: Partial<ApiMachine>) =>
+      setMachines(list => list.map(m => (m.id === id ? { ...m, ...change } : m)));
+    return {
+      async savedPassword(id: string): Promise<string | null> {
+        const password = await withToken((a, token) => a.savedPassword(token, id));
+        if (password === null) patch(id, { has_saved_password: false });
+        return password;
+      },
+      async savePassword(id: string, password: string): Promise<void> {
+        await withToken((a, token) => a.savePassword(token, id, password));
+        patch(id, { has_saved_password: true });
+      },
+      async forgetPassword(id: string): Promise<void> {
+        await withToken((a, token) => a.forgetPassword(token, id));
+        patch(id, { has_saved_password: false });
+      },
+      async setAutoUpdate(id: string, on: boolean): Promise<void> {
+        await withToken((a, token) => a.setAutoUpdate(token, id, on));
+        patch(id, { auto_update: on });
+      },
+    };
+  }, [api]);
+
+  return { machines, places, status, isAdmin, refresh, ...actions };
 }

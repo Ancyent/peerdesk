@@ -54,6 +54,11 @@ const CSS = `
 [data-pd-details] dt { flex: none; width: 96px; color: var(--text-3); }
 [data-pd-details] dd { min-width: 0; color: var(--text-1); overflow-wrap: anywhere; }
 
+[data-pd-options] { display: flex; flex-direction: column; }
+[data-pd-options] > div { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 10px 0; border-bottom: 1px solid var(--border-dim); }
+[data-pd-options] > div > span { flex: 1; min-width: 0; color: var(--text-2); }
+[data-pd-options] strong { display: block; font-weight: 500; color: var(--text-1); }
+
 [data-pd-home][data-details] [data-pd-optional] { display: none; }
 @media (max-width: 1080px) {
   [data-pd-optional] { display: none; }

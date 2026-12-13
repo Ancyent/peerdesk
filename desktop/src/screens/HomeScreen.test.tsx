@@ -23,8 +23,8 @@ const auth = vi.hoisted(() => ({ user: null as unknown, ensureFreshToken: vi.fn(
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => auth }));
 const server = vi.hoisted(() => ({ reachable: true as boolean | null, check: vi.fn() }));
 vi.mock('../hooks/useServerReachable', () => ({ useServerReachable: () => server }));
-const list = vi.hoisted(() => ({ machines: [] as unknown[], places: [] as unknown[], status: 'signedOut', refresh: vi.fn() }));
-vi.mock('../machines/useMachines', () => ({ useMachines: () => list }));
+const list = vi.hoisted(() => ({ machines: [] as unknown[], places: [] as unknown[], status: 'signedOut', refresh: vi.fn(), isAdmin: false, forgetPassword: vi.fn(), setAutoUpdate: vi.fn() }));
+vi.mock('../machines/MachinesContext', () => ({ useMachineList: () => list }));
 
 const BASE: AgentStatus = {
   running: true,
@@ -62,12 +62,12 @@ afterEach(() => {
   container = null;
   document.body.innerHTML = '';
   vi.mocked(invoke).mockReset();
-  [onConnect, onSignIn, onSettings, settings.updateSetting, server.check, list.refresh].forEach(f => f.mockReset());
+  [onConnect, onSignIn, onSettings, settings.updateSetting, server.check, list.refresh, list.forgetPassword, list.setAutoUpdate].forEach(f => f.mockReset());
   localStorage.clear();
   settings.access_mode = 'full';
   server.reachable = true;
   auth.user = null;
-  Object.assign(list, { machines: [], places: [], status: 'signedOut' });
+  Object.assign(list, { machines: [], places: [], status: 'signedOut', isAdmin: false });
 });
 
 const text = () => document.body.textContent ?? '';
@@ -308,6 +308,53 @@ describe('Connecting', () => {
     const details = document.body.querySelector('[data-pd-details]')!;
     expect(details.textContent).toContain('Type its full ID to try anyway');
     expect([...details.querySelectorAll('button')].find(b => b.textContent === 'Connect')!.disabled).toBe(true);
+  });
+
+  const openDetails = () => {
+    act(() => { (document.body.querySelector('[data-peer="987654321"]') as HTMLButtonElement).click(); });
+    return document.body.querySelector('[data-pd-details]')!;
+  };
+
+  it('forgets a saved password, and says when it could not', async () => {
+    signIn();
+    Object.assign(list, { machines: [machine({ has_saved_password: true })] });
+    list.forgetPassword.mockRejectedValueOnce(new Error('500'));
+    render();
+    expect(openDetails().textContent).toContain('Connects without asking.');
+    act(() => { named('Forget')!.click(); });
+    await flushAll();
+    expect(list.forgetPassword).toHaveBeenCalledWith('m');
+    expect(text()).toContain('The password could not be forgotten');
+  });
+
+  it('lets an admin change automatic updates, and puts the switch back when refused', async () => {
+    signIn();
+    Object.assign(list, { machines: [machine({ auto_update: true })], isAdmin: true });
+    let refuse!: () => void;
+    list.setAutoUpdate.mockReturnValueOnce(new Promise((_, reject) => { refuse = () => reject(new Error('403')); }));
+    render();
+    const toggle = () => document.body.querySelector('[data-pd-details] [role="switch"]') as HTMLButtonElement;
+    expect(openDetails().textContent).toContain('None. You type it each time.');
+    act(() => { toggle().click(); });
+    expect(list.setAutoUpdate).toHaveBeenCalledWith('m', false);
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    await act(async () => { refuse(); });
+    await flushAll();
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    expect(text()).toContain('The update setting could not be changed');
+  });
+
+  it('only tells everyone else, and says nothing a server did not', () => {
+    signIn();
+    Object.assign(list, { machines: [machine({ auto_update: false })] });
+    render();
+    const details = openDetails();
+    expect(details.querySelector('[role="switch"]')).toBeNull();
+    expect(details.textContent).toContain('Off. An administrator can change it.');
+    act(() => { root!.unmount(); }); container!.remove();
+    Object.assign(list, { machines: [machine({})] });
+    render();
+    expect(openDetails().textContent).not.toContain('Update PeerDesk by itself');
   });
 
   it('offers no sign-in where there is no server to sign in to', () => {

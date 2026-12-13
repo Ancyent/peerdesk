@@ -5,13 +5,15 @@ import type { Session } from '../types';
 
 interface Props {
   sessions: Session[];
+  /** What a session's tab is called. */
+  nameOf: (id: string) => string;
   activeTab: string;
   onTabSelect: (tab: string) => void;
   onTabClose: (id: string) => void;
   onSettings: () => void;
 }
 
-export function TabBar({ sessions, activeTab, onTabSelect, onTabClose, onSettings }: Props) {
+export function TabBar({ sessions, nameOf, activeTab, onTabSelect, onTabClose, onSettings }: Props) {
   const { t } = useTranslation('app');
   const tabStyle = (id: string): CSSProperties => ({
     background: 'none',
@@ -44,12 +46,12 @@ export function TabBar({ sessions, activeTab, onTabSelect, onTabClose, onSetting
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') onTabSelect(s.id); }}
           style={tabStyle(s.id)}
         >
-          {s.id}
+          {nameOf(s.id)}
           <button
             type="button"
             onClick={e => { e.stopPropagation(); onTabClose(s.id); }}
             style={{ background: 'none', border: 'none', opacity: 0.5, fontSize: 14, lineHeight: 1, cursor: 'pointer', padding: 0 }}
-            aria-label={t('app:tabbar.closeSession', { id: s.id })}
+            aria-label={t('app:tabbar.closeSession', { id: nameOf(s.id) })}
           >
             ×
           </button>

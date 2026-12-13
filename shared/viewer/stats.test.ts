@@ -29,4 +29,19 @@ describe('parseStats', () => {
   it('returns null when there is no inbound video', () => {
     expect(parseStats(makeReport([]), undefined)).toBeNull();
   });
+
+  it('says whether the picture comes straight or through the relay', () => {
+    const route = (local: string, remote: string) => parseStats(makeReport([
+      { id: 'v', type: 'inbound-rtp', kind: 'video' },
+      { id: 'old', type: 'candidate-pair', state: 'succeeded', localCandidateId: 'x', remoteCandidateId: 'x' },
+      { id: 'p', type: 'candidate-pair', state: 'succeeded', nominated: true, localCandidateId: 'l', remoteCandidateId: 'r' },
+      { id: 'x', type: 'local-candidate', candidateType: 'prflx' },
+      { id: 'l', type: 'local-candidate', candidateType: local },
+      { id: 'r', type: 'remote-candidate', candidateType: remote },
+    ]))!.route;
+    expect(route('host', 'srflx')).toBe('direct');
+    expect(route('relay', 'host')).toBe('relay');
+    expect(route('host', 'relay')).toBe('relay');
+    expect(parseStats(makeReport([{ id: 'v', type: 'inbound-rtp', kind: 'video' }]))!.route).toBeNull();
+  });
 });

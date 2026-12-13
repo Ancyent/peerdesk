@@ -7,7 +7,7 @@ import { useAuth } from '../auth/useAuth';
 import { api } from '../api/client';
 import { localizeError } from '../api/errors';
 import { LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from '../i18n/languages';
-import { TOOLBAR_POSITIONS, toToolbarPosition, type ToolbarPosition } from '../lib/toolbarPosition';
+import { TOOLBAR_POSITIONS, toToolbarPosition, type ToolbarPosition } from '@pd/viewer';
 import { PageHeader } from '../components/PageHeader';
 
 // Defined at module level — NOT inside SettingsPage — to avoid focus loss on re-render

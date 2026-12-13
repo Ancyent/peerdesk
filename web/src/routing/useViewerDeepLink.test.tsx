@@ -18,7 +18,7 @@ interface HostProps {
   machineId: string | null;
   fetchMachine: (id: string) => Promise<MachineOut>;
   onMachine: (m: MachineOut) => void;
-  onNotFound: () => void;
+  onFailed: (e: unknown) => void;
 }
 
 function Host(props: HostProps) {
@@ -49,7 +49,7 @@ const base = (over: Partial<HostProps> = {}): HostProps => ({
   machineId: 'm-1',
   fetchMachine: vi.fn().mockResolvedValue(MACHINE),
   onMachine: vi.fn(),
-  onNotFound: vi.fn(),
+  onFailed: vi.fn(),
   ...over,
 });
 
@@ -60,7 +60,7 @@ describe('useViewerDeepLink', () => {
 
     expect(props.fetchMachine).toHaveBeenCalledWith('m-1');
     expect(props.onMachine).toHaveBeenCalledWith(MACHINE);
-    expect(props.onNotFound).not.toHaveBeenCalled();
+    expect(props.onFailed).not.toHaveBeenCalled();
   });
 
   it('does nothing while disabled', async () => {
@@ -81,7 +81,7 @@ describe('useViewerDeepLink', () => {
     const props = base({ fetchMachine: vi.fn().mockRejectedValue(new Error('404')) });
     await render(props);
 
-    expect(props.onNotFound).toHaveBeenCalled();
+    expect(props.onFailed).toHaveBeenCalled();
     expect(props.onMachine).not.toHaveBeenCalled();
   });
 

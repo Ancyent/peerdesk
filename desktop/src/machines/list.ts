@@ -1,3 +1,4 @@
+import { formatPeerId } from '@pd/viewer';
 /** What the machine list on the home screen shows, worked out with no React and
  *  no network: merging the account's machines with the IDs used recently on
  *  this computer, filtering, and deciding what Enter connects to. */
@@ -15,6 +16,10 @@ export interface ApiMachine {
   approval_status: string;
   agent_version: string | null;
   uninstalled_at: string | null;
+  /** This person keeps a password for it in their account. */
+  has_saved_password?: boolean;
+  /** Absent from servers older than the setting. */
+  auto_update?: boolean;
 }
 
 /** A location, or a company for machines that sit directly under one. */
@@ -145,5 +150,3 @@ export function formatQuery(value: string): string {
   const complete = looksLikeId(value) && digitsOf(value).length === PEER_ID_LENGTH;
   return complete ? formatPeerId(digitsOf(value)) : value;
 }
-
-export const formatPeerId = (id: string) => id.replace(/(\d{3})(?=\d)/g, '$1 ');

@@ -5,7 +5,7 @@ import { Button } from '@pd/ui';
 import { useAgentContext } from '../context/AppContext';
 import { useAuth } from '../auth/AuthContext';
 import { useServerReachable } from '../hooks/useServerReachable';
-import { useMachines } from '../machines/useMachines';
+import { useMachineList } from '../machines/MachinesContext';
 import { buildRows, connectTarget, countFor, filterRows, missingDigits, type Scope } from '../machines/list';
 import { getRecents, addRecent } from '../lib/recents';
 import { canHost } from '../lib/platform';
@@ -39,11 +39,9 @@ export function HomeScreen({ onConnect, onSignIn, onSettings }: Props) {
   useHomeStyles();
   const { t } = useTranslation('home');
   const { status } = useAgentContext();
-  const { user, ensureFreshToken } = useAuth();
+  const { user } = useAuth();
   const { reachable, check } = useServerReachable(status.server_url);
-  const { machines, places, status: listStatus, refresh } = useMachines({
-    serverUrl: status.server_url, userId: user?.id ?? null, getToken: ensureFreshToken,
-  });
+  const { machines, places, status: listStatus, refresh } = useMachineList();
   const [recents, setRecents] = useState(() => getRecents());
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Scope | null>(null);

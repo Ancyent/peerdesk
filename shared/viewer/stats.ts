@@ -6,18 +6,30 @@ export interface LiveStats {
   height: number | null;
   codec: string | null;
   lossPct: number | null;
+  /** Whether the picture comes straight from the machine or through the relay. */
+  route: 'direct' | 'relay' | null;
+}
+
+function routeOf(reports: Map<string, any>, pair: any): LiveStats['route'] {
+  const types = [pair?.localCandidateId, pair?.remoteCandidateId]
+    .map(id => reports.get(id)?.candidateType).filter(Boolean);
+  if (types.length === 0) return null;
+  return types.includes('relay') ? 'relay' : 'direct';
 }
 
 export function parseStats(cur: RTCStatsReport, prev?: RTCStatsReport): LiveStats | null {
   let inbound: any = null;
   let codecMime: string | null = null;
   let rttMs: number | null = null;
+  let pair: any = null;
   const curMap = cur as unknown as Map<string, any>;
   curMap.forEach((r) => {
     if (r.type === 'inbound-rtp' && r.kind === 'video') inbound = r;
     if (r.type === 'candidate-pair' && (r.nominated || r.state === 'succeeded') && r.currentRoundTripTime != null) {
       rttMs = Math.round(r.currentRoundTripTime * 1000);
     }
+    // Several pairs can have worked; the nominated one carries the picture.
+    if (r.type === 'candidate-pair' && r.state === 'succeeded' && (r.nominated || !pair)) pair = r;
   });
   if (!inbound) return null;
   if (inbound.codecId) {
@@ -43,5 +55,6 @@ export function parseStats(cur: RTCStatsReport, prev?: RTCStatsReport): LiveStat
     height: inbound.frameHeight ?? null,
     codec: codecMime,
     lossPct,
+    route: routeOf(curMap, pair),
   };
 }

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
-import { formatPeerId, type MachineRow } from '../../machines/list';
+import { formatPeerId } from '@pd/viewer';
+import { type MachineRow } from '../../machines/list';
 import { HIDDEN_TEXT } from './homeStyles';
 import { Icon } from './Icon';
 import { MachineState } from './MachineState';

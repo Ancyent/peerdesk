@@ -64,7 +64,16 @@
   },
   "details": {
     "id": "ID",
-    "version": "PeerDesk"
+    "version": "PeerDesk",
+    "savedPassword": "Saved password",
+    "passwordSaved": "Connects without asking.",
+    "passwordNone": "None. You type it each time.",
+    "forget": "Forget",
+    "forgetFailed": "The password could not be forgotten. Try again.",
+    "autoUpdate": "Update PeerDesk by itself",
+    "autoUpdateOn": "On. An administrator can change it.",
+    "autoUpdateOff": "Off. An administrator can change it.",
+    "autoUpdateFailed": "The update setting could not be changed. Try again."
   },
   "empty": {
     "unknownId": "Not in your list",
