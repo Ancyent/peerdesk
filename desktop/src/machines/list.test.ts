@@ -14,7 +14,7 @@ const places: Place[] = [
 
 const machines = [
   m({ peer_id: '987654321', name: 'Reception PC', location_id: 'l1' }),
-  m({ peer_id: '630118942', name: 'Șef depozit', location_id: 'l2' }),
+  m({ peer_id: '630118942', name: 'Über storage', location_id: 'l2' }),
   m({ peer_id: '778402615', name: 'Ana laptop', is_online: false, last_seen_at: '2026-12-13T08:00:00Z' }),
 ];
 const build = (recents: string[] = [], own = '') => buildRows({ machines, places, recents, ownPeerId: own });
@@ -22,7 +22,7 @@ const build = (recents: string[] = [], own = '') => buildRows({ machines, places
 describe('buildRows', () => {
   it('names the place and keeps the state of each machine', () => {
     const rows = build();
-    expect(rows.map(r => r.name)).toEqual(['Ana laptop', 'Reception PC', 'Șef depozit']);
+    expect(rows.map(r => r.name)).toEqual(['Ana laptop', 'Reception PC', 'Über storage']);
     expect(rows[1]).toMatchObject({ peerId: '987654321', place: 'Main office', placeId: 'l1', online: true });
     expect(rows[0]).toMatchObject({ online: false, lastSeenAt: '2026-12-13T08:00:00Z', place: null });
   });
@@ -37,7 +37,7 @@ describe('buildRows', () => {
       ],
       places, recents: [], ownPeerId: '987654321',
     });
-    expect(rows.map(r => r.name)).toEqual(['Ana laptop', 'Șef depozit']);
+    expect(rows.map(r => r.name)).toEqual(['Ana laptop', 'Über storage']);
   });
 
   it('keeps a recent ID the account does not know, without claiming a state', () => {
@@ -61,14 +61,14 @@ describe('filterRows', () => {
 
   it('filters by state and by place', () => {
     const rows = build(['555555555']);
-    expect(filterRows(rows, 'online', '').map(r => r.name)).toEqual(['Reception PC', 'Șef depozit']);
-    expect(filterRows(rows, 'place:l2', '').map(r => r.name)).toEqual(['Șef depozit']);
+    expect(filterRows(rows, 'online', '').map(r => r.name)).toEqual(['Reception PC', 'Über storage']);
+    expect(filterRows(rows, 'place:l2', '').map(r => r.name)).toEqual(['Über storage']);
     expect(countFor(rows, 'all')).toBe(3);
   });
 
   it('searches every machine whatever the scope, ignoring case and diacritics', () => {
     const rows = build();
-    expect(filterRows(rows, 'recent', 'sef').map(r => r.name)).toEqual(['Șef depozit']);
+    expect(filterRows(rows, 'recent', 'uber').map(r => r.name)).toEqual(['Über storage']);
     expect(filterRows(rows, 'recent', 'RECEP').map(r => r.name)).toEqual(['Reception PC']);
   });
 
