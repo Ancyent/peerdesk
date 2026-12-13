@@ -1,4 +1,5 @@
 pub mod acl_policy;
+pub mod host_events;
 pub mod sas;
 pub mod supervisor;
 

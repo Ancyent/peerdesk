@@ -554,6 +554,10 @@ pub struct AppSettings {
     /// toolbar's position until then.
     #[serde(default = "default_toolbar_position")]
     pub toolbar_position: String,
+    /// The desktop app's small bar on top of everything while someone is
+    /// connected. Desktop-only, like `toolbar_position`.
+    #[serde(default = "default_true")]
+    pub show_host_bar: bool,
 }
 
 fn default_true() -> bool {
@@ -598,6 +602,7 @@ impl Default for AppSettings {
             auto_update: true,
             language: String::new(),
             toolbar_position: default_toolbar_position(),
+            show_host_bar: true,
         }
     }
 }

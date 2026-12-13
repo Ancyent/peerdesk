@@ -21,6 +21,14 @@ pub enum SignalingMessage {
     ViewerPending {
         viewer_id: String,
         remote_ip: String,
+        /// The account's name. Absent when the viewer is not signed in, and
+        /// from a server older than this field.
+        #[serde(default)]
+        viewer_name: Option<String>,
+        /// The session this viewer had and lost, when its program comes back
+        /// by itself.
+        #[serde(default)]
+        resumes: Option<String>,
     },
     Approve {
         viewer_id: String,
@@ -88,6 +96,9 @@ pub enum SignalingMessage {
         #[serde(default)]
         ctrl_alt_del: bool,
     },
+    /// Someone at this machine ended the session. The viewer must not come
+    /// back by itself, as it would after a lost connection.
+    SessionEnded,
 }
 
 pub async fn run(

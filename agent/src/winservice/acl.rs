@@ -87,9 +87,11 @@ pub fn secure_machine_dir(dir: &Path) -> Result<MachineDirGuard> {
     // The path must still name the object we locked before we walk it.
     acl_policy::check_same_object(dir, top.id, id_at_path(dir)?).map_err(anyhow::Error::msg)?;
     secure_children(dir)?;
-    let status = dir.join("status.json");
-    if std::fs::symlink_metadata(&status).is_ok() {
-        make_status_readable(&status)?;
+    for public in ["status.json", crate::history::FILE] {
+        let file = dir.join(public);
+        if std::fs::symlink_metadata(&file).is_ok() {
+            make_status_readable(&file)?;
+        }
     }
     Ok(MachineDirGuard { _top: top })
 }
