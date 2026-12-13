@@ -1,5 +1,5 @@
 import { getConfig } from '../config';
-import { createRefresher, getTokens, setTokens as storeSetTokens, clear as clearStore, getStorageKind } from '@pd/auth';
+import { createRefresher, sameIdentity, getTokens, setTokens as storeSetTokens, clear as clearStore, getStorageKind } from '@pd/auth';
 import i18n from '../i18n';
 
 export { storeSetTokens as setTokens };
@@ -30,6 +30,12 @@ export function detailMessage(detail: unknown): string {
 
 let onAuthFailure: (() => void) | null = null;
 export function setOnAuthFailure(cb: () => void) { onAuthFailure = cb; }
+let onRefreshed: (() => void) | null = null;
+/** Called when a request renewed the stored tokens on its way. */
+export function setOnRefreshed(cb: () => void) { onRefreshed = cb; }
+
+/** A renewal left hanging would hold up every request waiting for it. */
+const REFRESH_TIMEOUT_MS = 10_000;
 
 export const refreshAccessToken = createRefresher({
   getTokens,
@@ -44,14 +50,41 @@ export const refreshAccessToken = createRefresher({
   // clears on any failure it cannot recover from.
   shouldClear: (e) => e instanceof ApiError && (e.status === 401 || e.status === 403),
   post: async (refreshToken) => {
-    const res = await fetch(`${getConfig().apiUrl}/auth/refresh`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
-    if (!res.ok) throw new ApiError(res.status, i18n.t('errors:refreshFailed'));
-    return res.json();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REFRESH_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${getConfig().apiUrl}/auth/refresh`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }), signal: abort.signal,
+      });
+      if (!res.ok) throw new ApiError(res.status, i18n.t('errors:refreshFailed'));
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
   },
 });
+
+/** A token to ask again with, after `sent` was refused.
+ *
+ *  Tabs share what is stored: by now it may be another person's, or another
+ *  account's. Asking again with that would show, or change, their machines
+ *  under this tab's name, so the request ends here instead. */
+async function renewed(sent: string): Promise<string> {
+  try {
+    await refreshAccessToken();
+  } catch (e) {
+    // Still stored: the server was out of reach, it did not end the session.
+    if (getTokens()) throw e;
+    onAuthFailure?.();
+    throw new ApiError(401, i18n.t('errors:sessionExpired'));
+  }
+  const fresh = getTokens()?.access;
+  onRefreshed?.();
+  if (!fresh) throw new ApiError(401, i18n.t('errors:sessionExpired'));
+  if (!sameIdentity(sent, fresh)) throw new ApiError(401, i18n.t('errors:accountChanged'));
+  return fresh;
+}
 
 async function request<T>(path: string, options: RequestInit = {}, retried = false): Promise<T> {
   const res = await fetch(`${getConfig().apiUrl}${path}`, {
@@ -59,17 +92,12 @@ async function request<T>(path: string, options: RequestInit = {}, retried = fal
     headers: { 'Content-Type': 'application/json', ...options.headers },
   });
   if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
-    try {
-      await refreshAccessToken();
-    } catch {
-      clearStore();
-      onAuthFailure?.();
-      throw new ApiError(401, i18n.t('errors:sessionExpired'));
-    }
-    const fresh = getTokens();
     const headers = { ...options.headers } as Record<string, string>;
-    if (fresh && headers.Authorization) headers.Authorization = `Bearer ${fresh.access}`;
-    return request<T>(path, { ...options, headers }, true);
+    const sent = headers.Authorization?.replace(/^Bearer /, '');
+    if (sent) {
+      headers.Authorization = `Bearer ${await renewed(sent)}`;
+      return request<T>(path, { ...options, headers }, true);
+    }
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({ detail: res.statusText }));
@@ -89,15 +117,7 @@ async function requestRaw(path: string, token: string, init: RequestInit = {}, r
     headers: { ...init.headers, Authorization: `Bearer ${token}` },
   });
   if (res.status === 401 && !retried) {
-    try {
-      await refreshAccessToken();
-    } catch {
-      clearStore();
-      onAuthFailure?.();
-      throw new ApiError(401, i18n.t('errors:sessionExpired'));
-    }
-    const fresh = getTokens();
-    return requestRaw(path, fresh?.access ?? token, init, true);
+    return requestRaw(path, await renewed(token), init, true);
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({ detail: res.statusText }));

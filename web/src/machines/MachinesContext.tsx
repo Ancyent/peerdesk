@@ -7,6 +7,15 @@ import { DEFAULT_INACTIVE_AFTER_DAYS } from './lifecycle';
 import { sortMachines, type Sorted } from './lists';
 
 export const MACHINES_POLL_MS = 20_000;
+/** A request left hanging by a sleeping laptop or a changed network must not
+ *  hold the list up for good, nor keep it looking current. */
+const LOOK_TIMEOUT_MS = 10_000;
+
+function inTime<T>(answer: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), LOOK_TIMEOUT_MS); });
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+}
 
 export interface MachinesValue {
   machines: MachineOut[];
@@ -65,24 +74,30 @@ export function MachinesProvider({ userId, accountId, paused, children }: Props)
   // Places already looked up: their names are asked for again only when a
   // machine points somewhere new.
   const known = useRef(new Set<string>());
+  const limitKnown = useRef(false);
 
   // The list is useful without either, so their failure stays quiet: a place
-  // without a name is left out, and the limit stays at its default.
-  const loadPlaces = useCallback(async () => {
+  // without a name is left out, and the limit stays at its default, until the
+  // next look.
+  const loadPlaces = useCallback(async (pointedAt: string[] = []) => {
     const token = tokenRef.current;
     if (!token) return;
     try {
       const companies = await api.companies.list(token);
       const locations = (await Promise.all(companies.map(c => api.locations.list(token, c.id)))).flat();
-      if (live.current) setPlaces(namePlaces(companies, locations));
-    } catch { /* named at the next refresh */ }
+      if (!live.current) return;
+      pointedAt.forEach(id => known.current.add(id));
+      setPlaces(namePlaces(companies, locations));
+    } catch { /* asked for again */ }
   }, []);
   const loadLimit = useCallback(async () => {
     const token = tokenRef.current;
     if (!token) return;
     try {
       const s = await api.accountSettings.get(token);
-      if (live.current) setInactiveAfterDays(s.inactive_after_days);
+      if (!live.current) return;
+      limitKnown.current = true;
+      setInactiveAfterDays(s.inactive_after_days);
     } catch { /* the default stands */ }
   }, []);
 
@@ -98,16 +113,13 @@ export function MachinesProvider({ userId, accountId, paused, children }: Props)
           const token = tokenRef.current;
           const asked = changes.current;
           if (!token || !live.current) return;
-          const next = await api.machines.list(token);
+          const next = await inTime(api.machines.list(token));
           if (!live.current) return;
           if (asked !== changes.current) continue;
           setMachines(next);
           setStatus('ready');
           const unseen = next.map(m => m.location_id ?? m.company_id).filter((id): id is string => !!id && !known.current.has(id));
-          if (unseen.length > 0) {
-            unseen.forEach(id => known.current.add(id));
-            void loadPlaces();
-          }
+          if (unseen.length > 0) void loadPlaces(unseen);
           return;
         }
       } catch {
@@ -124,11 +136,15 @@ export function MachinesProvider({ userId, accountId, paused, children }: Props)
   useEffect(() => {
     if (paused) return;
     void refresh();
-    const look = () => { if (document.visibilityState !== 'hidden') void load(); };
+    const look = () => {
+      if (document.visibilityState === 'hidden') return;
+      void load();
+      if (!limitKnown.current) void loadLimit();
+    };
     const timer = setInterval(look, MACHINES_POLL_MS);
     document.addEventListener('visibilitychange', look);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
-  }, [paused, load, refresh]);
+  }, [paused, load, loadLimit, refresh]);
 
   const patch = useCallback((id: string, change: Partial<MachineOut>) => {
     changes.current++;

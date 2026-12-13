@@ -42,7 +42,7 @@ export default function App() {
 
   // The account's theme on every page; its in-session stylesheet only while
   // the viewer is open (from connecting to disconnect).
-  const inViewer = place.page === 'viewer';
+  const inViewer = place.page === 'viewer' && place.sub !== null;
   useThemeRuntime(user ? activeAccountId : null, inViewer);
 
   const atDoor = place.page === 'login' || place.page === 'register';
