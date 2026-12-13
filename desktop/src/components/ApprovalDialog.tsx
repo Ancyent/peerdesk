@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
@@ -103,7 +104,9 @@ export function ApprovalDialog() {
 
   if (!req) return null;
 
-  return (
+  // On <body>, next to the shared Modal: #root has a stacking position of its
+  // own, so from inside it no zIndex can reach above a dialog that is outside.
+  return createPortal(
     <div
       style={{
         // Above the shared Modal (1200) and the toasts (1100): an incoming
@@ -155,6 +158,7 @@ export function ApprovalDialog() {
         </div>
       </div>
       <style>{`@keyframes pd-pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}`}</style>
-    </div>
+    </div>,
+    document.body,
   );
 }

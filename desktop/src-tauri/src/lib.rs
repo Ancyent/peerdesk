@@ -652,6 +652,10 @@ async fn start_embedded(
                         PendingApproval { remote_ip: remote_ip.clone(), profile, reply },
                     );
                 }
+                // Someone has to answer within a minute, and the window may be in
+                // the tray or behind what they are working on.
+                #[cfg(desktop)]
+                show_main_window(&app);
                 // Emit as a fast path; the UI also polls get_pending_approval so
                 // it works even if the event doesn't reach the webview.
                 let _ = app.emit(
@@ -1145,8 +1149,11 @@ struct UpdateInfo {
 /// so a client bound to server X updates from X. None if no server configured.
 #[cfg(not(target_os = "android"))]
 fn updater_endpoint() -> Option<String> {
-    let cfg = Config::load(&Config::config_path(false)).ok()?;
-    let api = cfg.api_url()?; // "<server>/api"
+    let api = match service_managed_status() {
+        // The service owns the setup; this app may have none of its own.
+        Some(managed) => format!("{}/api", managed.server_url?.trim_end_matches('/')),
+        None => Config::load(&Config::config_path(false)).ok()?.api_url()?,
+    };
     // Doubled braces so format! emits Tauri's literal {{target}} placeholders.
     Some(format!(
         "{api}/releases/update/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}"

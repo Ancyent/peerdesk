@@ -96,6 +96,8 @@ describe('ApprovalDialog', () => {
     const overlay = dialog!.parentElement as HTMLElement;
     // The shared Modal (Login, Confirm) is at 1200.
     expect(Number(overlay.style.zIndex)).toBeGreaterThan(1200);
+    // That number only counts outside #root, which is a layer of its own.
+    expect(overlay.parentElement).toBe(document.body);
     expect(document.activeElement?.textContent).toBe('viewer:approval.reject');
   });
 
