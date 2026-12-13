@@ -86,6 +86,21 @@ pub async fn run(
                 }
                 None => Ok(()),
             },
+            // Windows takes this one from a service only, never as keys. The
+            // keys already down are let go first: their releases would land on
+            // the security screen.
+            #[cfg(windows)]
+            InputEvent::KeyDown { ref key, .. }
+                if secure_desktop
+                    && crate::winservice::sas::completes(key, held_mods.iter().map(String::as_str)) =>
+            {
+                release_all(&mut enigo, &mut held, &mut held_buttons);
+                held_mods.clear();
+                if let Err(e) = crate::winservice::sas::request() {
+                    tracing::warn!("Ctrl+Alt+Delete: {e:#}");
+                }
+                Ok(())
+            }
             InputEvent::KeyDown { ref key, ref code } => {
                 if keymap::is_shortcut_modifier(code) {
                     held_mods.insert(code.clone());

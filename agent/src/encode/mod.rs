@@ -60,6 +60,11 @@ impl H264Encoder {
         Ok(Self { encoder, yuv: I420::new(width as usize, height as usize), width, height, frame_count: 0 })
     }
 
+    /// Make the next frame a complete picture.
+    pub fn request_keyframe(&mut self) {
+        self.frame_count = 0;
+    }
+
     pub fn encode_rgba(&mut self, rgba: &[u8]) -> Result<Vec<u8>> {
         let expected = (self.width as usize)
             .checked_mul(self.height as usize)
@@ -94,6 +99,8 @@ impl H264Encoder {
         anyhow::bail!("H.264 encoder unavailable in headless build")
     }
 
+    pub fn request_keyframe(&mut self) {}
+
     pub fn encode_rgba(&mut self, _rgba: &[u8]) -> anyhow::Result<Vec<u8>> {
         anyhow::bail!("H.264 encoder unavailable in headless build")
     }
@@ -111,6 +118,19 @@ mod tests {
         let mut encoder = H264Encoder::new(width, height, 30, 800_000).expect("encoder init");
         let nals = encoder.encode_rgba(&rgba).expect("encode");
         assert!(!nals.is_empty(), "expected H.264 NAL units");
+    }
+
+    #[test]
+    fn a_requested_keyframe_is_the_next_frame() {
+        // NAL type 5 (IDR) after an Annex B start code.
+        let is_key = |nals: &[u8]| nals.windows(4).any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 5);
+        let rgba = vec![90u8; 320 * 240 * 4];
+        let mut encoder = H264Encoder::new(320, 240, 30, 800_000).expect("encoder init");
+        assert!(is_key(&encoder.encode_rgba(&rgba).unwrap()));
+        assert!(!is_key(&encoder.encode_rgba(&rgba).unwrap()));
+        encoder.request_keyframe();
+        assert!(is_key(&encoder.encode_rgba(&rgba).unwrap()));
+        assert!(!is_key(&encoder.encode_rgba(&rgba).unwrap()));
     }
 
     /// The new conversion matches openh264's own one, sample for sample

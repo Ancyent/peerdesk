@@ -158,6 +158,7 @@ fn session_announcements(
     session_mode: crate::mode::SessionMode,
     permissions: crate::permissions::Permissions,
     profile: crate::config::PermissionProfile,
+    ctrl_alt_del: bool,
 ) -> Vec<signaling::SignalingMessage> {
     vec![
         signaling::SignalingMessage::SessionMode {
@@ -174,8 +175,19 @@ fn session_announcements(
             profile,
             clipboard: permissions.clipboard,
             audio: permissions.audio,
+            ctrl_alt_del,
         },
     ]
+}
+
+/// Whether a viewer's Ctrl+Alt+Delete does anything on this host. Windows
+/// takes it only from the service, and macOS has no such combination.
+fn takes_ctrl_alt_del(host_mode: HostMode) -> bool {
+    if cfg!(windows) {
+        host_mode == HostMode::ServiceHelper
+    } else {
+        !cfg!(target_os = "macos")
+    }
 }
 
 /// The profile one session runs under, and what that profile permits.
@@ -889,7 +901,12 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 // draws a control the agent will refuse. The attended-approval flow
                 // never delivers a ViewerJoined to the agent, so the Offer (which
                 // always arrives) is the reliable point to publish session metadata.
-                for msg in session_announcements(session_mode, session_permissions, session_profile) {
+                for msg in session_announcements(
+                    session_mode,
+                    session_permissions,
+                    session_profile,
+                    takes_ctrl_alt_del(agent_cfg.host_mode),
+                ) {
                     let _ = to_sig_tx.send(msg).await;
                 }
                 if session_mode == crate::mode::SessionMode::Gui {
@@ -1109,7 +1126,7 @@ mod announcement_tests {
     /// viewers with `password`.
     fn announce(password: PasswordKind) -> Vec<SignalingMessage> {
         let (profile, permissions) = session_grant(&opposed_profiles(), password);
-        session_announcements(SessionMode::Gui, permissions, profile)
+        session_announcements(SessionMode::Gui, permissions, profile, true)
     }
 
     #[test]
@@ -1158,7 +1175,7 @@ mod announcement_tests {
         // Guards the announcement's existence. Without it the viewer has no way
         // to learn what is on offer: it draws the full toolbar and the agent
         // closes the channels behind it, with no badge and no message.
-        let msgs = session_announcements(SessionMode::Gui, Permissions::default(), U);
+        let msgs = session_announcements(SessionMode::Gui, Permissions::default(), U, true);
         capabilities_in(&msgs);
     }
 
@@ -1167,7 +1184,7 @@ mod announcement_tests {
         // The viewer decides which surface to render from the mode; a
         // capabilities message that arrived first would be applied to a
         // toolbar that does not exist yet.
-        let msgs = session_announcements(SessionMode::Gui, Permissions::default(), U);
+        let msgs = session_announcements(SessionMode::Gui, Permissions::default(), U, true);
         assert!(matches!(msgs[0], SignalingMessage::SessionMode { .. }));
         assert!(matches!(msgs[1], SignalingMessage::Capabilities { .. }));
     }
@@ -1182,12 +1199,12 @@ mod announcement_tests {
         // swap. One-hot per capability can: swapping any two fields moves the
         // single `true` in at least one of these cases.
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(true, false, false, false, false), U)),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(true, false, false, false, false), U, true)),
             (true, false, false, false, false),
             "input announced as something else"
         );
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(false, true, false, false, false), U)),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, true, false, false, false), U, true)),
             (false, true, false, false, false),
             "file transfer announced as something else"
         );
@@ -1195,18 +1212,19 @@ mod announcement_tests {
             capabilities_in(&session_announcements(
                 SessionMode::Terminal,
                 only(false, false, true, false, false),
-                U
+                U,
+                true,
             )),
             (false, false, true, false, false),
             "the terminal announced as something else"
         );
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, true, false), U)),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, true, false), U, true)),
             (false, false, false, true, false),
             "the clipboard announced as something else"
         );
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, false, true), U)),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, false, true), U, true)),
             (false, false, false, false, true),
             "audio announced as something else"
         );
@@ -1227,7 +1245,7 @@ mod announcement_tests {
         let p = super::session_permissions(SessionMode::Terminal, Permissions::default());
         assert!(!p.clipboard);
         assert!(p.input && p.file_transfer && p.terminal, "nothing else is narrowed");
-        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U)).3);
+        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U, true)).3);
     }
 
     #[test]
@@ -1245,7 +1263,7 @@ mod announcement_tests {
         // audio would draw a mute button for a track that never comes.
         let p = super::narrow_permissions(SessionMode::Terminal, all(), true);
         assert!(!p.audio);
-        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U)).4);
+        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U, true)).4);
     }
 
     #[test]
@@ -1270,19 +1288,19 @@ mod announcement_tests {
         for password in [PasswordKind::Generated, PasswordKind::Permanent] {
             let (profile, granted) = session_grant(&profiles, password);
             let narrowed = super::narrow_permissions(SessionMode::Gui, granted, true);
-            let msgs = session_announcements(SessionMode::Gui, narrowed, profile);
+            let msgs = session_announcements(SessionMode::Gui, narrowed, profile, true);
             assert!(!capabilities_in(&msgs).4, "{password:?} announced audio by default");
         }
     }
 
     #[test]
     fn the_mode_string_is_the_one_the_viewers_switch_on() {
-        let gui = session_announcements(SessionMode::Gui, Permissions::default(), U);
+        let gui = session_announcements(SessionMode::Gui, Permissions::default(), U, true);
         assert!(
             matches!(&gui[0], SignalingMessage::SessionMode { mode } if mode == "gui"),
             "both viewers compare against the literal \"gui\""
         );
-        let term = session_announcements(SessionMode::Terminal, Permissions::default(), U);
+        let term = session_announcements(SessionMode::Terminal, Permissions::default(), U, true);
         assert!(
             matches!(&term[0], SignalingMessage::SessionMode { mode } if mode == "terminal"),
             "both viewers compare against the literal \"terminal\""

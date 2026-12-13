@@ -72,6 +72,10 @@ pub enum SignalingMessage {
     ///
     /// `audio` reads the same way: agents older than host audio send no audio
     /// track, so absent means "no audio" and the viewer draws no mute control.
+    ///
+    /// `ctrl_alt_del` says whether that combination does anything here: on
+    /// Windows only the service can bring up the security screen. Absent means
+    /// an older agent, which never said.
     Capabilities {
         input: bool,
         file_transfer: bool,
@@ -81,6 +85,8 @@ pub enum SignalingMessage {
         clipboard: bool,
         #[serde(default)]
         audio: bool,
+        #[serde(default)]
+        ctrl_alt_del: bool,
     },
 }
 
@@ -292,6 +298,7 @@ mod tests {
             profile: crate::config::PermissionProfile::Attended,
             clipboard: false,
             audio: false,
+            ctrl_alt_del: true,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["type"], "capabilities");
@@ -301,6 +308,7 @@ mod tests {
         assert_eq!(v["profile"], "attended");
         assert_eq!(v["clipboard"], false);
         assert_eq!(v["audio"], false);
+        assert_eq!(v["ctrl_alt_del"], true);
     }
 
     #[test]
@@ -312,6 +320,7 @@ mod tests {
             profile: crate::config::PermissionProfile::Unattended,
             clipboard: false,
             audio: true,
+            ctrl_alt_del: true,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["audio"], true);
@@ -334,6 +343,7 @@ mod tests {
             profile: crate::config::PermissionProfile::Unattended,
             clipboard: true,
             audio: false,
+            ctrl_alt_del: true,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["profile"], "unattended");

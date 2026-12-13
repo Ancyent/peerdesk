@@ -120,6 +120,7 @@ impl PeerConnection {
 
         let pc = Arc::new(api.new_peer_connection(config).await?);
 
+        let keyframe_wanted = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let video_track = if mode == crate::mode::SessionMode::Gui {
             let t = Arc::new(TrackLocalStaticSample::new(
                 RTCRtpCodecCapability {
@@ -129,10 +130,11 @@ impl PeerConnection {
                 "video".to_owned(),
                 "peerdesk".to_owned(),
             ));
-            pc.add_track(
+            let sender = pc.add_track(
                 Arc::clone(&t) as Arc<dyn webrtc::track::track_local::TrackLocal + Send + Sync>
             )
             .await?;
+            tokio::spawn(read_video_feedback(sender, Arc::clone(&keyframe_wanted)));
             Some(t)
         } else {
             None
@@ -405,7 +407,7 @@ impl PeerConnection {
                 let track = Arc::clone(track);
                 let video_quality_rx = quality_tx.subscribe();
                 tokio::spawn(
-                    async move { send_video_frames(frame_rx, track, video_quality_rx).await },
+                    async move { send_video_frames(frame_rx, track, video_quality_rx, keyframe_wanted).await },
                 )
                 .abort_handle()
             }
@@ -604,10 +606,36 @@ async fn send_audio_packets(
     }
 }
 
+/// What the viewer says about the video, until the connection closes.
+///
+/// It asks for a complete picture when it has none to build on: at the start
+/// (the first one is encoded before the connection is up, and lost) and after
+/// packets that never arrived. Reading is also what lets the library answer
+/// its requests for lost packets.
+async fn read_video_feedback(
+    sender: Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtpSender>,
+    keyframe_wanted: Arc<std::sync::atomic::AtomicBool>,
+) {
+    while let Ok((packets, _)) = sender.read_rtcp().await {
+        if packets.iter().any(|p| asks_for_keyframe(p.as_ref())) {
+            keyframe_wanted.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+fn asks_for_keyframe(packet: &(dyn webrtc::rtcp::packet::Packet + Send + Sync)) -> bool {
+    use webrtc::rtcp::payload_feedbacks::{
+        full_intra_request::FullIntraRequest, picture_loss_indication::PictureLossIndication,
+    };
+    let p = packet.as_any();
+    p.is::<PictureLossIndication>() || p.is::<FullIntraRequest>()
+}
+
 async fn send_video_frames(
     mut frame_rx: tokio::sync::broadcast::Receiver<std::sync::Arc<FrameData>>,
     track: Arc<TrackLocalStaticSample>,
     quality_rx: tokio::sync::watch::Receiver<crate::quality::QualitySettings>,
+    keyframe_wanted: Arc<std::sync::atomic::AtomicBool>,
 ) {
     let mut encoder: Option<H264Encoder> = None;
     let mut enc_key: (u32, u32, u32, u32) = (0, 0, 0, 0); // w,h,fps,bitrate_bps
@@ -635,6 +663,9 @@ async fn send_video_frames(
             }
         }
         let enc = encoder.as_mut().unwrap();
+        if keyframe_wanted.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            enc.request_keyframe();
+        }
         match enc.encode_rgba(&frame.data) {
             Ok(h264) => {
                 if !h264.is_empty() {
@@ -671,6 +702,19 @@ mod tests {
         assert!(!releases_input(S::Connected));
         assert!(!releases_input(S::Connecting));
         assert!(!releases_input(S::New));
+    }
+
+    #[test]
+    fn a_viewer_without_a_picture_gets_a_whole_one() {
+        use webrtc::rtcp::{
+            payload_feedbacks::{
+                full_intra_request::FullIntraRequest, picture_loss_indication::PictureLossIndication,
+            },
+            receiver_report::ReceiverReport,
+        };
+        assert!(asks_for_keyframe(&PictureLossIndication::default()));
+        assert!(asks_for_keyframe(&FullIntraRequest::default()));
+        assert!(!asks_for_keyframe(&ReceiverReport::default()));
     }
 
     #[test]

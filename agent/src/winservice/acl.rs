@@ -353,9 +353,13 @@ fn owner_of(handle: HANDLE, path: &Path) -> Result<OwnerKind> {
 }
 
 /// Self-relative security descriptor from SDDL, freed on drop.
-struct Sd(PSECURITY_DESCRIPTOR);
+pub(super) struct Sd(PSECURITY_DESCRIPTOR);
 impl Sd {
-    fn from_sddl(sddl: &str) -> Result<Sd> {
+    pub(super) fn as_ptr(&self) -> PSECURITY_DESCRIPTOR {
+        self.0
+    }
+
+    pub(super) fn from_sddl(sddl: &str) -> Result<Sd> {
         let s = wide(std::ffi::OsStr::new(sddl));
         let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         if unsafe {

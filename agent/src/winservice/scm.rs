@@ -166,6 +166,7 @@ fn run_service(secured: Result<super::acl::MachineDirGuard>) -> Result<()> {
         if count_start_or_roll_back(&exe) {
             return Ok(Exit::Updated);
         }
+        super::sas::spawn_listener();
         spawn_update_thread(wake.clone(), update_tx);
         let r = supervise(wake.0, &rx, &exe);
         let _ = set(ServiceState::StopPending, ServiceControlAccept::empty(), ServiceExitCode::Win32(0));
