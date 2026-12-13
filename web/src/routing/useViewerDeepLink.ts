@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react';
-import type { MachineOut } from '../api/client';
 
-interface Options {
+interface Options<T> {
   /** True once the route is /viewer/<id> and the user is signed in. */
   enabled: boolean;
   machineId: string | null;
-  fetchMachine: (machineId: string) => Promise<MachineOut>;
-  onMachine: (machine: MachineOut) => void;
+  fetchMachine: (machineId: string) => Promise<T>;
+  onMachine: (machine: T) => void;
   onFailed: (error: unknown) => void;
 }
 
@@ -18,9 +17,9 @@ interface Options {
  * because App rebuilds them on every render, and an effect that depended on
  * them would re-fire and join the same session again and again.
  */
-export function useViewerDeepLink({
+export function useViewerDeepLink<T>({
   enabled, machineId, fetchMachine, onMachine, onFailed,
-}: Options): void {
+}: Options<T>): void {
   const resolvedRef = useRef<string | null>(null);
   const fetchRef = useRef(fetchMachine);
   const onMachineRef = useRef(onMachine);

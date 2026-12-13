@@ -11,11 +11,11 @@ export function BrandingPage() {
   const { t } = useTranslation('themes');
 
   return (
-    <div style={{ padding: '20px 24px', maxWidth: 1040, minHeight: '100%' }}>
+    <div data-pd-page style={{ maxWidth: 1240 }}>
       <PageHeader title={t('themes:title')} />
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 40, alignItems: 'flex-start' }}>
-        <div style={{ flex: '2 1 520px', minWidth: 0 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 36, alignItems: 'flex-start' }}>
+        <div style={{ flex: '2 1 480px', minWidth: 0 }}>
           <ThemeGallery />
         </div>
         <div style={{ flex: '1 1 320px', minWidth: 0 }}>

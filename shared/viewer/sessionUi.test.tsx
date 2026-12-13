@@ -210,12 +210,6 @@ describe('ConnectSheet', () => {
     expect(p.onConnect).toHaveBeenCalledWith('pw1', false);
   });
 
-  it('waits for what is above the password', () => {
-    const p = sheet({ incomplete: true, children: <input aria-label="id" /> });
-    type(password(), 'pw1'); submit();
-    expect(p.onConnect).not.toHaveBeenCalled();
-  });
-
   it('keeps a wrong password on the field, until it is typed again', () => {
     const failure = failureOf({ type: 'error', code: 'unauthorized' });
     sheet({ phase: 'failed', failure });
@@ -244,20 +238,6 @@ describe('ConnectSheet', () => {
   it('keeps the keyboard in the window when the form gives way', () => {
     sheet({ phase: 'asking' });
     expect(document.activeElement).toBe(host.querySelector('[data-testid="connect-sheet"]'));
-  });
-
-  it('goes back to the fields above the password when the machine does not answer', () => {
-    const failure = failureOf({ type: 'error', code: 'not_found' });
-    sheet({ phase: 'failed', failure });
-    expect(named('sheet.changeMachine')).toBeUndefined();
-    const children = <input aria-label="id" />;
-    sheet({ phase: 'failed', failure, children });
-    click('sheet.changeMachine');
-    expect(host.querySelector('[aria-label="id"]')).not.toBeNull();
-    expect(host.querySelector('[role="alert"]')).toBeNull();
-    sheet({ phase: 'asking', children });
-    sheet({ phase: 'failed', failure, children });
-    expect(password()).toBeNull();
   });
 
   it('offers the next step for each way it can end', () => {

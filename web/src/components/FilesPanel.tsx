@@ -1,59 +1,66 @@
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button, InlineError } from '@pd/ui';
+import { Icon } from '@pd/machines';
 import type { TransferState } from '../hooks/useFileTransfer';
 
 interface Props {
+  /** The machine the file goes to. */
+  name: string;
   transfer: TransferState | null;
   onSendFile: (file: File) => void;
+  onClose: () => void;
 }
 
-/** Along the bottom of whatever it sits in. */
-export function FileTransferBar({ transfer, onSendFile }: Props) {
+/** Sends a file to the machine, one at a time; where the clipboard panel
+ *  opens too. */
+export function FilesPanel({ name, transfer, onSendFile, onClose }: Props) {
   const { t } = useTranslation('viewer');
   const inputRef = useRef<HTMLInputElement>(null);
-  const pct = transfer ? Math.round((transfer.sent / transfer.size) * 100) : 0;
+  const pct = transfer && transfer.size > 0 ? Math.round((transfer.sent / transfer.size) * 100) : 0;
+  const sending = transfer?.status === 'sending';
 
   return (
-    <div data-testid="file-transfer-bar" style={{
-      position: 'absolute', bottom: 0, left: 0, right: 0,
-      background: 'rgba(0,0,0,0.85)', color: '#fff',
-      padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 12,
-      fontFamily: 'system-ui, sans-serif', fontSize: 13, zIndex: 20,
-    }}>
-      <input ref={inputRef} type="file" style={{ display: 'none' }}
+    <div
+      data-testid="files-panel" role="dialog" aria-label={t('viewer:bar.files')}
+      style={{
+        position: 'absolute', zIndex: 30, top: 12, right: 12, display: 'grid', gap: 12,
+        boxSizing: 'border-box', width: 320, maxWidth: 'calc(100% - 24px)', padding: 14, fontSize: 13, lineHeight: 1.45,
+        color: 'var(--text-1)', background: 'var(--bg-surface)', border: '1px solid var(--border-dim)', borderRadius: 14,
+        boxShadow: '0 18px 50px -8px rgb(0 0 0 / 0.55)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <strong style={{ flex: 1, fontWeight: 600 }}>{t('viewer:bar.files')}</strong>
+        <Button variant="icon" onClick={onClose} title={t('viewer:fileTransfer.close')} aria-label={t('viewer:fileTransfer.close')} style={{ width: 28, height: 28 }}>
+          <Icon name="close" size={15} />
+        </Button>
+      </div>
+      <p style={{ margin: 0, color: 'var(--text-2)' }}>{t('viewer:fileTransfer.note', { name })}</p>
+      <input
+        ref={inputRef} type="file" style={{ display: 'none' }}
         onChange={e => {
           const f = e.target.files?.[0];
           if (f) onSendFile(f);
           e.target.value = '';
         }}
       />
-      <button
-        onClick={() => inputRef.current?.click()}
-        style={{ padding: '5px 14px', borderRadius: 5, background: 'var(--accent)',
-          border: 'none', color: '#fff', cursor: 'pointer', fontWeight: 500 }}
-      >
-        {t('viewer:fileTransfer.sendFile')}
-      </button>
+      <Button onClick={() => inputRef.current?.click()} disabled={sending}>{t('viewer:fileTransfer.choose')}</Button>
 
       {transfer && (
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-              {transfer.name}
-            </span>
-            <span style={{ marginLeft: 8, color: '#9ca3af', flexShrink: 0 }}>
-              {transfer.status === 'sending' && `${pct}%`}
-              {transfer.status === 'done' && <span style={{ color: '#22c55e' }}>&#10003; {t('viewer:fileTransfer.sent')}</span>}
-              {transfer.status === 'error' && <span style={{ color: '#ef4444' }} title={transfer.reason}>{t('viewer:fileTransfer.failed')}{transfer.reason ? `: ${transfer.reason}` : ''}</span>}
-            </span>
+        <div role="status" style={{ display: 'grid', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{transfer.name}</span>
+            {sending && <span style={{ color: 'var(--text-2)' }}>{pct}%</span>}
+            {transfer.status === 'done' && <span style={{ color: 'var(--green)' }}>{t('viewer:fileTransfer.sent')}</span>}
           </div>
-          {transfer.status === 'sending' && (
-            <div style={{ background: '#374151', borderRadius: 2, height: 4 }}>
-              <div style={{
-                background: 'var(--accent)', height: '100%', borderRadius: 2,
-                width: `${pct}%`, transition: 'width 0.15s',
-              }} />
+          {sending && (
+            <div style={{ height: 4, overflow: 'hidden', background: 'var(--bg-hover)', borderRadius: 2 }}>
+              <div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent)', transition: 'width 150ms' }} />
             </div>
+          )}
+          {transfer.status === 'error' && (
+            <InlineError size={13}>{t('viewer:fileTransfer.failed') + (transfer.reason ? `: ${transfer.reason}` : '')}</InlineError>
           )}
         </div>
       )}

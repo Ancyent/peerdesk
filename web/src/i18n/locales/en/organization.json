@@ -2,8 +2,7 @@
   "page": {
     "allMachines": "All machines",
     "machinesCount": "Machines ({{count}})",
-    "empty": "No machines in this section.",
-    "loading": "Loading..."
+    "empty": "No machines in this section."
   },
   "tree": {
     "title": "Organization",
@@ -14,7 +13,6 @@
     "rename": "Rename",
     "delete": "Delete",
     "confirm": "Confirm",
-    "accessTo": "Access to {{name}}",
     "via": "via {{name}}",
     "companyNamePlaceholder": "Company name",
     "locationNamePlaceholder": "Location name",
@@ -28,7 +26,7 @@
   },
   "picker": {
     "noPlacement": "No organization",
-    "search": "🔍 Search...",
+    "search": "Search…",
     "loading": "Loading...",
     "noOrganizations": "No organizations.",
     "noResults": "No results.",

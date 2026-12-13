@@ -22,8 +22,8 @@ export function useRoute(
     return () => window.removeEventListener('popstate', handler);
   }, []);
 
-  return useCallback((page: RoutablePage, sub: string | null) => {
-    const target = pathFor(page, sub);
+  return useCallback((page: RoutablePage, sub: string | null, params?: Record<string, string>) => {
+    const target = pathFor(page, sub, params);
     const current = window.location.pathname + window.location.search;
     if (target === current) return;
     const onDownloads = window.location.pathname.startsWith('/downloads');

@@ -34,8 +34,10 @@ export function useFileTransfer(ftChannel: RTCDataChannel | null) {
           resolve(false);
         }
       } else if (msg.type === 'ft_done') {
-        setTransfer(s => s ? { ...s, status: 'done' } : null);
-        setTimeout(() => setTransfer(null), 3000);
+        // Only the file it is about: another may be on its way by then.
+        const id = msg.id;
+        setTransfer(s => s && s.id === id ? { ...s, status: 'done' } : s);
+        setTimeout(() => setTransfer(s => s && s.id === id ? null : s), 3000);
       }
     } catch { /* ignore */ }
   }, []);

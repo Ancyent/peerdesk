@@ -79,4 +79,21 @@ describe('useFileTransfer replies after the accept', () => {
     expect(hook.current.transfer?.status).toBe('error');
     expect(hook.current.transfer?.reason).toBe('Remote is locked');
   });
+
+  it('clears a file a moment after it arrived, but not the next one already on its way', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    const { ch, send } = fakeChannel();
+    mount(ch);
+    const first = await sendAccepted(send);
+    act(() => { hook.current.handleMessage(JSON.stringify({ type: 'ft_done', id: first })); });
+    expect(hook.current.transfer?.status).toBe('done');
+    send.mockClear();
+    const second = await sendAccepted(send);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(hook.current.transfer).toMatchObject({ id: second, status: 'sending' });
+    act(() => { hook.current.handleMessage(JSON.stringify({ type: 'ft_done', id: second })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(hook.current.transfer).toBeNull();
+    vi.useRealTimers();
+  });
 });

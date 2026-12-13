@@ -69,7 +69,7 @@ export function ThemeUpload({ token, maxBytes, onUploaded }: Props) {
         style={{
           border: `1.5px dashed ${dragging ? 'var(--accent)' : 'var(--border-dim)'}`,
           background: dragging ? 'var(--bg-hover)' : 'transparent',
-          borderRadius: 10, padding: '18px 16px', textAlign: 'center',
+          borderRadius: 12, padding: '18px 16px', textAlign: 'center',
           color: 'var(--text-2)', fontSize: 13, transition: 'background 120ms, border-color 120ms',
         }}
       >
@@ -83,7 +83,7 @@ export function ThemeUpload({ token, maxBytes, onUploaded }: Props) {
             >
               {t('themes:upload.choose')}
             </button>
-            <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4 }}>
+            <div style={{ marginTop: 4 }}>
               {t('themes:upload.limit', { size: formatBytes(maxBytes) })}
             </div>
           </>

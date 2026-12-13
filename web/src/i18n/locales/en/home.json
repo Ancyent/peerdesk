@@ -1,0 +1,67 @@
+{
+  "connect": {
+    "title": "Connect to a machine",
+    "label": "Machine name or ID",
+    "placeholder": "Type a name or a 9-digit ID",
+    "button": "Connect",
+    "hint": "Names come from your account. An ID works for any machine.",
+    "hintSignedOut": "The ID is shown in PeerDesk on the other machine.",
+    "pressEnter": "Press Enter to connect to {{name}}.",
+    "matchOffline": "That machine is offline. Type its full ID to try anyway.",
+    "missingDigits": "Digits left: {{n}}",
+    "noMatch": "No machine with that name."
+  },
+  "list": {
+    "places": "Places",
+    "recent": "Recent",
+    "online": "Online",
+    "all": "All machines",
+    "matches": "Matches",
+    "machine": "Machine",
+    "place": "Place",
+    "system": "System",
+    "state": "Status",
+    "action": "Action",
+    "connectTo": "Connect to {{name}}"
+  },
+  "state": {
+    "online": "Online",
+    "offline": "Offline",
+    "seen": "Seen {{when}}",
+    "unknown": "Not known"
+  },
+  "details": {
+    "id": "ID",
+    "version": "PeerDesk",
+    "savedPassword": "Saved password",
+    "passwordSaved": "Connects without asking.",
+    "passwordNone": "None. You type it each time.",
+    "forget": "Forget",
+    "forgetFailed": "The password could not be forgotten. Try again.",
+    "autoUpdate": "Update PeerDesk by itself",
+    "autoUpdateOn": "On. An administrator can change it.",
+    "autoUpdateOff": "Off. An administrator can change it.",
+    "autoUpdateFailed": "The update setting could not be changed. Try again."
+  },
+  "empty": {
+    "unknownId": "Not in your list",
+    "unknownIdNote": "You can still connect. You will need its password.",
+    "partialId": "Keep typing the ID",
+    "partialIdNote": "An ID has 9 digits.",
+    "noMatch": "Nothing found",
+    "noMatchNote": "Check the spelling, or type the machine's 9-digit ID.",
+    "loading": "Loading your machines…",
+    "failed": "Your machines could not be loaded",
+    "failedNote": "Trying again by itself. You can still connect with an ID.",
+    "noneOnline": "No machine is online",
+    "noRecent": "No recent connections",
+    "noRecentNote": "Machines you connect to show up here.",
+    "noMachines": "No machines yet",
+    "noMachinesNote": "Install PeerDesk on a machine and link it to your account."
+  },
+  "down": {
+    "title": "The server is not answering",
+    "note": "Trying again by itself. Check the internet connection of this machine.",
+    "retry": "Try now"
+  }
+}

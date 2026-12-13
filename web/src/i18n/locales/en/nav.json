@@ -1,8 +1,7 @@
 {
-  "machines": "Machines",
   "organization": "Organization",
   "apiKeys": "API keys",
-  "downloads": "Download and deploy",
+  "downloads": "Download PeerDesk",
   "settings": "Settings",
   "branding": "Appearance",
   "team": "Team",
@@ -13,5 +12,7 @@
   "menu": "Navigation menu",
   "accountMenu": "Account menu",
   "contextPanel": "Organization tree",
-  "switchAccount": "Switch account"
+  "switchAccount": "Switch account",
+  "manage": "Manage",
+  "logout": "Log out"
 }

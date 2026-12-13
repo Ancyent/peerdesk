@@ -1,9 +1,8 @@
 {
   "title": "Appearance",
-  "back": "Back",
   "gallery": {
     "heading": "Themes",
-    "intro": "A theme changes colours, fonts and the look of buttons, fields and machine cards for everyone in this account. Themes contain no code.",
+    "intro": "A theme changes colours, fonts and the look of buttons, fields and the machine list for everyone in this account. Themes contain no code.",
     "loading": "Loading themes…",
     "loadFailed": "Could not load themes",
     "usage": "{{count}} of {{max}} themes · {{used}} of {{maxBytes}} used",
@@ -42,7 +41,6 @@
       "desktop": "Desktop"
     },
     "previewsLabel": "Screenshots",
-    "noPreviews": "This theme has no screenshots for this view.",
     "authorImage": "Screenshot supplied by the theme's author",
     "generated": "Generated from the colours this theme actually applies",
     "previous": "Previous screenshot",

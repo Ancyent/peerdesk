@@ -29,8 +29,8 @@ const CSS = `
 [data-pd-nav-item] > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-pd-nav-item] > small { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 [data-pd-nav-item]:hover { background: var(--bg-hover); }
-[data-pd-nav-item][aria-current='true'] { background: var(--bg-active); font-weight: 600; }
-[data-pd-nav-item][aria-current='true'] > svg { color: var(--accent); }
+[data-pd-nav-item]:is([aria-current='true'], [aria-current='page']) { background: var(--bg-active); font-weight: 600; }
+[data-pd-nav-item]:is([aria-current='true'], [aria-current='page']) > svg { color: var(--accent); }
 [data-pd-nav-item]:focus-visible { outline-offset: -2px !important; }
 
 [data-pd-home-foot] { display: flex; flex: none; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-dim); }

@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Button, Input, useNotify } from '@pd/ui';
+import { Button, Group, Input, Row, ROW_BUTTON, useNotify, useSegmentedStyles } from '@pd/ui';
+import { Icon } from '@pd/machines';
 import { PageHeader } from '../components/PageHeader';
 import { useAuth } from '../auth/useAuth';
 import { api, ApiError, type RegistrationTokenOut, type Release, type ReleaseAsset } from '../api/client';
@@ -12,13 +13,33 @@ import { placementFor, type PickerNode } from '../components/treePicker';
 import { OS_TABS, assetLabel, AGENT_ARGS, LINUX_DISTROS, AGENT_UNINSTALL_LINUX, AGENT_UNINSTALL_WINDOWS, formatSize, uninstallHint, DEFAULT_LINUX_PACKAGE, type OsId } from './downloads/osData';
 import { buildCommand, type InstallMode } from './downloads/commands';
 
-type Asset = ReleaseAsset;
+const AGENT_FILE = /peerdesk-agent/i;
 
-const card: React.CSSProperties = { border: '1px solid var(--border-dim)', borderRadius: 10, padding: 18, background: 'var(--bg-surface)' };
-const h: React.CSSProperties = { fontSize: 13, fontWeight: 600, color: 'var(--text-1)', marginBottom: 8 };
-// A choice in a row of options (OS, distro, install mode): the kit's primary
-// skin when chosen, secondary otherwise.
-const choice = (padding: string, fontSize: number) => ({ padding, fontSize, borderRadius: 6, fontWeight: 400 });
+/** One of a few, all in sight: the system, the distribution, how to install. */
+function Choice<T extends string>({ label, value, options, onChange }: {
+  label: string; value: T; options: { value: T; label: string; title?: string; disabled?: boolean }[]; onChange: (v: T) => void;
+}) {
+  useSegmentedStyles();
+  return (
+    <div data-pd-seg role="group" aria-label={label} style={{ flexWrap: 'wrap', width: 'fit-content', maxWidth: '100%' }}>
+      {options.map(o => (
+        <button key={o.value} type="button" aria-pressed={o.value === value} disabled={o.disabled} title={o.title} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A command and what it is for, inside a group. */
+function Command({ label, children }: { label?: string; children: ReactNode }) {
+  return (
+    <div style={{ display: 'grid', gap: 8, padding: '12px 16px' }}>
+      {label && <p>{label}</p>}
+      {children}
+    </div>
+  );
+}
 
 export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: OsId) => void }) {
   const { t } = useTranslation('downloads');
@@ -91,22 +112,28 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
     return raw.startsWith('downloads:') ? t(raw) : raw;
   };
 
-  const dl = (a: Asset) => (
-    <a key={a.name} href={a.browser_download_url}
-      style={{ padding: '5px 14px', fontSize: 12, border: '1px solid var(--border-dim)', borderRadius: 5, textDecoration: 'none', color: 'var(--text-1)', background: 'var(--bg-hover)' }}>
-      ⬇ {assetDisplayLabel(a.name)}{a.size ? ` · ${formatSize(a.size)}` : ''}
-    </a>
+  const dl = (a: ReleaseAsset) => (
+    <Row key={a.name} strong label={assetDisplayLabel(a.name)} note={[a.name, formatSize(a.size)].filter(Boolean).join(' · ')}>
+      <a data-pd-download href={a.browser_download_url} aria-label={`${t('downloads:page.download')} ${a.name}`}>
+        <Icon name="download" size={15} />{t('downloads:page.download')}
+      </a>
+    </Row>
   );
+  const none = (text: string) => <Row label={<span style={{ color: 'var(--text-2)' }}>{text}</span>} />;
+
+  const tab = OS_TABS.find(x => x.id === os) ?? OS_TABS[0];
+  const isLinux = tab.id === 'linux';
+  const assets = assetsFor(tab.match);
+  const agentAssets = assets.filter(a => AGENT_FILE.test(a.name));
+  const d = LINUX_DISTROS.find(x => x.id === distro) ?? LINUX_DISTROS[0];
+  const viewerAsset = isLinux ? assets.find(a => d.match(a.name)) : undefined;
+  const appAssets = isLinux ? [viewerAsset].filter(a => a !== undefined) : assets.filter(a => !AGENT_FILE.test(a.name));
 
   return (
-    <div style={{ padding: '20px 24px', maxWidth: 760, minHeight: '100%' }}>
+    <div data-pd-page>
       <PageHeader
         title={t('downloads:page.title')}
-        meta={release && (
-          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', background: 'var(--green-bg)', border: '1px solid var(--green-glow)', borderRadius: 20, padding: '2px 10px' }}>
-            {release.tag_name}
-          </span>
-        )}
+        meta={release && <span data-pd-tag style={{ margin: 0 }}>{release.tag_name}</span>}
         // `||`, not `??`: a manifest can carry html_url as an empty string, not
         // just as a missing key. A locally built release has no release page at
         // all, and even the GitHub mirror stores `rel.get("html_url", "")`. `??`
@@ -119,206 +146,134 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
         }
       />
 
-      <div style={{ ...card, marginBottom: 16 }}>
-        {!token ? (
-          <>
-            {/* The card's heading; the name field below gets its own label. */}
-            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 6, color: 'var(--text-2)' }}>{t('downloads:page.tokenLabel')}</div>
-            <label htmlFor={machineNameId} className="pd-sr-only">{t('downloads:page.machineNameLabel')}</label>
-            <div style={{ marginBottom: 8 }}>
-              <Input id={machineNameId} value={machineName} onChange={setMachineName}
-                placeholder={t('downloads:page.machineNamePlaceholder')} autoComplete="off"
-                style={{ padding: '8px 12px', fontSize: 13, borderRadius: 6, background: 'var(--bg-surface)' }} />
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <TreePicker value={placement} onChange={setPlacement} disabled={!accessToken} />
-              <Button onClick={generate} disabled={generating || !accessToken}
-                style={{ padding: '8px 18px', borderRadius: 6, fontSize: 14, fontWeight: 500 }}>
-                {generating ? t('downloads:page.generating') : t('downloads:page.generateToken')}
-              </Button>
-            </div>
-            <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--text-3)' }}>{t('downloads:page.tokenHint')}</p>
-          </>
-        ) : (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <div style={{ fontFamily: 'monospace', fontSize: 22, fontWeight: 700, letterSpacing: 3, color: 'var(--green)' }}>{token.token}</div>
-              <div style={{ fontSize: 12, color: 'var(--green)' }}>{secondsLeft > 0 ? t('downloads:page.expiresIn', { time: fmt(secondsLeft) }) : t('downloads:page.expired')} · {t('downloads:page.usedOnce')}</div>
-            </div>
-            <Button variant="secondary" onClick={() => setToken(null)} style={{ padding: '6px 14px', fontSize: 12, borderRadius: 6, color: 'var(--text-2)' }}>
-              {t('downloads:page.anotherToken')}
-            </Button>
-          </div>
-        )}
-      </div>
-
-      {state === 'loading' && <p style={{ color: 'var(--text-2)', fontSize: 13 }}>{t('downloads:page.loadingRelease')}</p>}
+      {state === 'loading' && <p style={{ color: 'var(--text-2)' }}>{t('downloads:page.loadingRelease')}</p>}
       {state === 'error' && (
-        <div style={card}>
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)' }}>
-            {t('downloads:page.loadError')}{' '}
-            {errorMessage && <span>({errorMessage}){' '}</span>}
+        <Group>
+          <Row label={<>{t('downloads:page.loadError')}{errorMessage && ` (${errorMessage})`}</>}>
             <a href={releasesUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>{t('downloads:page.openReleases')}</a>
-          </p>
-        </div>
+          </Row>
+        </Group>
       )}
 
       {state === 'ok' && release && (
         <>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 12 }}>
-            {OS_TABS.map(tab => (
-              <Button key={tab.id} variant={os === tab.id ? 'primary' : 'secondary'} aria-pressed={os === tab.id}
-                disabled={!tab.enabled} onClick={() => tab.enabled && onOsChange(tab.id)}
-                style={{ ...choice('6px 16px', 13), ...(os === tab.id ? {} : { color: 'var(--text-2)' }) }}>
-                {t(tab.label)}
-              </Button>
-            ))}
-          </div>
+          <Choice
+            label={t('downloads:page.system')} value={os} onChange={onOsChange}
+            options={OS_TABS.map(x => ({ value: x.id, label: t(x.label), disabled: !x.enabled }))}
+          />
 
-          {OS_TABS.filter(tab => tab.id === os).map(tab => {
-            const assets = assetsFor(tab.match);
-            const isLinux = tab.id === 'linux';
-            const d = LINUX_DISTROS.find(x => x.id === distro) ?? LINUX_DISTROS[0];
-            const viewerAsset = isLinux ? assets.find(a => d.match(a.name)) : undefined;
-            const agentAssets = assets.filter(a => /peerdesk-agent-linux/i.test(a.name));
-            return (
-              <div key={tab.id} style={{ ...card, display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {isLinux && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {LINUX_DISTROS.map(x => (
-                      <Button key={x.id} variant={distro === x.id ? 'primary' : 'secondary'} aria-pressed={distro === x.id}
-                        onClick={() => setDistro(x.id)}
-                        style={{ ...choice('5px 14px', 12), ...(distro === x.id ? {} : { color: 'var(--text-2)' }) }}>
-                        {t(x.label)}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-
-                <div>
-                  <div style={h}>{t('downloads:page.download')}</div>
-                  {isLinux ? (
-                    viewerAsset ? (
-                      <>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>{dl(viewerAsset)}</div>
-                        <CodeBlock code={d.installHint.replace(/<file>/g, viewerAsset.name)} />
-                      </>
-                    ) : (
-                      <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('downloads:page.noPackageForDistro', { distro: t(d.label), tag: release.tag_name })}</div>
-                    )
-                  ) : assets.length === 0 ? (
-                    <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('downloads:page.noFileForOs', { os: t(tab.label), tag: release.tag_name })}</div>
-                  ) : (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{assets.map(dl)}</div>
-                  )}
-                </div>
-
-                {isLinux && agentAssets.length > 0 && (
-                  <div>
-                    <div style={h}>{t('downloads:page.agentBinary')}</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{agentAssets.map(dl)}</div>
-                  </div>
-                )}
-
-                {tab.hasDeploy && (
-                  <div>
-                    <div style={h}>{t('downloads:page.deploy')}</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
-                      <div style={{ flex: '1 1 200px', minWidth: 160 }}>
-                        <label htmlFor={passwordId} className="pd-sr-only">{t('downloads:page.passwordLabel')}</label>
-                        <Input
-                          id={passwordId}
-                          value={pw}
-                          onChange={setPw}
-                          placeholder={t('downloads:page.passwordPlaceholder')}
-                          autoComplete="off"
-                          style={{ padding: '7px 10px', fontSize: 12, borderRadius: 6 }}
-                        />
-                      </div>
-                      {isLinux && (
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          {(['auto', 'headless', 'gui'] as const).map((mo) => (
-                            <Button key={mo} variant={mode === mo ? 'primary' : 'secondary'} aria-pressed={mode === mo}
-                              onClick={() => setMode(mo)}
-                              title={mo === 'auto' ? t('downloads:page.modeAutoTitle') : mo === 'headless' ? t('downloads:page.modeHeadlessTitle') : t('downloads:page.modeGuiTitle')}
-                              style={{ ...choice('6px 12px', 12), ...(mode === mo ? {} : { color: 'var(--text-2)' }) }}>
-                              {mo === 'auto' ? t('downloads:page.modeAuto') : mo === 'headless' ? t('downloads:page.modeHeadless') : t('downloads:page.modeGui')}
-                            </Button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <CodeBlock code={buildCommand(tab.id, { origin, token: token?.token ?? null, password: pw.trim() || undefined, mode: isLinux ? mode : undefined })} empty={t('downloads:page.generateTokenFirst')} />
-                  </div>
-                )}
-
-                <div>
-                  <div style={h}>{t('downloads:page.uninstallTerminal')}</div>
-                  {isLinux ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-2)', background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 6, padding: '8px 10px', lineHeight: 1.5 }}>
-                        ℹ️ <Trans
-                          i18nKey="downloads:page.uninstallInfo"
-                          components={{
-                            agentBold: <b />,
-                            notPackageBold: <b />,
-                            installCmd: <code>curl … | bash</code>,
-                            uninstallCmd: <code>{`apt/dnf/zypper remove ${release.linux_package || DEFAULT_LINUX_PACKAGE}`}</code>,
-                            extCmd: <code>.deb/.rpm</code>,
-                          }}
-                        />
-                      </div>
-                      {viewerAsset && (
-                        <div>
-                          <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 4 }}>{t('downloads:page.clientViewerLabel', { distro: t(d.label) })}</div>
-                          <CodeBlock code={uninstallHint(d, release.linux_package).replace(/<file>/g, viewerAsset.name)} />
-                        </div>
-                      )}
-                      <div>
-                        <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 4 }}>{t('downloads:page.agentUninstallLabel')}</div>
-                        <CodeBlock code={AGENT_UNINSTALL_LINUX} />
-                      </div>
-                    </div>
-                  ) : tab.id === 'windows' ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <div>
-                        <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 4 }}>{t('downloads:page.agentUninstallLabelWindows')}</div>
-                        <CodeBlock code={AGENT_UNINSTALL_WINDOWS} />
-                      </div>
-                      <p style={{ margin: 0, fontSize: 12, color: 'var(--text-2)' }}>{t('downloads:page.viewerUninstallWindows')}</p>
-                    </div>
-                  ) : (
-                    <p style={{ margin: 0, fontSize: 12, color: 'var(--text-2)' }}>{t('downloads:page.uninstallAndroid')}</p>
-                  )}
-                </div>
-
-                {tab.note && <p style={{ margin: 0, fontSize: 12, color: 'var(--text-2)' }}>{t(tab.note)}</p>}
+          <Group title={t('downloads:page.app')} note={t(tab.hasDeploy ? 'downloads:page.appNote' : 'downloads:page.appNoteViewer')}>
+            {isLinux && (
+              <div style={{ padding: '12px 16px' }}>
+                <Choice
+                  label={t('downloads:page.distro')} value={distro} onChange={setDistro}
+                  options={LINUX_DISTROS.map(x => ({ value: x.id, label: t(x.label) }))}
+                />
               </div>
-            );
-          })}
+            )}
+            {appAssets.map(dl)}
+            {appAssets.length === 0 && none(isLinux
+              ? t('downloads:page.noPackageForDistro', { distro: t(d.label), tag: release.tag_name })
+              : t('downloads:page.noFileForOs', { os: t(tab.label), tag: release.tag_name }))}
+            {viewerAsset && (
+              <Command label={t('downloads:page.installWith')}>
+                <CodeBlock code={d.installHint.replace(/<file>/g, viewerAsset.name)} />
+              </Command>
+            )}
+          </Group>
 
-          <div style={{ ...card, marginTop: 16 }}>
-            <div style={h}>{t('downloads:page.agentArgsTitle')}</div>
-            <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--text-2)' }}>{t('downloads:page.agentArgsSubtitle')}</p>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
+          {tab.hasDeploy && (
+            <Group title={t('downloads:page.agent')} note={t('downloads:page.agentNote')}>
+              {!token ? (
+                <div data-pd-form-row>
+                  <div>
+                    <label htmlFor={machineNameId} className="pd-sr-only">{t('downloads:page.machineNameLabel')}</label>
+                    <Input id={machineNameId} value={machineName} onChange={setMachineName}
+                      placeholder={t('downloads:page.machineNamePlaceholder')} autoComplete="off" />
+                  </div>
+                  <TreePicker value={placement} onChange={setPlacement} disabled={!accessToken} />
+                  <Button onClick={generate} disabled={generating || !accessToken}>
+                    {generating ? t('downloads:page.generating') : t('downloads:page.generateToken')}
+                  </Button>
+                </div>
+              ) : (
+                <Row
+                  label={<code style={{ fontSize: 18, fontWeight: 700, letterSpacing: 2, userSelect: 'all' }}>{token.token}</code>}
+                  note={<>{secondsLeft > 0 ? t('downloads:page.expiresIn', { time: fmt(secondsLeft) }) : t('downloads:page.expired')} · {t('downloads:page.usedOnce')}</>}
+                >
+                  <Button variant="secondary" onClick={() => setToken(null)} style={ROW_BUTTON}>{t('downloads:page.anotherToken')}</Button>
+                </Row>
+              )}
+              <div data-pd-form-row>
+                <div>
+                  <label htmlFor={passwordId} className="pd-sr-only">{t('downloads:page.passwordLabel')}</label>
+                  <Input id={passwordId} value={pw} onChange={setPw} placeholder={t('downloads:page.passwordPlaceholder')} autoComplete="off" />
+                </div>
+                {isLinux && (
+                  <Choice
+                    label={t('downloads:page.modeLabel')} value={mode} onChange={setMode}
+                    options={[
+                      { value: 'auto', label: t('downloads:page.modeAuto'), title: t('downloads:page.modeAutoTitle') },
+                      { value: 'headless', label: t('downloads:page.modeHeadless'), title: t('downloads:page.modeHeadlessTitle') },
+                      { value: 'gui', label: t('downloads:page.modeGui'), title: t('downloads:page.modeGuiTitle') },
+                    ]}
+                  />
+                )}
+              </div>
+              <Command label={t(isLinux ? 'downloads:page.runInTerminal' : 'downloads:page.runInPowerShell')}>
+                <CodeBlock
+                  code={buildCommand(tab.id, { origin, token: token?.token ?? null, password: pw.trim() || undefined, mode: isLinux ? mode : undefined })}
+                  empty={t('downloads:page.generateTokenFirst')}
+                />
+              </Command>
+              {agentAssets.map(dl)}
+            </Group>
+          )}
+
+          <Group title={t('downloads:page.uninstall')}>
+            {isLinux && (
+              <>
+                <div style={{ padding: '12px 16px', color: 'var(--text-2)' }}>
+                  <Trans
+                    i18nKey="downloads:page.uninstallInfo"
+                    components={{
+                      agentBold: <b />,
+                      notPackageBold: <b />,
+                      installCmd: <code>curl … | bash</code>,
+                      uninstallCmd: <code>{`apt/dnf/zypper remove ${release.linux_package || DEFAULT_LINUX_PACKAGE}`}</code>,
+                      extCmd: <code>.deb/.rpm</code>,
+                    }}
+                  />
+                </div>
+                {viewerAsset && (
+                  <Command label={t('downloads:page.clientViewerLabel', { distro: t(d.label) })}>
+                    <CodeBlock code={uninstallHint(d, release.linux_package).replace(/<file>/g, viewerAsset.name)} />
+                  </Command>
+                )}
+                <Command label={t('downloads:page.agentUninstallLabel')}><CodeBlock code={AGENT_UNINSTALL_LINUX} /></Command>
+              </>
+            )}
+            {tab.id === 'windows' && (
+              <>
+                <Row label={t('downloads:page.viewerUninstallWindows')} />
+                <Command label={t('downloads:page.agentUninstallLabelWindows')}><CodeBlock code={AGENT_UNINSTALL_WINDOWS} /></Command>
+              </>
+            )}
+            {tab.id === 'android' && <Row label={t('downloads:page.uninstallAndroid')} />}
+          </Group>
+
+          {tab.hasDeploy && (
+            <Group title={t('downloads:page.agentArgsTitle')} note={t('downloads:page.agentArgsSubtitle')}>
               {AGENT_ARGS.map(a => (
-                <div key={a.flag} style={{ display: 'flex', gap: 12, fontSize: 12, padding: '5px 0', borderBottom: '1px solid var(--border-dim)' }}>
-                  <code style={{ minWidth: 170, fontFamily: 'monospace', color: 'var(--green)' }}>{a.flag}</code>
-                  <span style={{ color: 'var(--text-2)' }}>{t(a.meaning)}</span>
+                <div key={a.flag} style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 16px', padding: '9px 16px' }}>
+                  <code style={{ flex: '0 0 170px', fontSize: 12 }}>{a.flag}</code>
+                  <span style={{ flex: '1 1 260px', color: 'var(--text-2)' }}>{t(a.meaning)}</span>
                 </div>
               ))}
-            </div>
-          </div>
+            </Group>
+          )}
 
-          <div style={{ ...card, marginTop: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 22 }}>🌐</span>
-              <div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{t('downloads:page.webViewerTitle')}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('downloads:page.webViewerSubtitle')}</div>
-              </div>
-            </div>
-          </div>
+          <p style={{ color: 'var(--text-2)' }}>{t('downloads:page.webViewerTitle')}: {t('downloads:page.webViewerSubtitle')}</p>
         </>
       )}
     </div>

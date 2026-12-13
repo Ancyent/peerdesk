@@ -28,8 +28,7 @@
     "noAccessAsk": "Cere-i administratorului să te adauge.",
     "otherAccount": "Folosește alt cont",
     "failed": "Nu s-a putut face conexiunea la {{name}}",
-    "saveFailed": "Ești conectat, dar parola nu a putut fi salvată.",
-    "changeMachine": "Schimbă ID-ul"
+    "saveFailed": "Ești conectat, dar parola nu a putut fi salvată."
   },
   "notice": {
     "lost": "Conexiune pierdută",

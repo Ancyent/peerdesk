@@ -1,0 +1,67 @@
+{
+  "connect": {
+    "title": "Conectare la o mașină",
+    "label": "Numele sau ID-ul mașinii",
+    "placeholder": "Scrie un nume sau un ID de 9 cifre",
+    "button": "Conectează",
+    "hint": "Numele vin din contul tău. Un ID merge pentru orice mașină.",
+    "hintSignedOut": "ID-ul apare în PeerDesk, pe cealaltă mașină.",
+    "pressEnter": "Apasă Enter ca să te conectezi la {{name}}.",
+    "matchOffline": "Mașina e offline. Scrie ID-ul complet ca să încerci oricum.",
+    "missingDigits": "Cifre rămase: {{n}}",
+    "noMatch": "Nicio mașină cu numele acesta."
+  },
+  "list": {
+    "places": "Locații",
+    "recent": "Recente",
+    "online": "Online",
+    "all": "Toate mașinile",
+    "matches": "Rezultate",
+    "machine": "Mașină",
+    "place": "Locație",
+    "system": "Sistem",
+    "state": "Stare",
+    "action": "Acțiune",
+    "connectTo": "Conectează-te la {{name}}"
+  },
+  "state": {
+    "online": "Online",
+    "offline": "Offline",
+    "seen": "Văzută {{when}}",
+    "unknown": "Necunoscută"
+  },
+  "details": {
+    "id": "ID",
+    "version": "PeerDesk",
+    "savedPassword": "Parolă salvată",
+    "passwordSaved": "Se conectează fără să o ceară.",
+    "passwordNone": "Niciuna. O scrii de fiecare dată.",
+    "forget": "Uită",
+    "forgetFailed": "Parola nu a putut fi uitată. Încearcă din nou.",
+    "autoUpdate": "Actualizează singur PeerDesk",
+    "autoUpdateOn": "Pornit. Îl poate schimba un administrator.",
+    "autoUpdateOff": "Oprit. Îl poate schimba un administrator.",
+    "autoUpdateFailed": "Setarea de actualizare nu a putut fi schimbată. Încearcă din nou."
+  },
+  "empty": {
+    "unknownId": "Nu e în lista ta",
+    "unknownIdNote": "Te poți conecta oricum. Ai nevoie de parola ei.",
+    "partialId": "Continuă ID-ul",
+    "partialIdNote": "Un ID are 9 cifre.",
+    "noMatch": "Nimic găsit",
+    "noMatchNote": "Verifică numele sau scrie ID-ul de 9 cifre al mașinii.",
+    "loading": "Se încarcă mașinile…",
+    "failed": "Mașinile tale nu s-au putut încărca",
+    "failedNote": "Se reîncearcă singur. Te poți conecta în continuare cu un ID.",
+    "noneOnline": "Nicio mașină online",
+    "noRecent": "Nicio conexiune recentă",
+    "noRecentNote": "Aici apar mașinile la care te conectezi.",
+    "noMachines": "Nicio mașină încă",
+    "noMachinesNote": "Instalează PeerDesk pe o mașină și leag-o de contul tău."
+  },
+  "down": {
+    "title": "Serverul nu răspunde",
+    "note": "Se reîncearcă singur. Verifică internetul acestei mașini.",
+    "retry": "Încearcă acum"
+  }
+}

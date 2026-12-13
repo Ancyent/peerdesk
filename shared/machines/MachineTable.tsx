@@ -18,8 +18,8 @@ interface Props {
   onConnect: (peerId: string) => void;
   /** Where a session with it lives, so a browser can open it in a tab. */
   hrefFor?: (peerId: string) => string;
-  /** Instead of Connect, for a list of machines to decide about. */
-  action?: (row: MachineRow) => ReactNode;
+  /** Instead of Connect, for a machine to decide about; undefined leaves it. */
+  action?: (row: MachineRow) => ReactNode | undefined;
   /** How wide that is. */
   actionWidth?: number;
 }
@@ -49,6 +49,7 @@ export function MachineTable({ t, language, rows, stale, selectedId, onSelect, o
       <tbody>
         {rows.map(r => {
           const id = formatPeerId(r.peerId);
+          const custom = action?.(r);
           return (
             // The hook is published: a theme can style a machine by it.
             <tr key={r.peerId} data-pd-machine data-offline={r.online === false ? '1' : undefined}>
@@ -70,7 +71,7 @@ export function MachineTable({ t, language, rows, stale, selectedId, onSelect, o
               <td data-pd-optional>{r.place}</td>
               <td data-pd-optional>{r.os}</td>
               {showState && <td data-pd-state><MachineState t={t} language={language} row={r} stale={stale} /></td>}
-              <td style={{ textAlign: 'right', paddingRight: 0 }}>{action ? action(r) : connect(r, r.name ?? id)}</td>
+              <td style={{ textAlign: 'right', paddingRight: 0 }}>{custom !== undefined ? custom : connect(r, r.name ?? id)}</td>
             </tr>
           );
         })}

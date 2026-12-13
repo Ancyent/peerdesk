@@ -205,11 +205,6 @@ body::before {
   50%       { opacity: 0.4; transform: scale(0.85); }
 }
 
-@keyframes scan-line {
-  0%   { top: 0; }
-  100% { top: 110px; }
-}
-
 @keyframes slide-in {
   from { opacity: 0; transform: translateY(-4px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -261,13 +256,6 @@ body::before {
 /* PageHeader: the actions slot sits on the right of the title row. */
 .pd-page-header-actions { margin-left: auto; }
 
-/* The Machines search keeps its 200px on wide screens. */
-.pd-search { width: 200px; }
-
-/* A form row (invite bar, API key bar) whose controls wrap under the field
-   rather than squeezing it to nothing. */
-.pd-form-row-field { flex: 1 1 220px; min-width: 0; }
-
 /* Org tree row actions (add, rename, delete). Shown on hover, and also while
    the row or one of its buttons has keyboard focus, so they are reachable
    without a mouse. A touch screen has no hover at all, so there they are
@@ -290,5 +278,4 @@ body::before {
    which turns the AppShell sidebar into an off-canvas drawer. */
 @media (max-width: 720px) {
   .pd-page-header-actions { margin-left: 0; flex-basis: 100%; }
-  .pd-search { width: 100%; }
 }

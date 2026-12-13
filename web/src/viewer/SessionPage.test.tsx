@@ -40,8 +40,8 @@ const MACHINE = { id: 'm1', peer_id: '987654321', name: 'Reception PC', is_onlin
 let root: Root;
 let host: HTMLDivElement;
 const onClose = vi.fn();
-const mount = (machine: Partial<MachineOut> = {}) => act(async () => {
-  root.render(<NotifyProvider><SessionPage machine={{ ...MACHINE, ...machine }} onClose={onClose} /></NotifyProvider>);
+const mount = (machine: Partial<MachineOut> | null = {}, peerId = MACHINE.peer_id) => act(async () => {
+  root.render(<NotifyProvider><SessionPage peerId={peerId} machine={machine && { ...MACHINE, ...machine }} onClose={onClose} /></NotifyProvider>);
 });
 const named = (name: string) => [...host.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === name)!;
 const fill = (input: HTMLInputElement, value: string) => act(() => {
@@ -91,41 +91,14 @@ describe('SessionPage', () => {
     expect(host.textContent).toContain('The saved password no longer works');
   });
 
-  it('treats a changed ID as another machine: its own name, nothing remembered', async () => {
-    await mount();
-    fill(host.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!, '123 456 78');
-    fill(password(), 'pw');
-    expect(named('Connect').disabled).toBe(true);
-    fill(host.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!, '123 456 789');
+  it('connects to a bare ID, which nothing can be remembered for', async () => {
+    await mount(null, '123456789');
     expect(host.textContent).toContain('Connect to 123 456 789');
     expect(host.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(named('Connect').disabled).toBe(true);
+    fill(password(), 'pw');
     await submit();
     expect(joins()[0].peer_id).toBe('123456789');
-  });
-
-  it('leaves the ID as typed until the field is left, so the caret stays', async () => {
-    await mount();
-    const id = host.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
-    fill(id, '123 56 789');
-    expect(id.value).toBe('123 56 789');
-    fill(id, '123 056 789');
-    fill(id, '123056789');
-    expect(id.value).toBe('123056789');
-    act(() => { id.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
-    expect(id.value).toBe('123 056 789');
-    fill(id, '1230567890');
-    fill(password(), 'pw');
-    expect(named('Connect').disabled, 'ten digits are no ID').toBe(true);
-  });
-
-  it('lets a wrong ID be corrected after no answer', async () => {
-    await mount();
-    fill(password(), 'pw'); await submit();
-    await say({ type: 'error', code: 'not_found' });
-    act(() => { named('Change the ID').click(); });
-    fill(host.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!, '123456789');
-    fill(password(), 'pw'); await submit();
-    expect(joins().map(j => j.peer_id)).toEqual(['987654321', '123456789']);
   });
 
   it('shows whose product it is above the window', async () => {

@@ -1,6 +1,8 @@
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Input, useConfirm, useNotify, Modal, InlineError } from '@pd/ui';
+import { Button, Group, InlineError, Input, Modal, Row, ROW_BUTTON, useConfirm, useNotify } from '@pd/ui';
+import { Notice } from '@pd/machines';
+import { OneTime } from '../components/OneTime';
 import { PageHeader } from '../components/PageHeader';
 import { useAuth } from '../auth/useAuth';
 import { api, ApiError, type ApiKeyListOut } from '../api/client';
@@ -30,14 +32,11 @@ export function ApiKeysPage({ onNavigateToMachines }: Props) {
   const [revealError, setRevealError] = useState<string | null>(null);
   const [revealSubmitting, setRevealSubmitting] = useState(false);
   const [revealedKeys, setRevealedKeys] = useState<Record<string, string>>({});
-  // Tracks which "Copy" button most recently succeeded — the freshly-created
-  // key banner uses the sentinel id 'new' (it has no api-key id of its own
-  // in scope here), a revealed key uses its own `k.id`. One id can be
-  // "copied" at a time, matching the one-banner-at-a-time / one-row-click-at-
-  // a-time reality of the UI.
+  // The revealed key whose "Copy" was just used.
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const revealTitleId = useId();
   const nameFieldId = useId();
+  const approveFieldId = useId();
 
   const load = () => {
     if (!accessToken) return;
@@ -124,117 +123,87 @@ export function ApiKeysPage({ onNavigateToMachines }: Props) {
   };
 
   return (
-    <div style={{ padding: '20px 24px', maxWidth: 700, minHeight: '100%' }}>
+    <div data-pd-page>
       <PageHeader title={t('apikeys:title')} subtitle={t('apikeys:subtitle')} />
 
-      {/* Create form */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 20, padding: 16, background: 'var(--bg-surface)', borderRadius: 8, border: '1px solid var(--border-dim)' }}>
-        <div className="pd-form-row-field">
-          <label htmlFor={nameFieldId} className="pd-sr-only">{t('apikeys:nameLabel')}</label>
-          <Input
-            id={nameFieldId}
-            value={newName}
-            onChange={setNewName}
-            placeholder={t('apikeys:namePlaceholder')}
-            autoComplete="off"
-            style={{ padding: '7px 12px', fontSize: 13 }}
-            onKeyDown={e => { if (e.key === 'Enter') void handleCreate(); }}
-          />
+      <Group title={t('apikeys:newHeading')}>
+        <div data-pd-form-row>
+          <div>
+            <label htmlFor={nameFieldId} className="pd-sr-only">{t('apikeys:nameLabel')}</label>
+            <Input
+              id={nameFieldId}
+              value={newName}
+              onChange={setNewName}
+              placeholder={t('apikeys:namePlaceholder')}
+              autoComplete="off"
+              onKeyDown={e => { if (e.key === 'Enter' && !creating) void handleCreate(); }}
+            />
+          </div>
+          <Button onClick={handleCreate} disabled={creating || !newName.trim()}>
+            {creating ? t('apikeys:creating') : t('apikeys:create')}
+          </Button>
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-2)', whiteSpace: 'nowrap', cursor: 'pointer' }}>
-          <input type="checkbox" checked={autoApprove} onChange={e => setAutoApprove(e.target.checked)} />
-          {t('apikeys:autoApprove')}
-        </label>
-        <Button
-          onClick={handleCreate}
-          disabled={creating || !newName.trim()}
-          style={{ padding: '7px 16px', fontSize: 13 }}
-        >
-          {creating ? t('apikeys:creating') : t('apikeys:create')}
-        </Button>
-      </div>
+        <Row label={<label htmlFor={approveFieldId}>{t('apikeys:autoApprove')}</label>} note={t('apikeys:autoApproveNote')}>
+          <input id={approveFieldId} type="checkbox" checked={autoApprove} onChange={e => setAutoApprove(e.target.checked)} />
+        </Row>
+      </Group>
 
-      {/* Newly created key — show once */}
       {newKey && (
-        <div style={{ marginBottom: 20, padding: 16, background: 'var(--green-bg)', border: '1px solid var(--green-glow)', borderRadius: 8 }}>
-          <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600, color: 'var(--green)' }}>
-            ✓ {t('apikeys:created.notice')}
-          </p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            <code style={{ flex: '1 1 220px', minWidth: 0, padding: '6px 10px', background: 'rgba(0,229,160,0.15)', borderRadius: 4, fontSize: 12, fontFamily: 'monospace', wordBreak: 'break-all', color: 'var(--text-1)' }}>
-              {newKey}
-            </code>
-            <Button onClick={() => handleCopy('new', newKey)} style={{ padding: '6px 12px', fontSize: 12, borderRadius: 6 }}>
-              {copiedId === 'new' ? t('apikeys:copied') : t('apikeys:copy')}
-            </Button>
-            <Button variant="secondary" onClick={() => setNewKey(null)} style={{ padding: '6px 12px', fontSize: 12, borderRadius: 6, color: 'var(--text-2)' }}>
-              {t('apikeys:dismiss')}
-            </Button>
-          </div>
-          <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--text-2)' }}>
-            {t('apikeys:created.deployLabel')} <code style={{ background: 'rgba(0,229,160,0.15)', padding: '2px 4px', borderRadius: 3, fontSize: 11, color: 'var(--text-1)' }}>
-              peerdesk-agent --server=YOUR_SERVER --api-key={newKey}
-            </code>
-          </p>
-        </div>
+        <OneTime
+          key={newKey}
+          title={t('apikeys:created.notice')} label={t('apikeys:title')} value={newKey}
+          copy={t('apikeys:copy')} copied={t('apikeys:copied')} dismiss={t('apikeys:dismiss')}
+          onDismiss={() => setNewKey(null)}
+        >
+          {t('apikeys:created.deployLabel')} <code style={{ overflowWrap: 'anywhere' }}>peerdesk-agent --server=YOUR_SERVER --api-key={newKey}</code>
+        </OneTime>
       )}
 
-      {loading && <p style={{ color: 'var(--text-3)', fontSize: 13 }}>{t('common:loading')}</p>}
+      {loading && <p style={{ color: 'var(--text-2)' }}>{t('common:loading')}</p>}
+      {!loading && keys.length === 0 && <Notice title={t('apikeys:empty')} />}
 
-      {!loading && keys.length === 0 && (
-        <div style={{ padding: 32, border: '1px dashed var(--border)', borderRadius: 8, textAlign: 'center', color: 'var(--text-3)', fontSize: 13 }}>
-          {t('apikeys:empty')}
-        </div>
+      {keys.length > 0 && (
+        <Group title={t('apikeys:listHeading')}>
+          {keys.map(k => (
+            <Row
+              key={k.id} strong
+              label={<>{k.name}{k.auto_approve && <span data-pd-tag>{t('apikeys:autoApprove')}</span>}</>}
+              note={
+                <>
+                  <code style={{ overflowWrap: 'anywhere', userSelect: revealedKeys[k.id] ? 'all' : undefined }}>{revealedKeys[k.id] ?? k.key_preview}</code>
+                  {' · '}
+                  {k.machine_count === 0 ? (
+                    <span data-testid="key-machine-count">{t('apikeys:machineCount', { count: k.machine_count })}</span>
+                  ) : (
+                    <a
+                      href={`/machines?key=${encodeURIComponent(k.id)}`}
+                      data-testid="key-machine-count"
+                      onClick={(e) => {
+                        if (!isPlainLeftClick(e)) return;
+                        e.preventDefault();
+                        onNavigateToMachines?.(k.id);
+                      }}
+                      style={{ color: 'var(--accent)', textDecoration: 'none' }}
+                    >
+                      {t('apikeys:machineCount', { count: k.machine_count })}
+                    </a>
+                  )}
+                  {k.last_used_at && <> · {t('apikeys:lastUsed', { date: formatDate(k.last_used_at) })}</>}
+                </>
+              }
+            >
+              {revealedKeys[k.id] ? (
+                <Button onClick={() => handleCopy(k.id, revealedKeys[k.id])} style={ROW_BUTTON}>
+                  {copiedId === k.id ? t('apikeys:copied') : t('apikeys:copy')}
+                </Button>
+              ) : (
+                <Button variant="secondary" onClick={() => openReveal(k)} style={ROW_BUTTON}>{t('apikeys:reveal.action')}</Button>
+              )}
+              <Button variant="secondary" onClick={() => handleRevoke(k)} style={{ ...ROW_BUTTON, color: 'var(--red)' }}>{t('apikeys:revoke')}</Button>
+            </Row>
+          ))}
+        </Group>
       )}
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {keys.map(k => (
-          <div key={k.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'var(--bg-surface)', border: '1px solid var(--border-dim)', borderRadius: 8 }}>
-            <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{k.name}</span>
-                {k.auto_approve && (
-                  <span style={{ fontSize: 11, padding: '2px 6px', background: 'rgba(0,168,255,0.12)', color: 'var(--accent-2)', borderRadius: 10, fontWeight: 500 }}>{t('apikeys:autoApprove')}</span>
-                )}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 2 }}>
-                <code style={{ background: 'var(--bg-hover)', padding: '1px 4px', borderRadius: 3, color: 'var(--text-1)', wordBreak: 'break-all' }}>
-                  {revealedKeys[k.id] ?? k.key_preview}
-                </code>
-                {k.machine_count === 0 ? (
-                  <span data-testid="key-machine-count" style={{ marginLeft: 8, color: 'var(--text-3)' }}>
-                    {t('apikeys:machineCount', { count: k.machine_count })}
-                  </span>
-                ) : (
-                  <a
-                    href={`/machines?key=${encodeURIComponent(k.id)}`}
-                    data-testid="key-machine-count"
-                    onClick={(e) => {
-                      if (!isPlainLeftClick(e)) return;
-                      e.preventDefault();
-                      onNavigateToMachines?.(k.id);
-                    }}
-                    style={{ marginLeft: 8, color: 'var(--text-3)', textDecoration: 'none' }}
-                  >
-                    {t('apikeys:machineCount', { count: k.machine_count })}
-                  </a>
-                )}
-                {k.last_used_at && <span style={{ marginLeft: 8 }}>{t('apikeys:lastUsed', { date: formatDate(k.last_used_at) })}</span>}
-              </div>
-            </div>
-            {revealedKeys[k.id] ? (
-              <Button onClick={() => handleCopy(k.id, revealedKeys[k.id])} style={{ padding: '5px 10px', fontSize: 12, borderRadius: 6 }}>
-                {copiedId === k.id ? t('apikeys:copied') : t('apikeys:copy')}
-              </Button>
-            ) : (
-              <Button variant="secondary" onClick={() => openReveal(k)} style={{ padding: '5px 10px', fontSize: 12, borderRadius: 6, color: 'var(--text-2)' }}>
-                {t('apikeys:reveal.action')}
-              </Button>
-            )}
-            <Button variant="secondary" onClick={() => handleRevoke(k)} style={{ padding: '5px 10px', fontSize: 12, borderRadius: 6, background: 'var(--red-bg)', color: 'var(--red)', borderColor: 'var(--red)' }}>{t('apikeys:revoke')}</Button>
-          </div>
-        ))}
-      </div>
 
       <Modal open={revealTarget !== null} onClose={closeReveal} labelledBy={revealTitleId}>
         <div id={revealTitleId} style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)', marginBottom: 8 }}>

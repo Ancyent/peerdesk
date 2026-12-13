@@ -2,7 +2,7 @@
 // it is searched, and the pieces that draw it. Like shared/viewer, components
 // take a `t` translate function; each app owns its `home:*` catalog.
 export {
-  PEER_ID_LENGTH, buildRows, connectTarget, countFor, filterRows, formatQuery, isPeerId, matchesQuery, missingDigits, placesOf, toRow,
+  PEER_ID_LENGTH, buildRows, connectTarget, countFor, filterRows, formatQuery, isPeerId, matchesQuery, missingDigits, namePlaces, placesOf, toRow,
   type ApiMachine, type ConnectTarget, type MachineRow, type Place, type Scope,
 } from './list';
 export { makeRecents, type RecentConnection, type Recents } from './recents';

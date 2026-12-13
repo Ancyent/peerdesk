@@ -20,7 +20,7 @@ function Badge({ children, tone = 'accent' }: { children: string; tone?: 'accent
     muted: { color: 'var(--text-2)', background: 'var(--bg-hover)' },
   }[tone];
   return (
-    <span style={{ ...colors, fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+    <span style={{ ...colors, fontSize: 12, fontWeight: 600, padding: '1px 7px', borderRadius: 9 }}>
       {children}
     </span>
   );
@@ -52,7 +52,7 @@ function Card({ entry, token, onOpen }: { entry: GalleryEntry; token: string | n
       style={{
         display: 'flex', flexDirection: 'column', padding: 0, textAlign: 'left', cursor: 'pointer',
         borderRadius: 'var(--radius)', overflow: 'hidden', background: 'var(--bg-surface)',
-        border: theme.is_active ? '2px solid var(--accent)' : '1px solid var(--border-dim)',
+        border: 0, boxShadow: theme.is_active ? '0 0 0 2px var(--accent)' : '0 0 0 1px var(--border-dim)',
         color: 'inherit', font: 'inherit',
       }}
     >
@@ -64,7 +64,7 @@ function Card({ entry, token, onOpen }: { entry: GalleryEntry; token: string | n
           {entry.kind === 'builtin' && <Badge tone="muted">{t('themes:gallery.builtinBadge')}</Badge>}
           {invalid && <Badge tone="red">{t('themes:gallery.invalidBadge')}</Badge>}
         </div>
-        <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
+        <span style={{ fontSize: 13, color: 'var(--text-2)' }}>
           {t('themes:gallery.meta', { version: theme.version, author: theme.author_name })}
         </span>
       </div>
@@ -202,10 +202,10 @@ export function ThemeGallery() {
   return (
     <section aria-labelledby="pd-themes-heading" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
-        <h2 id="pd-themes-heading" style={{ margin: '0 0 4px', fontSize: 16, color: 'var(--text-1)' }}>
+        <h2 id="pd-themes-heading">
           {t('themes:gallery.heading')}
         </h2>
-        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-3)', lineHeight: 1.5 }}>{t('themes:gallery.intro')}</p>
+        <p style={{ color: 'var(--text-2)' }}>{t('themes:gallery.intro')}</p>
       </div>
 
       <ThemeEscapePanel canRevert={Boolean(active)} reverting={busy} onRevert={() => void revert()} />
@@ -224,11 +224,11 @@ export function ThemeGallery() {
       </div>
 
       {loadError && <InlineError size={13}>{t('themes:gallery.loadFailed')}: {loadError}</InlineError>}
-      {!data && !loadError && <div style={{ fontSize: 13, color: 'var(--text-3)' }}>{t('themes:gallery.loading')}</div>}
+      {!data && !loadError && <div style={{ color: 'var(--text-2)' }}>{t('themes:gallery.loading')}</div>}
 
       {data && (
         <>
-          <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
+          <div style={{ fontSize: 13, color: 'var(--text-2)' }}>
             {t('themes:gallery.usage', {
               count: data.usage.count, max: data.limits.max_themes,
               used: formatBytes(data.usage.bytes), maxBytes: formatBytes(data.limits.max_bytes),
@@ -245,7 +245,7 @@ export function ThemeGallery() {
             ))}
           </div>
           {data.themes.length === 0 && (
-            <div style={{ fontSize: 13, color: 'var(--text-3)' }}>{t('themes:gallery.empty')}</div>
+            <div style={{ color: 'var(--text-2)' }}>{t('themes:gallery.empty')}</div>
           )}
         </>
       )}

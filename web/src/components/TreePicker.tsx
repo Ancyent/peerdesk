@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '@pd/ui';
+import { Icon, type IconName } from '@pd/machines';
 import { useAuth } from '../auth/useAuth';
 import { api, type CompanyOut, type LocationOut, type GroupOut } from '../api/client';
 import { localizeError } from '../api/errors';
@@ -17,17 +18,17 @@ interface Props {
 
 const field: CSSProperties = {
   width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center',
-  justifyContent: 'space-between', gap: 8, padding: '8px 12px', fontSize: 13,
-  border: '1px solid var(--border-dim)', borderRadius: 6,
-  background: 'var(--bg-surface)', color: 'var(--text-1)', cursor: 'pointer',
+  justifyContent: 'space-between', gap: 8, padding: '9px 12px', font: 'inherit', fontSize: 14,
+  border: '1px solid var(--border-dim)', borderRadius: 8,
+  background: 'var(--bg-hover)', color: 'var(--text-1)', cursor: 'pointer',
   textAlign: 'left',
 };
 const searchInput: CSSProperties = {
-  width: '100%', boxSizing: 'border-box', padding: '7px 10px', fontSize: 12,
-  border: '1px solid var(--border-dim)', borderRadius: 5,
+  width: '100%', boxSizing: 'border-box', padding: '7px 10px', font: 'inherit', fontSize: 13,
+  border: '1px solid var(--border-dim)', borderRadius: 7,
   background: 'var(--bg-surface)', color: 'var(--text-1)',
 };
-const icon: Record<PickerNode['type'], string> = { company: '🏢', location: '📍', group: '📁' };
+const icon: Record<PickerNode['type'], IconName> = { company: 'building', location: 'pin', group: 'folder' };
 
 export function TreePicker({ value, onChange, disabled }: Props) {
   const { t } = useTranslation('organization');
@@ -139,15 +140,15 @@ export function TreePicker({ value, onChange, disabled }: Props) {
         onClick={() => pick(node)}
         onMouseMove={() => { if (!highlighted) setActive(i); }}
         style={{
-          display: 'flex', alignItems: 'center', gap: 6,
-          padding: '6px 10px', paddingLeft: 10 + (node?.depth ?? 0) * 16, fontSize: 12,
-          borderRadius: 5, cursor: 'pointer',
-          color: selected ? 'var(--accent)' : 'var(--text-2)',
-          fontWeight: selected ? 500 : 400,
-          background: selected ? 'var(--bg-active)' : highlighted ? 'var(--bg-hover)' : 'transparent',
+          display: 'flex', alignItems: 'center', gap: 7,
+          padding: '7px 10px', paddingLeft: 10 + (node?.depth ?? 0) * 16, fontSize: 13,
+          borderRadius: 7, cursor: 'pointer',
+          color: 'var(--text-1)',
+          fontWeight: selected ? 600 : 400,
+          background: selected ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : highlighted ? 'var(--bg-hover)' : 'transparent',
           boxShadow: highlighted ? 'inset 0 0 0 1px var(--accent)' : 'none',
         }}>
-        {node && <span aria-hidden style={{ flexShrink: 0 }}>{icon[node.type]}</span>}
+        {node && <span style={{ display: 'flex', flex: 'none', color: 'var(--text-2)' }}><Icon name={icon[node.type]} size={16} /></span>}
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {node ? node.name : t('organization:picker.noPlacement')}
         </span>
@@ -163,7 +164,7 @@ export function TreePicker({ value, onChange, disabled }: Props) {
         style={{ ...field, opacity: disabled ? 0.5 : 1, cursor: disabled ? 'not-allowed' : 'pointer' }}>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           color: value ? 'var(--text-1)' : 'var(--text-3)' }}>{label}</span>
-        <span aria-hidden style={{ color: 'var(--text-3)', fontSize: 10, flexShrink: 0 }}>▾</span>
+        <span style={{ display: 'flex', flex: 'none', color: 'var(--text-3)', transform: 'rotate(90deg)' }}><Icon name="chevron" size={14} /></span>
       </button>
 
       {open && (
@@ -185,12 +186,12 @@ export function TreePicker({ value, onChange, disabled }: Props) {
             <div id={listId} role="listbox" aria-label={t('organization:picker.searchLabel')}>
               {options.map((n, i) => option(n, i))}
             </div>
-            {loading && <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-3)' }}>{t('organization:picker.loading')}</div>}
+            {loading && <div style={{ padding: '8px 10px', fontSize: 13, color: 'var(--text-2)' }}>{t('organization:picker.loading')}</div>}
             {!loading && loaded && nodes.length === 0 && (
-              <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-3)' }}>{t('organization:picker.noOrganizations')}</div>
+              <div style={{ padding: '8px 10px', fontSize: 13, color: 'var(--text-2)' }}>{t('organization:picker.noOrganizations')}</div>
             )}
             {!loading && loaded && query.trim() && options.length === 1 && (
-              <div role="status" style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-3)' }}>{t('organization:picker.noResults')}</div>
+              <div role="status" style={{ padding: '8px 10px', fontSize: 13, color: 'var(--text-2)' }}>{t('organization:picker.noResults')}</div>
             )}
           </div>
         </div>

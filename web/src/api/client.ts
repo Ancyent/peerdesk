@@ -114,6 +114,10 @@ export interface TokenResponse {
   access_token: string;
   refresh_token: string;
   token_type: string;
+  /** The password was right and the account also wants a code: the tokens here
+   *  are empty, and `temp_token` goes with the code (loginCode). */
+  requires_2fa?: boolean;
+  temp_token?: string | null;
 }
 
 export interface UserOut {
@@ -364,6 +368,12 @@ export const api = {
       request<TokenResponse>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password, remember_me }),
+      }),
+    /** `code` is the one from an authenticator app. */
+    loginCode: (temp_token: string, code: string, remember_me = false) =>
+      request<TokenResponse>('/auth/login/2fa', {
+        method: 'POST',
+        body: JSON.stringify({ temp_token, code, remember_me }),
       }),
     logout: (refresh_token: string) =>
       request<void>('/auth/logout', { method: 'POST', body: JSON.stringify({ refresh_token }) }),

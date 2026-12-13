@@ -29,9 +29,7 @@
     "otherAccount": "Use another account",
     "failed": "Could not connect to {{name}}",
     "saveFailed": "You are connected, but the password could not be saved.",
-    "machineId": "Machine ID",
-    "thatMachine": "that machine",
-    "changeMachine": "Change the ID"
+    "thatMachine": "that machine"
   },
   "notice": {
     "lost": "Connection lost",
@@ -111,9 +109,11 @@
     "loss": "Loss"
   },
   "fileTransfer": {
-    "sendFile": "Send file",
+    "choose": "Choose a file…",
+    "note": "It lands in Downloads on {{name}}.",
     "sent": "Sent",
-    "failed": "Failed"
+    "failed": "Not sent",
+    "close": "Close"
   },
   "codeBlock": {
     "copy": "Copy command",

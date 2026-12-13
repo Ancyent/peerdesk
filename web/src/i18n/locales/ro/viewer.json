@@ -29,9 +29,7 @@
     "otherAccount": "Folosește alt cont",
     "failed": "Nu s-a putut face conexiunea la {{name}}",
     "saveFailed": "Ești conectat, dar parola nu a putut fi salvată.",
-    "machineId": "ID-ul calculatorului",
-    "thatMachine": "acel calculator",
-    "changeMachine": "Schimbă ID-ul"
+    "thatMachine": "acel calculator"
   },
   "notice": {
     "lost": "Conexiune pierdută",
@@ -111,9 +109,11 @@
     "loss": "Pierderi"
   },
   "fileTransfer": {
-    "sendFile": "Trimite fișier",
+    "choose": "Alege un fișier…",
+    "note": "Ajunge în Descărcări pe {{name}}.",
     "sent": "Trimis",
-    "failed": "Eșuat"
+    "failed": "Nu s-a trimis",
+    "close": "Închide"
   },
   "codeBlock": {
     "copy": "Copiază comanda",

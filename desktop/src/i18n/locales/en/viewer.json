@@ -28,8 +28,7 @@
     "noAccessAsk": "Ask its administrator to add you.",
     "otherAccount": "Use another account",
     "failed": "Could not connect to {{name}}",
-    "saveFailed": "You are connected, but the password could not be saved.",
-    "changeMachine": "Change the ID"
+    "saveFailed": "You are connected, but the password could not be saved."
   },
   "notice": {
     "lost": "Connection lost",

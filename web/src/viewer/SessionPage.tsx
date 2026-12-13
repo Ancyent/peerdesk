@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getTokens, obtainConnectTicket } from '@pd/auth';
 import { useRemoteAudio } from '@pd/audio';
@@ -12,7 +12,7 @@ import {
 import { api, type MachineOut } from '../api/client';
 import { useAuth } from '../auth/useAuth';
 import { useBrandingContext } from '../branding/BrandingContext';
-import { FileTransferBar } from '../components/FileTransferBar';
+import { FilesPanel } from '../components/FilesPanel';
 import { TerminalView } from '../components/TerminalView';
 import { Viewer, type ViewerHandle } from '../components/Viewer';
 import { getConfig } from '../config';
@@ -21,8 +21,9 @@ import { useFileTransfer } from '../hooks/useFileTransfer';
 import { buildJoin } from '../lib/joinMessage';
 
 interface Props {
-  /** Where the session starts; the ID can still be changed before connecting. */
-  machine: MachineOut;
+  peerId: string;
+  /** The account's record of it; null for an ID that is not in its list. */
+  machine: MachineOut | null;
   onClose: () => void;
 }
 
@@ -35,21 +36,14 @@ async function iceServers(): Promise<RTCIceServer[]> {
 }
 
 /** The session is over when this unmounts. */
-export function SessionPage({ machine: opened, onClose }: Props) {
+export function SessionPage({ peerId, machine, onClose }: Props) {
   const { t, i18n } = useTranslation(['viewer', 'common']);
   const { notify } = useNotify();
   const { user, accessToken, setSessionActive } = useAuth();
   const branding = useBrandingContext();
   // The customer's own logo, else the active theme's, else none: the name then.
   const logo = brandLogo(branding);
-  // As typed while it is being typed: grouping the digits on every key would
-  // move the caret, and the next digit would land in another place.
-  const [idText, setIdText] = useState(formatPeerId(opened.peer_id));
-  const peerId = idText.replace(/\D/g, '');
-  // Another ID is another machine: nothing of this one's goes with it.
-  const machine = peerId === opened.peer_id ? opened : null;
   const name = machine?.name ?? formatPeerId(peerId);
-  const peerIdField = useId();
 
   const signedIn = <T,>(run: (token: string) => Promise<T>): Promise<T> =>
     accessToken ? run(accessToken) : Promise.reject(new Error('not signed in'));
@@ -101,8 +95,9 @@ export function SessionPage({ machine: opened, onClose }: Props) {
 
   const sessionRef = useRef<HTMLDivElement>(null);
   const full = useSessionFullscreen(sessionRef, () => viewerRef.current?.focus());
-  const [showFiles, setShowFiles] = useState(false);
-  const [showClipboard, setShowClipboard] = useState(false);
+  // They open in the same corner, one at a time.
+  const [panel, setPanel] = useState<'files' | 'clipboard' | null>(null);
+  const togglePanel = (which: 'files' | 'clipboard') => setPanel(now => (now === which ? null : which));
   const [keepNumbers, setKeepNumbers] = useState(false);
   const [showCursor, setShowCursor] = useState(true);
   const [watchOnly, setWatchOnly] = useState(false);
@@ -137,6 +132,10 @@ export function SessionPage({ machine: opened, onClose }: Props) {
     return () => ftChannel.removeEventListener('message', heard);
   }, [ftChannel, handleFtMessage]);
 
+  // A file that did not arrive is said even when its panel was closed.
+  const fileFailed = transfer?.status === 'error';
+  useEffect(() => { if (fileFailed) setPanel('files'); }, [fileFailed]);
+
   // Typing goes to the remote screen from the moment it is there, again after
   // it came back.
   useEffect(() => { if (connected) viewerRef.current?.focus(); }, [connected]);
@@ -157,19 +156,8 @@ export function SessionPage({ machine: opened, onClose }: Props) {
           onConnect={(typed, remember) => { password.useTyped(typed, remember); s.connect(); }}
           onAgain={s.connect}
           onClose={end}
-          incomplete={peerId.length !== 9}
           brand={logo ? <img src={logo} alt={branding.brand_name} /> : branding.brand_name}
-        >
-          <div data-pd-sheet-field>
-            <label htmlFor={peerIdField}>{t('viewer:sheet.machineId')}</label>
-            <input
-              id={peerIdField} type="text" inputMode="numeric" autoComplete="off"
-              value={idText}
-              onChange={e => setIdText(e.target.value)}
-              onBlur={() => setIdText(formatPeerId(peerId))}
-            />
-          </div>
-        </ConnectSheet>
+        />
       </div>
     );
   }
@@ -201,9 +189,9 @@ export function SessionPage({ machine: opened, onClose }: Props) {
           canInput={s.capabilities?.input} watchOnly={watchOnly} onWatchOnly={setWatchOnly}
           canCtrlAltDel={s.capabilities?.ctrlAltDel}
           onKeys={(combo) => { sendKeyCombo(combo, link.sendInput); viewerRef.current?.focus(); }}
-          canFiles={s.capabilities?.file_transfer} filesOpen={showFiles} onFiles={() => setShowFiles(v => !v)}
-          canClipboard={clipboardOn} clipboardOpen={showClipboard} clipboardPending={clipboard.pendingWrite}
-          onClipboard={() => setShowClipboard(v => !v)}
+          canFiles={s.capabilities?.file_transfer} filesOpen={panel === 'files'} onFiles={() => togglePanel('files')}
+          canClipboard={clipboardOn} clipboardOpen={panel === 'clipboard'} clipboardPending={clipboard.pendingWrite}
+          onClipboard={() => togglePanel('clipboard')}
           canAudio={audioOn} audioMuted={audioMuted} audioBlocked={audioBlocked} onAudio={toggleAudio}
           isFullscreen={full.on} onFullscreen={full.toggle}
           onDisconnect={end}
@@ -244,16 +232,18 @@ export function SessionPage({ machine: opened, onClose }: Props) {
             />
           )}
         {keepNumbers && connected && !terminal && <StatsOverlay stats={stats} targetKbps={s.quality.bitrate_kbps} t={t} corner="bottom-left" />}
-        {clipboardOn && showClipboard && (
+        {clipboardOn && panel === 'clipboard' && (
           <ClipboardPanel
             sync={clipboard}
             t={t}
-            onClose={() => setShowClipboard(false)}
+            onClose={() => setPanel(null)}
             canReadOnRequest={typeof navigator.clipboard?.readText === 'function'}
             style={{ position: 'absolute', top: 12, right: 12 }}
           />
         )}
-        {((showFiles && connected) || transfer) && <FileTransferBar transfer={transfer} onSendFile={f => { void sendFile(f); }} />}
+        {connected && panel === 'files' && (
+          <FilesPanel name={name} transfer={transfer} onSendFile={f => { void sendFile(f); }} onClose={() => setPanel(null)} />
+        )}
         {full.on && (
           <FullscreenPill t={t} name={name} barOpen={full.barOpen} onBar={full.toggleBar} onLeave={full.toggle} />
         )}

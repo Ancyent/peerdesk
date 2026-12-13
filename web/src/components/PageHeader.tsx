@@ -9,18 +9,18 @@ interface Props {
   /** Right-aligned controls (a search field, a button). On a narrow screen
    *  they drop to a full-width line of their own. */
   actions?: ReactNode;
-  /** Before the title, for a control that belongs to the header itself. */
-  leading?: ReactNode;
 }
 
-/** The header every dashboard page opens with, so each page starts with a
- *  left-aligned h2 of the same size and the same space below it. */
-export function PageHeader({ title, subtitle, meta, actions, leading }: Props) {
+export function PageTitle({ children }: { children: ReactNode }) {
+  return <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em', color: 'var(--text-1)' }}>{children}</h1>;
+}
+
+/** The header every other page opens with, the size of the machine list's. */
+export function PageHeader({ title, subtitle, meta, actions }: Props) {
   return (
-    <header style={{ marginBottom: 20 }}>
+    <header>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-        {leading}
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>{title}</h2>
+        <PageTitle>{title}</PageTitle>
         {meta}
         {actions && (
           <div className="pd-page-header-actions" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -28,7 +28,7 @@ export function PageHeader({ title, subtitle, meta, actions, leading }: Props) {
           </div>
         )}
       </div>
-      {subtitle && <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-2)' }}>{subtitle}</p>}
+      {subtitle && <p style={{ maxWidth: 640, margin: '4px 0 0', color: 'var(--text-2)' }}>{subtitle}</p>}
     </header>
   );
 }

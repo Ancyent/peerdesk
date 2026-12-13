@@ -1,12 +1,13 @@
 import { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { api, setOnAuthFailure, refreshAccessToken } from '../api/client';
+import { api, ApiError, setOnAuthFailure, refreshAccessToken } from '../api/client';
 import type { UserOut, AccountMembershipOut } from '../api/client';
 import { getTokens, setTokens as storeSetTokens, clear as clearStore, getStorageKind } from '@pd/auth';
 import { isIdleExpired, IDLE_THRESHOLD_MS } from '@pd/auth';
 import { tokenExpiringSoon, accountIdFromToken } from '@pd/auth';
 import { useActivityTracker } from '../hooks/useActivityTracker';
 import i18n from '../i18n';
+import { TwoFactorRequiredError, WrongCodeError } from './twoFactor';
 
 // DB wins on load: once a user record with a supported, different language
 // is available, it overrides the local/browser default P1 set via
@@ -28,7 +29,9 @@ export interface AuthContextValue extends AuthState {
   accounts: AccountMembershipOut[];
   activeAccountId: string | null;
   role: string | null;
-  login: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
+  /** `code` is the one from an authenticator app, for an account that wants it
+   *  (see TwoFactorRequiredError). */
+  login: (email: string, password: string, rememberMe?: boolean, code?: string) => Promise<void>;
   register: (email: string, name: string, password: string, rememberMe?: boolean) => Promise<void>;
   logout: () => void;
   setSessionActive: (active: boolean) => void;
@@ -151,8 +154,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await finishAuth(access);
   }, []);
 
-  const login = useCallback(async (email: string, password: string, rememberMe = false) => {
-    const tokens = await api.auth.login(email, password, rememberMe);
+  const login = useCallback(async (email: string, password: string, rememberMe = false, code = '') => {
+    let tokens = await api.auth.login(email, password, rememberMe);
+    // These tokens are empty strings, not a session. Both steps run each time,
+    // so the short-lived token between them never has to outlive someone
+    // looking for their phone.
+    if (tokens.requires_2fa) {
+      if (!code || !tokens.temp_token) throw new TwoFactorRequiredError();
+      try {
+        tokens = await api.auth.loginCode(tokens.temp_token, code, rememberMe);
+      } catch (e) {
+        throw e instanceof ApiError && e.status === 401 ? new WrongCodeError() : e;
+      }
+    }
     await applyTokens(tokens.access_token, tokens.refresh_token, rememberMe);
   }, [applyTokens]);
 

@@ -16,7 +16,7 @@ export interface ApiMachine {
   location_id: string | null;
   approval_status: string;
   agent_version: string | null;
-  uninstalled_at: string | null;
+  uninstalled_at?: string | null;
   /** This person keeps a password for it in their account. */
   has_saved_password?: boolean;
   /** Absent from servers older than the setting. */
@@ -57,6 +57,25 @@ interface Input {
   /** Peer IDs, latest first. */
   recents: string[];
   ownPeerId: string;
+}
+
+interface NamedCompany { id: string; name: string; }
+interface NamedLocation { id: string; name: string; company_id: string; }
+
+/** Companies and their locations as one list. Two companies can each have a
+ *  "Warehouse"; those get the company in front, or the menu would show the
+ *  same word twice. */
+export function namePlaces(companies: NamedCompany[], locations: NamedLocation[]): Place[] {
+  const uses = new Map<string, number>();
+  for (const l of locations) uses.set(l.name, (uses.get(l.name) ?? 0) + 1);
+  const companyNames = new Map(companies.map(c => [c.id, c.name]));
+  return [
+    ...companies.map(({ id, name }) => ({ id, name })),
+    ...locations.map(l => ({
+      id: l.id,
+      name: uses.get(l.name)! > 1 ? `${companyNames.get(l.company_id)}, ${l.name}` : l.name,
+    })),
+  ];
 }
 
 export const placesOf = (places: Place[]): ReadonlyMap<string, string> => new Map(places.map(p => [p.id, p.name]));

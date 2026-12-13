@@ -119,7 +119,7 @@ describe('TreePicker keyboard', () => {
 
     const search = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
     const options = [...document.querySelectorAll('[role="listbox"] [role="option"]')];
-    expect(options.map(o => o.textContent)).toEqual(['No organization', '🏢Client A', '📍Paris']);
+    expect(options.map(o => o.textContent)).toEqual(['No organization', 'Client A', 'Paris']);
     expect(search.getAttribute('aria-activedescendant')).toBe(options[0].id);
 
     await press(search, 'ArrowDown');

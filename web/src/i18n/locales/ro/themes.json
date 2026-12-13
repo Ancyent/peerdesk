@@ -1,9 +1,8 @@
 {
   "title": "Aspect",
-  "back": "Înapoi",
   "gallery": {
     "heading": "Teme",
-    "intro": "O temă schimbă culorile, fonturile și aspectul butoanelor, câmpurilor și cardurilor de mașini pentru toți cei din acest cont. Temele nu conțin cod.",
+    "intro": "O temă schimbă culorile, fonturile și aspectul butoanelor, câmpurilor și listei de mașini pentru toți cei din acest cont. Temele nu conțin cod.",
     "loading": "Se încarcă temele…",
     "loadFailed": "Temele nu au putut fi încărcate",
     "usage": "{{count}} din {{max}} teme · {{used}} din {{maxBytes}} folosiți",
@@ -42,7 +41,6 @@
       "desktop": "Desktop"
     },
     "previewsLabel": "Capturi de ecran",
-    "noPreviews": "Tema nu are capturi de ecran pentru această vedere.",
     "authorImage": "Captură de ecran furnizată de autorul temei",
     "generated": "Generat din culorile pe care tema le aplică efectiv",
     "previous": "Captura anterioară",

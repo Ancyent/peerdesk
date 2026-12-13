@@ -29,13 +29,8 @@ export interface ConnectSheetProps {
   onClose: () => void;
   /** Offered when this account may not connect. */
   onOtherAccount?: () => void;
-  /** Fields that go above the password. They name the machine, so they can be
-   *  gone back to when it does not answer. */
-  children?: ReactNode;
   /** Whose product this is, above the window. */
   brand?: ReactNode;
-  /** Something above the password is not filled in yet. */
-  incomplete?: boolean;
 }
 
 /** Everything between choosing a machine and seeing its screen: the password,
@@ -43,14 +38,12 @@ export interface ConnectSheetProps {
 export function ConnectSheet(props: ConnectSheetProps) {
   useSessionStyles();
   const { t, name, phase, failure } = props;
-  const [changing, setChanging] = useState(false);
-  useEffect(() => { if (phase !== 'failed') setChanging(false); }, [phase]);
-  const asksPassword = phase === 'idle' || (phase === 'failed' && (changing || failure?.kind === 'wrongPassword'));
+  const asksPassword = phase === 'idle' || (phase === 'failed' && failure?.kind === 'wrongPassword');
   return (
     <div data-pd-sheet-page>
       {props.brand && <div data-pd-sheet-brand>{props.brand}</div>}
       {asksPassword ? <PasswordForm {...props} />
-        : phase === 'failed' && failure ? <FailureView {...props} failure={failure} onChange={() => setChanging(true)} />
+        : phase === 'failed' && failure ? <FailureView {...props} failure={failure} />
           : (
             <Sheet
               drawing="trying" live takesFocus title={t('viewer:sheet.connecting', { name })}
@@ -90,7 +83,7 @@ function Sheet({ drawing, title, note, live, takesFocus, children }: {
   );
 }
 
-function PasswordForm({ t, name, failure, savedRefused, canRemember, onConnect, onClose, children, incomplete }: ConnectSheetProps) {
+function PasswordForm({ t, name, failure, savedRefused, canRemember, onConnect, onClose }: ConnectSheetProps) {
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(false);
   const wrong = failure?.kind === 'wrongPassword';
@@ -103,10 +96,9 @@ function PasswordForm({ t, name, failure, savedRefused, canRemember, onConnect, 
   return (
     <form
       style={{ display: 'contents' }}
-      onSubmit={e => { e.preventDefault(); if (password && !incomplete) onConnect(password, canRemember && remember); }}
+      onSubmit={e => { e.preventDefault(); if (password) onConnect(password, canRemember && remember); }}
     >
       <Sheet drawing="idle" title={t('viewer:sheet.title', { name })} note={t('viewer:sheet.note')}>
-        {children}
         <div data-pd-sheet-field>
           <label htmlFor={id}>{t('viewer:sheet.password')}</label>
           <input
@@ -129,14 +121,14 @@ function PasswordForm({ t, name, failure, savedRefused, canRemember, onConnect, 
         )}
         <div data-pd-sheet-actions>
           <Button variant="secondary" onClick={onClose}>{t('viewer:sheet.cancel')}</Button>
-          <Button type="submit" disabled={!password || incomplete}>{t('viewer:sheet.connect')}</Button>
+          <Button type="submit" disabled={!password}>{t('viewer:sheet.connect')}</Button>
         </div>
       </Sheet>
     </form>
   );
 }
 
-function FailureView({ t, name, failure, lastSeen, onAgain, onClose, onOtherAccount, children, onChange }: ConnectSheetProps & { failure: Failure; onChange: () => void }) {
+function FailureView({ t, name, failure, lastSeen, onAgain, onClose, onOtherAccount }: ConnectSheetProps & { failure: Failure }) {
   const words: Record<Failure['kind'], [title: string, note: string]> = {
     wrongPassword: ['', ''],
     declined: [t('viewer:sheet.declined'), t('viewer:sheet.declinedNote', { name })],
@@ -155,9 +147,6 @@ function FailureView({ t, name, failure, lastSeen, onAgain, onClose, onOtherAcco
     <Sheet drawing="broken" live title={title} note={note}>
       <div data-pd-sheet-actions ref={first}>
         <Button variant="secondary" onClick={onClose}>{t('viewer:sheet.close')}</Button>
-        {children && failure.kind === 'notAnswering' && (
-          <Button variant="secondary" onClick={onChange}>{t('viewer:sheet.changeMachine')}</Button>
-        )}
         {failure.kind === 'noAccess'
           ? onOtherAccount && <Button onClick={onOtherAccount}>{t('viewer:sheet.otherAccount')}</Button>
           : <Button onClick={onAgain}>{t(failure.kind === 'declined' ? 'viewer:sheet.askAgain' : 'viewer:sheet.tryAgain')}</Button>}

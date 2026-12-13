@@ -1,7 +1,6 @@
 {
   "title": "Identitate",
   "intro": "Numele, logo-ul și culoarea de accent. Au prioritate față de tema activă; golește un câmp ca să folosești din nou valoarea temei.",
-  "back": "Înapoi",
   "logo": {
     "label": "Logo",
     "previewAlt": "previzualizare logo",
@@ -27,7 +26,6 @@
   },
   "actions": {
     "save": "Salvează identitatea",
-    "saving": "Se salvează…",
     "saved": "Salvat",
     "reset": "Folosește valorile temei"
   },

@@ -6,16 +6,11 @@
     "deleteMachineAction": "Șterge",
     "denyMachineTitle": "Refuzi această mașină?",
     "denyMachineMessage": "{{name}} ({{peerId}}) va fi marcată ca refuzată și scoasă din lista de așteptare.",
-    "denyMachineAction": "Refuză",
-    "forgetPasswordTitle": "Ștergi parola salvată?",
-    "forgetPasswordMessage": "Va trebui să introduci din nou parola la următoarea conectare la {{name}}.",
-    "forgetPasswordAction": "Șterge"
+    "denyMachineAction": "Refuză"
   },
   "machines": {
     "deleted": "Mașină ștearsă",
     "deleteFailed": "Mașina nu a putut fi ștearsă",
-    "forgotten": "Parola salvată a fost ștearsă",
-    "forgetFailed": "Parola salvată nu a putut fi ștearsă",
     "approveFailed": "Mașina nu a putut fi aprobată",
     "denyFailed": "Mașina nu a putut fi refuzată",
     "deletedMany_one": "{{count}} mașină ștearsă",

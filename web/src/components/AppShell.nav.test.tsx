@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MachinesContext, type MachinesValue } from '../machines/MachinesContext';
 import { AppShell } from './AppShell';
 
 vi.mock('../auth/useAuth', () => ({
@@ -17,6 +18,10 @@ vi.mock('../branding/BrandingContext', () => ({
   useBrandingContext: () => ({ brand_name: 'PeerDesk', logo_data_url: null }),
 }));
 
+const NO_MACHINES = {
+  machines: [], places: [], status: 'ready', sorted: { usable: [], todo: { pending: [], rejected: [], inactive: [], uninstalled: [] } },
+} as unknown as MachinesValue;
+
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
@@ -24,7 +29,7 @@ function render(ui: React.ReactNode) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => { root!.render(ui); });
+  act(() => { root!.render(<MachinesContext.Provider value={NO_MACHINES}>{ui}</MachinesContext.Provider>); });
 }
 
 afterEach(() => {

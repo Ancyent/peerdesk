@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, InlineError, useNotify } from '@pd/ui';
+import { Button, InlineError, Input, useNotify } from '@pd/ui';
 import { api, type BrandingConfig } from '../../api/client';
 import { localizeError } from '../../api/errors';
 import { useAuth } from '../../auth/useAuth';
@@ -99,13 +99,8 @@ export function IdentitySection() {
     }
   };
 
-  const inputStyle: React.CSSProperties = {
-    padding: '8px 12px', fontSize: 14, borderRadius: 6,
-    border: '1px solid var(--border-dim)', width: '100%', boxSizing: 'border-box',
-    background: 'var(--bg-surface)', color: 'var(--text-1)',
-  };
-  const label: React.CSSProperties = { display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 8, color: 'var(--text-2)' };
-  const hint: React.CSSProperties = { margin: '6px 0 0', fontSize: 12, color: 'var(--text-3)' };
+  const label: React.CSSProperties = { display: 'block', marginBottom: 6, fontWeight: 500 };
+  const hint: React.CSSProperties = { marginTop: 6, color: 'var(--text-2)' };
 
   const shownLogo = logo ?? inheritedLogo;
   const shownAccent = accent ?? inheritedAccent;
@@ -113,12 +108,12 @@ export function IdentitySection() {
   return (
     <section aria-labelledby="pd-identity-heading" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div>
-        <h2 id="pd-identity-heading" style={{ margin: '0 0 4px', fontSize: 16, color: 'var(--text-1)' }}>{t('branding:title')}</h2>
-        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-3)', lineHeight: 1.5 }}>{t('branding:intro')}</p>
+        <h2 id="pd-identity-heading">{t('branding:title')}</h2>
+        <p style={{ color: 'var(--text-2)' }}>{t('branding:intro')}</p>
       </div>
 
       {error && (
-        <div style={{ background: 'var(--red-bg)', border: '1px solid var(--red)', borderRadius: 6, padding: '10px 14px' }}>
+        <div style={{ background: 'var(--red-bg)', borderRadius: 12, padding: '10px 16px' }}>
           <InlineError>{error}</InlineError>
         </div>
       )}
@@ -128,7 +123,7 @@ export function IdentitySection() {
         <label style={label}>{t('branding:logo.label')}</label>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           {shownLogo && (
-            <div style={{ border: '1px solid var(--border-dim)', borderRadius: 6, padding: 6, background: 'var(--bg-surface)' }}>
+            <div style={{ border: '1px solid var(--border-dim)', borderRadius: 8, padding: 6, background: 'var(--bg-surface)' }}>
               <img src={shownLogo} alt={t('branding:logo.previewAlt')} style={{ height: 36, objectFit: 'contain', display: 'block' }} />
             </div>
           )}
@@ -137,7 +132,7 @@ export function IdentitySection() {
             {logo ? t('branding:logo.change') : t('branding:logo.upload')}
           </Button>
           {logo && (
-            <Button variant="danger" onClick={() => setLogo(null)}>{t('branding:logo.remove')}</Button>
+            <Button variant="secondary" onClick={() => setLogo(null)} style={{ color: 'var(--red)' }}>{t('branding:logo.remove')}</Button>
           )}
         </div>
         <p style={hint}>
@@ -148,15 +143,7 @@ export function IdentitySection() {
       {/* Brand name */}
       <div>
         <label style={label} htmlFor="pd-brand-name">{t('branding:brandName.label')}</label>
-        <input
-          id="pd-brand-name"
-          type="text"
-          value={brandName}
-          onChange={e => setBrandName(e.target.value)}
-          placeholder={inheritedName}
-          style={inputStyle}
-          maxLength={100}
-        />
+        <Input id="pd-brand-name" value={brandName} onChange={v => setBrandName(v.slice(0, 100))} placeholder={inheritedName} />
         <p style={hint}>
           {brandName.trim() ? t('branding:overrides') : t('branding:inherited', { value: inheritedName })}
         </p>
@@ -171,16 +158,11 @@ export function IdentitySection() {
             aria-label={t('branding:accentColor.label')}
             value={shownAccent.length === 7 ? shownAccent : DEFAULT_BRANDING.accent_color}
             onChange={e => setAccent(e.target.value)}
-            style={{ width: 44, height: 38, borderRadius: 6, border: '1px solid var(--border-dim)', cursor: 'pointer', padding: 2 }}
+            style={{ width: 44, height: 38, borderRadius: 8, background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', cursor: 'pointer', padding: 2 }}
           />
-          <input
-            id="pd-accent"
-            type="text"
-            value={accent ?? ''}
-            onChange={e => setAccent(e.target.value || null)}
-            placeholder={inheritedAccent}
-            style={{ ...inputStyle, width: 120, fontFamily: 'monospace', fontSize: 13 }}
-            maxLength={7}
+          <Input
+            id="pd-accent" value={accent ?? ''} onChange={v => setAccent(v.slice(0, 7) || null)}
+            placeholder={inheritedAccent} style={{ width: 120 }}
           />
           {accent && (
             <Button variant="ghost" onClick={() => setAccent(null)}>{t('branding:accentColor.useTheme')}</Button>
@@ -192,9 +174,9 @@ export function IdentitySection() {
       </div>
 
       {/* Live preview */}
-      <div style={{ border: '1px solid var(--border-dim)', borderRadius: 8, overflow: 'hidden' }}>
+      <div style={{ borderRadius: 12, boxShadow: '0 0 0 1px var(--border-dim)', overflow: 'hidden' }}>
         <div style={{ padding: '10px 14px', background: 'var(--bg-surface)', borderBottom: '1px solid var(--border-dim)' }}>
-          <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-2)' }}>{t('branding:preview.label')}</span>
+          <span style={{ fontWeight: 500 }}>{t('branding:preview.label')}</span>
         </div>
         <div style={{ padding: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, background: 'var(--bg-hover)' }}>
           {shownLogo ? (
