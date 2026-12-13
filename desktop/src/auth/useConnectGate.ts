@@ -12,7 +12,7 @@ import { useCallback, useRef, useState } from 'react';
  *  and the async continuation can actually see live. */
 export function useConnectGate(
   user: unknown,
-  signIn: (email: string, password: string) => Promise<void>,
+  signIn: (email: string, password: string, code?: string) => Promise<void>,
   openSession: (peerId: string) => void,
 ) {
   const [pendingConnect, setPendingConnect] = useState<string | null>(null);
@@ -35,8 +35,8 @@ export function useConnectGate(
     setPendingConnect(null);
   }, []);
 
-  const handleSignIn = useCallback(async (email: string, password: string) => {
-    await signIn(email, password);
+  const handleSignIn = useCallback(async (email: string, password: string, code?: string) => {
+    await signIn(email, password, code);
     const peerId = pendingConnectRef.current;
     if (peerId) {
       pendingConnectRef.current = null;

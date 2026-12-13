@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getTokens, setTokens } from '@pd/auth';
 import { AuthProvider, RESTORE_RETRY_MS, useAuth } from './AuthContext';
-import { TwoFactorRequiredError } from './api';
+import { TwoFactorRequiredError, WrongCodeError } from './api';
 
 function seedTokens(access: string, refresh: string) { setTokens({ access, refresh }, true); }
 
@@ -424,5 +424,27 @@ describe('desktop AuthContext', () => {
     expect(localStorage.length).toBe(0);
     expect(auth().accessToken).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1); // no /users/me with an empty token
+  });
+
+  it('signs in with the code from an authenticator app, and tells a wrong one from a wrong password', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: RequestInit) => {
+      const u = String(url);
+      const answer = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body } as Response);
+      if (u.endsWith('/auth/login')) return answer(200, { access_token: '', refresh_token: '', requires_2fa: true, temp_token: 'temp' });
+      if (u.endsWith('/auth/login/2fa')) {
+        bodies.push(JSON.parse(String(init?.body)));
+        return bodies[bodies.length - 1].code === '123456' ? answer(200, { access_token: 'a', refresh_token: 'r' }) : answer(401, {});
+      }
+      return answer(200, { id: '1', email: 'ana@example.com', name: 'Ana' });
+    }));
+    const auth = mount();
+    await act(async () => {
+      await expect(auth().signIn('ana@example.com', 'pw', '000000')).rejects.toBeInstanceOf(WrongCodeError);
+    });
+    expect(auth().accessToken).toBeNull();
+    await act(async () => { await auth().signIn('ana@example.com', 'pw', '123456'); });
+    expect(bodies[bodies.length - 1]).toEqual({ temp_token: 'temp', code: '123456' });
+    expect(auth().user?.email).toBe('ana@example.com');
   });
 });

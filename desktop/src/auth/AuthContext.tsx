@@ -8,7 +8,8 @@ import { makeAuthApi, isRefused, type DesktopUser } from './api';
 
 interface AuthValue {
   user: DesktopUser | null;
-  signIn(email: string, password: string): Promise<void>;
+  /** `code` comes from an authenticator app; empty when none was typed. */
+  signIn(email: string, password: string, code?: string): Promise<void>;
   signOut(): void;
   accessToken: string | null;
   /** The access token to identify with right now, refreshed first if it is
@@ -94,8 +95,8 @@ export function AuthProvider(
     });
   }, [api]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const res = await api.login(email, password);
+  const signIn = useCallback(async (email: string, password: string, code = '') => {
+    const res = await api.login(email, password, code);
     epoch.current++;
     // No "remember me" on desktop: storage is always persistent, unlike the
     // web, which preserves a user choice this app does not offer.

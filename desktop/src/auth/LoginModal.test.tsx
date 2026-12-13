@@ -3,11 +3,11 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { LoginModal } from './LoginModal';
-import { TwoFactorRequiredError } from './api';
+import { TwoFactorRequiredError, WrongCodeError } from './api';
 
 // react-dom's act() requires this flag when @testing-library isn't in play
 // and the test dispatches real DOM events (typing, clicking) rather than
-// only calling exposed handlers directly. Matches ViewerToolbar.test.tsx.
+// only calling exposed handlers directly.
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
@@ -47,18 +47,40 @@ describe('LoginModal', () => {
     const [email, password] = Array.from(document.body.querySelectorAll('input')) as HTMLInputElement[];
     await act(async () => { type(email, 'ana@example.com'); type(password, 'right'); });
     await act(async () => { (document.body.querySelector('button[type="submit"]') as HTMLButtonElement).click(); });
-    expect(onSignIn).toHaveBeenCalledWith('ana@example.com', 'right');
+    expect(onSignIn).toHaveBeenCalledWith('ana@example.com', 'right', '');
   });
 
-  it('says two-factor is unsupported, not "wrong password", for a 2FA account', async () => {
-    const onSignIn = vi.fn(async () => { throw new TwoFactorRequiredError(); });
+  it('asks for the code only of an account that uses one, and signs in with it', async () => {
+    const onSignIn = vi.fn(async (_email: string, _password: string, code: string) => {
+      if (!code) throw new TwoFactorRequiredError();
+      if (code !== '123456') throw new WrongCodeError();
+    });
     mount({ onSignIn });
+    const codeField = () => document.body.querySelector<HTMLInputElement>('[autocomplete="one-time-code"]');
+    const submit = () => act(async () => { (document.body.querySelector('button[type="submit"]') as HTMLButtonElement).click(); });
     const [email, password] = Array.from(document.body.querySelectorAll('input')) as HTMLInputElement[];
+    expect(codeField()).toBeNull();
     await act(async () => { type(email, 'ana@example.com'); type(password, 'right'); });
+    await submit();
+    expect(document.body.textContent).toContain('auth:login.codeNeeded');
+    // Nothing went wrong yet, so nothing is announced as an error.
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+    expect(document.activeElement).toBe(codeField());
+
+    await act(async () => { type(codeField()!, '000000'); });
+    await submit();
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('auth:login.codeWrong');
+    expect(codeField()!.value).toBe('');
+
+    await act(async () => { type(codeField()!, '123 456'); });
+    await submit();
+    expect(onSignIn).toHaveBeenLastCalledWith('ana@example.com', 'right', '123456');
+  });
+
+  it('does not blame the password when the server cannot be reached', async () => {
+    mount({ onSignIn: vi.fn(async () => { throw new TypeError('Failed to fetch'); }) });
     await act(async () => { (document.body.querySelector('button[type="submit"]') as HTMLButtonElement).click(); });
-    // The static hint below the form carries the same key, so look at the
-    // inline error itself.
-    expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('auth:login.twoFactorUnsupported');
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('auth:login.unreachable');
   });
 
   it('shows an inline error when sign-in is refused, and stays open', async () => {
