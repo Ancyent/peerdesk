@@ -34,7 +34,7 @@ def test_the_template_is_not_the_builtin_id():
     with zipfile.ZipFile(io.BytesIO(build_template())) as zf:
         manifest = json.loads(zf.read("theme.json"))
     # Installing it unmodified must not look like the built-in theme.
-    assert manifest["id"] != "aurora-glass"
+    assert manifest["id"] != "peerdesk"
 
 
 def test_the_readme_is_generated_from_the_validator_constants(monkeypatch):

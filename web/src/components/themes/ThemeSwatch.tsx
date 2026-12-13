@@ -10,12 +10,12 @@ import type { ThemeSwatch as Swatch } from '../../api/client';
  *  so nothing here can carry a url(). */
 
 const FALLBACK: Record<string, string> = {
-  '--bg-base': '#0b111c',
-  '--bg-surface': '#172131',
+  '--bg-base': '#1c2126',
+  '--bg-surface': '#282f36',
   '--accent': '#22c5b0',
-  '--accent-2': '#3ba7f0',
-  '--text-1': '#f2f6fa',
-  '--border': 'rgba(148,176,200,0.2)',
+  '--accent-2': '#5fb0ee',
+  '--text-1': '#eef2f4',
+  '--border': 'rgba(225,235,245,0.2)',
 };
 
 interface Props {
