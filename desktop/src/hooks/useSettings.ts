@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '@pd/ui';
+import { rememberAccess } from '../host/lastAccess';
 import type { AppSettings } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
 
@@ -37,6 +38,7 @@ export function useSettings() {
   const updateSetting = useCallback(
     <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
       setSettings((prev) => {
+        if (key === 'access_mode' && value === 'no_incoming') rememberAccess(prev.access_mode);
         const next = { ...prev, [key]: value };
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => {

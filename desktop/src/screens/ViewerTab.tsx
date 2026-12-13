@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { useNotify } from '@pd/ui';
@@ -9,6 +9,7 @@ import {
   formatAgo, formatPeerId, normToPx, pxToNorm, sendKeyCombo, sessionFlexDirection, toToolbarPosition,
   useLastPicture, useSavedPassword, useSessionFullscreen, useStats, useViewerSession, useWheel, type SendFn, type SessionPhase,
 } from '@pd/viewer';
+import { TitleFrame } from '../components/TitleBar';
 import { FileTransferModal } from '../components/FileTransferModal';
 import { isTouchDevice, useTouchInput } from '../hooks/useTouchInput';
 import type { Session, SessionState } from '../types';
@@ -26,6 +27,11 @@ interface Props {
   onOtherAccount?: () => void;
   /** AppSettings.toolbar_position, as stored; anything unknown reads as 'top'. */
   toolbarPosition?: string;
+  /** The session has a window of its own, and these are that window's buttons:
+   *  they go on the session bar, or on a title bar when it has no room. */
+  windowControls?: ReactNode;
+  /** Filled with what ends the session, for a window about to close. */
+  hangUpRef?: { current: (() => void) | null };
 }
 
 const STATES: Record<SessionPhase, SessionState> = {
@@ -33,10 +39,10 @@ const STATES: Record<SessionPhase, SessionState> = {
   // Still someone's session: they must not be signed out for being idle. Once
   // it gave up nobody is working in it; see below.
   lost: 'connected',
-  taken: 'error', failed: 'error',
+  taken: 'error', ended: 'error', failed: 'error',
 };
 
-export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOtherAccount, toolbarPosition }: Props) {
+export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOtherAccount, toolbarPosition, windowControls, hangUpRef }: Props) {
   const { t, i18n } = useTranslation(['viewer', 'common']);
   const { notify } = useNotify();
   const { user, accessToken, ensureFreshToken, connectTicket } = useAuth();
@@ -152,7 +158,8 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   const touch = useTouchInput(videoRef, canInput, link.sendInput);
   useWheel(() => videoRef.current, canInput, (dx, dy) => link.sendInput({ type: 'scroll', delta_x: dx, delta_y: dy }));
 
-  const inSession = connected || phase === 'lost' || phase === 'taken';
+  const over = phase === 'taken' || phase === 'ended' ? phase : null;
+  const inSession = connected || phase === 'lost' || over !== null;
   useEffect(() => {
     const video = videoRef.current;
     if (!inSession || !video || !link.stream) return;
@@ -166,10 +173,13 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
   // it came back.
   useEffect(() => { if (connected) videoRef.current?.focus(); }, [connected]);
 
-  const end = () => { password.cancel(); s.stop(); onClose(); };
+  const hangUp = () => { password.cancel(); s.stop(); };
+  const end = () => { hangUp(); onClose(); };
+  useEffect(() => { if (hangUpRef) hangUpRef.current = hangUp; });
+  const title = windowControls && <TitleFrame><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12, fontWeight: 600 }}>{name}</span></TitleFrame>;
 
   if (!inSession) {
-    return (
+    const sheet = (
       <ConnectSheet
         t={t} name={name}
         phase={password.fetching ? 'asking' : phase}
@@ -184,12 +194,16 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
         onOtherAccount={onOtherAccount}
       />
     );
+    return title ? <>{title}<div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>{sheet}</div></> : sheet;
   }
 
   const position = toToolbarPosition(toolbarPosition);
   const showBar = !full.on || full.barOpen;
+  const onBar = position === 'top';
 
   return (
+    <>
+    {!onBar && title}
     <div
       ref={sessionRef}
       data-testid="viewer-session"
@@ -218,6 +232,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
           canClipboard={clipboardOn} clipboardOpen={showClipboard} clipboardPending={clipboard.pendingWrite}
           onClipboard={() => setShowClipboard(v => !v)}
           canAudio={audioOn} audioMuted={audio.muted} audioBlocked={audio.blocked} onAudio={audio.toggle}
+          windowControls={onBar && !full.on ? windowControls : undefined}
           isFullscreen={full.on} onFullscreen={full.toggle}
           onDisconnect={end}
         />
@@ -302,8 +317,8 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
         {!connected && (
           <SessionNotice
             t={t} name={name} waiting={s.waiting} takenBy={s.takenBy}
-            kind={phase === 'taken' ? 'taken' : s.gaveUp ? 'gaveUp' : 'lost'}
-            onAgain={phase === 'taken' ? s.connect : s.retry}
+            kind={over ?? (s.gaveUp ? 'gaveUp' : 'lost')}
+            onAgain={over ? s.connect : s.retry}
             onClose={end}
           />
         )}
@@ -312,5 +327,6 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onOth
       </div>
       {showFiles && connected && <FileTransferModal ftChannel={link.getFtChannel()} onClose={() => setShowFiles(false)} />}
     </div>
+    </>
   );
 }

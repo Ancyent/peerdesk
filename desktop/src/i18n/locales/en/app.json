@@ -1,7 +1,10 @@
 {
   "tray": {
-    "show": "Show {{name}}",
-    "quit": "Quit"
+    "show": "Open {{name}}",
+    "quit": "Quit",
+    "connected": "{{name}} is connected",
+    "id": "ID {{id}}",
+    "access": "Let others connect to this PC"
   },
   "titlebar": {
     "minimize": "Minimize",

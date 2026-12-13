@@ -88,6 +88,7 @@
       "label": "Show approval dialog",
       "desc": "Ask before accepting each connection"
     },
+    "hostBar": { "label": "Show who is connected", "desc": "A small bar on top while someone is connected to this machine" },
     "lockScreenAfterSession": {
       "label": "Lock screen after session ends"
     },

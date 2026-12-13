@@ -73,6 +73,8 @@ export interface AppSettings {
   /// | 'right'. Local to this device (no account sync). Read through
   /// `toToolbarPosition`, which turns anything else into 'top'.
   toolbar_position: string;
+  /// The small bar on top of everything while someone is connected here.
+  show_host_bar: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -103,6 +105,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   language: '',
   // Mirrors `default_toolbar_position()` in agent/src/config.rs.
   toolbar_position: 'top',
+  show_host_bar: true,
 };
 
 export type SessionState = 'connecting' | 'negotiating' | 'connected' | 'error';

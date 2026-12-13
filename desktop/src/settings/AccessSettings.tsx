@@ -43,11 +43,23 @@ export function AccessSettings({
     </div>
   );
 
+  // Drawn by this app whoever hosts the machine, the service included.
+  const hostBar = (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border-dim)' }}>
+      <div>
+        <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:access.hostBar.label')}</div>
+        <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{t('settings:access.hostBar.desc')}</div>
+      </div>
+      <Toggle label={t('settings:access.hostBar.label')} value={settings.show_host_bar} onChange={v => updateSetting('show_host_bar', v)} />
+    </div>
+  );
+
   if (managedByService) {
     return (
       <div style={{ padding: '20px 24px' }}>
         {title}
         <div style={{ fontSize: 12, color: 'var(--text-2)', padding: '10px 0', marginBottom: 10 }}>{t('home:serviceManaged')}</div>
+        <div style={{ marginBottom: 20 }}>{hostBar}</div>
         {unattended}
       </div>
     );
@@ -78,6 +90,7 @@ export function AccessSettings({
             <Toggle label={item.label} value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
           </div>
         ))}
+        {hostBar}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0' }}>
           <div>
             <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:access.autoDisconnect.label')}</div>

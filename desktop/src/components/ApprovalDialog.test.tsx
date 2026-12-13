@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NotifyProvider } from '@pd/ui';
@@ -53,41 +53,72 @@ function request(payload: Record<string, unknown>) {
   act(() => { listeners.get('approval-request')!({ payload }); });
 }
 
-const profileLine = () => document.body.querySelector('[data-testid="approval-profile"]');
+const from = () => document.body.querySelector('[data-testid="approval-from"]')?.textContent;
+const can = () => [...document.body.querySelectorAll('[data-testid="approval-can"] li')].map(li => li.textContent!.split('.').pop());
+const click = (label: string) => act(() => {
+  [...document.body.querySelectorAll('button')].find(b => b.textContent === `viewer:approval.${label}`)!.click();
+});
+const CAN = { input: true, file_transfer: false, terminal: true, clipboard: true, audio: false };
+const ASKS = { viewer_id: 'v1', remote_ip: '203.0.113.7' };
+beforeEach(() => { invokeMock.mockResolvedValue(null); });
 
 describe('ApprovalDialog', () => {
-  it('tells the host which permissions an attended session gets', async () => {
-    invokeMock.mockResolvedValue(null);
+  it('says which password they used, when the host said', async () => {
     await render();
-    request({ viewer_id: 'v1', remote_ip: '203.0.113.7', profile: 'attended' });
-    expect(profileLine()?.textContent).toBe('viewer:approval.profile.attended');
+    request({ ...ASKS, profile: 'attended' });
+    expect(from()).toBe('viewer:approval.from.attended');
+    click('reject');
+    request({ ...ASKS, profile: 'something-new' });
+    expect(from()).toBe('viewer:approval.from.unknown');
+    expect(can()).toEqual([]);
   });
 
-  it('tells the host which permissions an unattended session gets', async () => {
-    invokeMock.mockResolvedValue(null);
+  it('names who is asking only when they signed in', async () => {
     await render();
-    request({ viewer_id: 'v1', remote_ip: '203.0.113.7', profile: 'unattended' });
-    expect(profileLine()?.textContent).toBe('viewer:approval.profile.unattended');
+    request({ ...ASKS, name: 'Maria Ionescu' });
+    expect(document.body.querySelector('h1')?.textContent).toBe('viewer:approval.titleName');
+    click('reject');
+    request({ ...ASKS, name: null });
+    expect(document.body.querySelector('h1')?.textContent).toBe('viewer:approval.title');
   });
 
-  it('says nothing about permissions when the host did not name a profile', async () => {
-    invokeMock.mockResolvedValue(null);
+  it('lists only what they will really be able to do', async () => {
     await render();
-    request({ viewer_id: 'v1', remote_ip: '203.0.113.7' });
-    expect(document.body.textContent).toContain('viewer:approval.title');
-    expect(profileLine()).toBeNull();
+    request({ ...ASKS, can: CAN });
+    expect(can()).toEqual(['see', 'input', 'clipboard']);
+    click('accept');
+    expect(invokeMock).toHaveBeenCalledWith('respond_approval', { viewerId: 'v1', answer: 'allow' });
   });
 
-  it('ignores a profile name it does not know', async () => {
-    invokeMock.mockResolvedValue(null);
+  it('lets them in only to watch, and forgets that choice for the next one', async () => {
     await render();
-    request({ viewer_id: 'v1', remote_ip: '203.0.113.7', profile: 'something-new' });
-    expect(document.body.textContent).toContain('viewer:approval.title');
-    expect(profileLine()).toBeNull();
+    request({ ...ASKS, can: CAN });
+    act(() => { (document.body.querySelector('input[type="checkbox"]') as HTMLInputElement).click(); });
+    expect(can()).toEqual(['see', 'clipboard']);
+    click('accept');
+    expect(invokeMock).toHaveBeenCalledWith('respond_approval', { viewerId: 'v1', answer: 'watch' });
+    request({ ...ASKS, viewer_id: 'v2', can: CAN });
+    expect(can()).toContain('input');
+    click('reject');
+    request({ ...ASKS, viewer_id: 'v3', can: { ...CAN, input: false } });
+    expect(document.body.querySelector('input[type="checkbox"]')).toBeNull();
+  });
+
+  it('says nobody answered, not that they were declined, when the time runs out', async () => {
+    vi.useFakeTimers();
+    try {
+      await render();
+      request(ASKS);
+      await act(async () => { await vi.advanceTimersByTimeAsync(59_000); });
+      expect(invokeMock).not.toHaveBeenCalledWith('respond_approval', expect.anything());
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(invokeMock).toHaveBeenCalledWith('respond_approval', { viewerId: 'v1', answer: 'unanswered' });
+      expect(invokeMock.mock.calls.filter(c => c[0] === 'respond_approval')).toHaveLength(1);
+      expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   it('is an alert dialog that sits above the shared Modal and focuses Reject', async () => {
-    invokeMock.mockResolvedValue(null);
     await render();
     request({ viewer_id: 'v1', remote_ip: '203.0.113.7' });
     const dialog = document.body.querySelector('[role="alertdialog"]') as HTMLElement | null;
@@ -102,11 +133,10 @@ describe('ApprovalDialog', () => {
   });
 
   it('rejects on Esc', async () => {
-    invokeMock.mockResolvedValue(null);
     await render();
     request({ viewer_id: 'v1', remote_ip: '203.0.113.7' });
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
-    expect(invokeMock).toHaveBeenCalledWith('respond_approval', { viewerId: 'v1', approved: false });
+    expect(invokeMock).toHaveBeenCalledWith('respond_approval', { viewerId: 'v1', answer: 'decline' });
     expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
   });
 });

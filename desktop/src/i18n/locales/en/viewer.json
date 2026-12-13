@@ -38,7 +38,10 @@
     "takenBy": "{{name}} took over this session",
     "taken": "Someone else took over this session",
     "takenNote": "Only one person can control {{name}} at a time.",
-    "takeBack": "Take it back"
+    "takeBack": "Take it back",
+    "ended": "{{name}} ended the session",
+    "endedNote": "Someone at that machine closed the connection.",
+    "connectAgain": "Connect again"
   },
   "bar": {
     "label": "Session with {{name}}",
@@ -58,7 +61,7 @@
     "sound": "Sound",
     "keyboard": "Show or hide the keyboard",
     "watching": "Only watching",
-    "watchingHost": "That machine does not allow mouse and keyboard in this session.",
+    "watchingHost": "That machine only lets you watch for now.",
     "watchingOwn": "You chose to only watch. Change it under Keys.",
     "fullscreen": "Full screen",
     "leaveFullscreen": "Leave full screen",
@@ -125,15 +128,26 @@
     "download": "Download"
   },
   "approval": {
-    "title": "Incoming connection",
-    "message": "Someone wants to control this computer.",
-    "fromIp": "From IP",
-    "reject": "Reject",
-    "accept": "Accept ({{secs}}s)",
-    "profile": {
-      "attended": "This session will use the Attended permissions (generated password).",
-      "unattended": "This session will use the Unattended permissions (permanent password)."
-    }
+    "title": "Someone wants to connect to this PC",
+    "titleName": "{{name}} wants to connect to this PC",
+    "from": {
+      "attended": "From {{ip}}, with the password shown on this PC.",
+      "unattended": "From {{ip}}, with your own password.",
+      "unknown": "From {{ip}}."
+    },
+    "declinesIn": "Declines by itself in {{secs}} seconds.",
+    "ableTo": "They will be able to",
+    "can": {
+      "see": "See this screen",
+      "input": "Use the mouse and keyboard",
+      "clipboard": "Copy and paste between the two machines",
+      "files": "Send and receive files",
+      "audio": "Hear this PC"
+    },
+    "watchOnly": "Let them only watch",
+    "watchOnlyNote": "You can give them control later.",
+    "reject": "Decline",
+    "accept": "Allow"
   },
   "mode": {
     "full": {

@@ -1,7 +1,10 @@
 {
   "tray": {
-    "show": "Afișează {{name}}",
-    "quit": "Ieșire"
+    "show": "Deschide {{name}}",
+    "quit": "Ieșire",
+    "connected": "Conexiune activă: {{name}}",
+    "id": "ID {{id}}",
+    "access": "Permite altora să se conecteze la acest PC"
   },
   "titlebar": {
     "minimize": "Minimizează",

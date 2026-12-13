@@ -103,5 +103,44 @@
     "whyNote": "Sign in to find them here, with their status."
   },
   "serviceManaged": "Managed by the PeerDesk service. The password is set by your administrator.",
-  "serviceStopped": "The PeerDesk service is not running."
+  "serviceStopped": "The PeerDesk service is not running.",
+  "visitor": {
+    "now": "Connected now",
+    "for": "For {{time}}",
+    "end": "End",
+    "someone": "Someone",
+    "controls": "{{name}} sees and controls this PC",
+    "sees": "{{name}} sees this PC",
+    "takeControl": "Take control back",
+    "giveControl": "Give control",
+    "disconnect": "Disconnect",
+    "failed": "That did not work. Try again."
+  },
+  "duration": {
+    "short": "under a minute",
+    "minutes": "{{m}} min",
+    "hours": "{{h}} h {{m}} min"
+  },
+  "host": {
+    "title": "Who can use this PC",
+    "noteAsks": "Give someone the ID and password on the left. You approve every connection.",
+    "noteOpen": "Anyone with the ID and password on the left gets in without asking.",
+    "whatTheyCan": "What they can do",
+    "fullNote": "They see this screen and use the mouse and keyboard.",
+    "viewOnlyNote": "They see this screen and nothing else.",
+    "noneNote": "Nobody can connect.",
+    "whoConnected": "Who connected",
+    "when": "When",
+    "from": "From",
+    "could": "They could",
+    "for": "For",
+    "now": "Now",
+    "declined": "You declined",
+    "unanswered": "Nobody answered",
+    "accessOff": "Access was off",
+    "nobodyYet": "Nobody has connected yet.",
+    "unattended": "Connect when nobody is here",
+    "unattendedNote": "Set your own password and turn off the question, to reach this PC without someone at it.",
+    "setUp": "Set up"
+  }
 }

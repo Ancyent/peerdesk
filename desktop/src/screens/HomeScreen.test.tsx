@@ -223,10 +223,37 @@ describe('This PC', () => {
     expect(text()).not.toContain('Connected to');
   });
 
-  it('opens the access settings from Details', () => {
+  it('opens who can use this PC from Details, with the settings one step further', async () => {
+    vi.mocked(invoke).mockResolvedValue([]);
     render();
-    act(() => { [...document.body.querySelectorAll('button')].find(b => b.textContent === 'Details')!.click(); });
+    const press = (label: string) => act(async () => { [...document.body.querySelectorAll('button')].find(b => b.textContent === label)!.click(); });
+    await press('Details');
+    expect(document.body.querySelector('h1')?.textContent).toBe('Who can use this PC');
+    expect(document.body.querySelector('nav [aria-current]')).toBeNull();
+    await press('Only watch');
+    expect(settings.updateSetting).toHaveBeenCalledWith('access_mode', 'view_only');
+    await press('Set up');
     expect(onSettings).toHaveBeenCalledWith('access');
+    await act(async () => { document.body.querySelector<HTMLElement>('[data-pd-nav-item]')!.click(); });
+    expect(document.body.querySelector('h1')?.textContent).toBe('Connect to a machine');
+  });
+
+  it('shows who is connected and ends it', async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    const visitor = { remote_ip: '203.0.113.7', name: null, since: Date.now() / 1000 - 12 * 60 - 5, control: true, paused: false };
+    agentStatus.current = BASE;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const show = (v: typeof visitor | null) => act(async () => {
+      root!.render(<NotifyProvider><ConfirmProvider><HomeScreen visitor={v} onConnect={onConnect} onSignIn={onSignIn} onSettings={onSettings} /></ConfirmProvider></NotifyProvider>);
+    });
+    await show(visitor);
+    expect(text()).toContain('Connected nowFor 12 min');
+    await act(async () => { [...document.body.querySelectorAll('button')].find(b => b.textContent === 'End')!.click(); });
+    expect(invoke).toHaveBeenCalledWith('end_visitor_session');
+    await show(null);
+    expect(text()).not.toContain('Connected now');
   });
 });
 

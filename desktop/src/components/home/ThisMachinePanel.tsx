@@ -7,6 +7,7 @@ import { useAgentContext, useSettingsContext } from '../../context/AppContext';
 import { useConfirmPasswordReset } from '../../settings/PermanentPassword';
 import { formatPeerId } from '@pd/viewer';
 import type { AppSettings } from '../../types';
+import { endVisitorSession, formatDuration, useNow, type Visitor } from '../../host/visitor';
 import { CopyButton } from '../CopyButton';
 import { Icon } from './Icon';
 
@@ -21,6 +22,10 @@ const readShown = () => {
 interface Props {
   /** Null while unknown; see useServerReachable. */
   serverReachable: boolean | null;
+  /** Who is connected here now. */
+  visitor: Visitor | null;
+  /** The main area shows the details of this panel. */
+  open: boolean;
   onDetails: () => void;
 }
 
@@ -47,7 +52,7 @@ function ServerLine({ tone, children }: { tone: Tone; children: ReactNode }) {
 
 /** Everything someone else needs to reach this machine, and whether they can:
  *  ID, password, access level and the state of the server connection. */
-export function ThisMachinePanel({ serverReachable, onDetails }: Props) {
+export function ThisMachinePanel({ serverReachable, visitor, open, onDetails }: Props) {
   const { t } = useTranslation(['home', 'notify']);
   const { notify } = useNotify();
   const accessId = useId();
@@ -58,6 +63,7 @@ export function ThisMachinePanel({ serverReachable, onDetails }: Props) {
   // The password reset_password just returned, until the next status carries it.
   const [fresh, setFresh] = useState<string | null>(null);
   const confirmReset = useConfirmPasswordReset(status);
+  const now = useNow(visitor !== null);
 
   useEffect(() => { setFresh(null); }, [status.password, status.password_set]);
 
@@ -91,7 +97,25 @@ export function ThisMachinePanel({ serverReachable, onDetails }: Props) {
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-1)' }}>
       <Icon name="screen" size={18} />
       <h2 style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>{t('home:thisDevice.title')}</h2>
-      <button type="button" data-pd-link style={{ marginRight: -6 }} onClick={onDetails}>{t('home:thisDevice.details')}</button>
+      <button type="button" data-pd-link style={{ marginRight: -6 }} aria-pressed={open} onClick={onDetails}>{t('home:thisDevice.details')}</button>
+    </div>
+  );
+
+  const live = visitor && (
+    <div data-pd-visitor>
+      <span style={{ display: 'flex', flex: 'none', color: 'var(--accent)' }}><Icon name="person" size={18} /></span>
+      <span title={`${visitor.name ?? ''} ${visitor.remote_ip}`.trim()}>
+        <strong style={{ fontWeight: 600, color: 'var(--text-1)' }}>{visitor.name ?? t('home:visitor.now')}</strong>
+        <small style={{ fontSize: 12, color: 'var(--text-2)' }}>
+          {t('home:visitor.for', { time: formatDuration(now - visitor.since, t) })}
+        </small>
+      </span>
+      <Button
+        variant="danger" style={{ padding: '5px 11px', fontSize: 13 }}
+        onClick={() => { endVisitorSession().catch(e => notify.error(t('notify:endSessionFailed'), { detail: String(e) })); }}
+      >
+        {t('home:visitor.end')}
+      </Button>
     </div>
   );
 
@@ -203,6 +227,8 @@ export function ThisMachinePanel({ serverReachable, onDetails }: Props) {
           </select>
         </div>
       )}
+
+      {live}
 
       {/* With the service stopped, the line above already says why nobody can
           connect; a server that answers would only contradict it. */}

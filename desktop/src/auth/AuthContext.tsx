@@ -6,7 +6,7 @@ import {
 } from '@pd/auth';
 import { makeAuthApi, isRefused, type DesktopUser } from './api';
 
-interface AuthValue {
+export interface AuthValue {
   user: DesktopUser | null;
   /** `code` comes from an authenticator app; empty when none was typed. */
   signIn(email: string, password: string, code?: string): Promise<void>;
@@ -25,10 +25,12 @@ interface AuthValue {
   connectTicket(accessToken: string | null, peerId: string): Promise<string | undefined>;
 }
 
-const Ctx = createContext<AuthValue | null>(null);
+/** Given directly only in a session window, which borrows the account of the
+ *  main one (src/sessions). */
+export const AuthContext = createContext<AuthValue | null>(null);
 
 export function useAuth(): AuthValue {
-  const v = useContext(Ctx);
+  const v = useContext(AuthContext);
   if (!v) throw new Error('useAuth used outside AuthProvider');
   return v;
 }
@@ -237,5 +239,5 @@ export function AuthProvider(
     [user, signIn, signOut, token, ensureFreshToken, connectTicket],
   );
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

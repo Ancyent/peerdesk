@@ -38,7 +38,10 @@
     "takenBy": "{{name}} a preluat sesiunea",
     "taken": "Altcineva a preluat sesiunea",
     "takenNote": "O singură persoană poate controla {{name}} la un moment dat.",
-    "takeBack": "Preia înapoi"
+    "takeBack": "Preia înapoi",
+    "ended": "Sesiunea a fost încheiată de la {{name}}",
+    "endedNote": "Cineva de la acel calculator a închis conexiunea.",
+    "connectAgain": "Conectează-te din nou"
   },
   "bar": {
     "label": "Sesiune cu {{name}}",
@@ -58,7 +61,7 @@
     "sound": "Sunet",
     "keyboard": "Arată sau ascunde tastatura",
     "watching": "Doar privești",
-    "watchingHost": "Acea mașină nu permite mouse și tastatură în această sesiune.",
+    "watchingHost": "Calculatorul acela te lasă doar să privești deocamdată.",
     "watchingOwn": "Ai ales doar să privești. Se schimbă din Taste.",
     "fullscreen": "Ecran complet",
     "leaveFullscreen": "Ieși din ecran complet",
@@ -125,15 +128,26 @@
     "download": "Descarcă"
   },
   "approval": {
-    "title": "Conexiune primită",
-    "message": "Cineva vrea să controleze acest calculator.",
-    "fromIp": "De la IP",
+    "title": "Cineva vrea să se conecteze la acest PC",
+    "titleName": "{{name}} vrea să se conecteze la acest PC",
+    "from": {
+      "attended": "De la {{ip}}, cu parola afișată pe acest PC.",
+      "unattended": "De la {{ip}}, cu parola ta proprie.",
+      "unknown": "De la {{ip}}."
+    },
+    "declinesIn": "Se refuză singură în {{secs}} secunde.",
+    "ableTo": "Va putea să",
+    "can": {
+      "see": "Vadă acest ecran",
+      "input": "Folosească mouse-ul și tastatura",
+      "clipboard": "Copieze și să lipească între cele două calculatoare",
+      "files": "Trimită și să primească fișiere",
+      "audio": "Audă acest PC"
+    },
+    "watchOnly": "Doar să privească",
+    "watchOnlyNote": "Îi poți da controlul mai târziu.",
     "reject": "Refuză",
-    "accept": "Acceptă ({{secs}}s)",
-    "profile": {
-      "attended": "Această sesiune va folosi permisiunile Asistat (parola generată).",
-      "unattended": "Această sesiune va folosi permisiunile Neasistat (parola permanentă)."
-    }
+    "accept": "Permite"
   },
   "mode": {
     "full": {

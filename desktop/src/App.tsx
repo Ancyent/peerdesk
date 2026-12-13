@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
-import { ConfirmProvider } from '@pd/ui';
+import { useTranslation } from 'react-i18next';
+import { invoke } from '@tauri-apps/api/core';
+import { ConfirmProvider, useNotify } from '@pd/ui';
 import { NotifyRoot } from './NotifyRoot';
 import { HomeScreen } from './screens/HomeScreen';
 import { SettingsScreen, type SettingsPage } from './screens/SettingsScreen';
@@ -13,13 +15,26 @@ import { AppProvider, useAgentContext, useSettingsContext } from './context/AppC
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { MachinesProvider, useMachineList } from './machines/MachinesContext';
 import { LoginModal } from './auth/LoginModal';
+import { lastAccess } from './host/lastAccess';
 import { useConnectGate } from './auth/useConnectGate';
 import { createOsNotifier } from './lib/osNotify';
+import { addRecent, getRecents } from './lib/recents';
+import { desktopClipboard } from './lib/desktopClipboard';
+import { isAndroid } from './lib/platform';
+import { endVisitorSession, pauseVisitor, useVisitor } from './host/visitor';
+import { trayItems, useTrayMenu } from './host/trayMenu';
+import { openSessionWindow, useServeSessions } from './sessions/bridge';
 import { formatPeerId } from '@pd/viewer';
-import type { Session, SessionState } from './types';
+import type { AppSettings, Session, SessionState } from './types';
 
 // Created once at module scope so its dedup set survives re-renders of App.
 const osNotifier = createOsNotifier();
+
+/** Each session gets a window of its own. A phone has one window, so there
+ *  they are tabs in it. */
+const IN_TABS = isAndroid;
+/** Machines offered in the tray menu. */
+const TRAY_RECENT = 5;
 
 interface AppInnerProps {
   sessions: Session[];
@@ -31,10 +46,16 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
   const [settingsPage, setSettingsPage] = useState<SettingsPage>('general');
   // Sign-in asked for from the menu, with no connection waiting behind it.
   const [signInOpen, setSignInOpen] = useState(false);
+  const { t, i18n } = useTranslation(['app', 'home', 'notify']);
+  const { notify } = useNotify();
   const { status, start } = useAgentContext();
-  const { settings } = useSettingsContext();
-  const { user, signIn } = useAuth();
-  const { machines } = useMachineList();
+  const { settings, updateSetting } = useSettingsContext();
+  const auth = useAuth();
+  const { user, signIn } = auth;
+  const list = useMachineList();
+  const { machines } = list;
+  const visitor = useVisitor();
+  const nameOf = useCallback((id: string) => machines.find(m => m.peer_id === id)?.name ?? formatPeerId(id), [machines]);
 
   const signalingUrl = useMemo(() =>
     status.server_url
@@ -55,8 +76,12 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
       if (prev.find(s => s.id === peerId)) return prev;
       return [...prev, { id: peerId, state: 'connecting' as SessionState }];
     });
-    setActiveTab(peerId);
-  }, [setSessions]);
+    if (IN_TABS) { setActiveTab(peerId); return; }
+    openSessionWindow(peerId, nameOf(peerId)).catch((e) => {
+      setSessions(prev => prev.filter(s => s.id !== peerId));
+      notify.error(t('notify:sessionWindowFailed'), { detail: String(e) });
+    });
+  }, [setSessions, nameOf, notify, t]);
 
   // Hosting works with no account at all, so this stays ungated until the
   // moment someone tries to connect *out* — that is the one action that
@@ -81,6 +106,49 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     setActiveTab(prev => prev === id ? 'home' : prev);
   }, [setSessions]);
 
+  const signInHere = async () => {
+    setSignInOpen(true);
+    await invoke('focus_main_window');
+  };
+  useServeSessions(IN_TABS ? [] : sessions.map(s => s.id), {
+    user, accessToken: auth.accessToken, machines, signalingUrl,
+    language: i18n.language, toolbarPosition: settings.toolbar_position,
+  }, {
+    ensureFreshToken: auth.ensureFreshToken, connectTicket: auth.connectTicket,
+    iceServers: list.iceServers, savedPassword: list.savedPassword,
+    savePassword: list.savePassword, forgetPassword: list.forgetPassword,
+    signIn: signInHere,
+    report: async (id, state) => handleStateChange(id, state),
+  }, handleCloseSession);
+
+  const hostFailed = (e: unknown) => notify.error(t('notify:endSessionFailed'), { detail: String(e) });
+  useTrayMenu(
+    trayItems({
+      status, settings, visitor,
+      recent: getRecents().slice(0, TRAY_RECENT).map(r => ({ peerId: r.peerId, name: nameOf(r.peerId) })),
+    }, t),
+    visitor ? t('app:tray.connected', { name: visitor.name ?? visitor.remote_ip }) : '{name}',
+    (id) => {
+      if (id === 'end') endVisitorSession().catch(hostFailed);
+      else if (id === 'take' || id === 'give') pauseVisitor(id === 'take').catch(hostFailed);
+      else if (id === 'access') updateSetting('access_mode', settings.access_mode === 'no_incoming' ? lastAccess() : 'no_incoming');
+      else if (id === 'copy') {
+        const own = formatPeerId(status.peer_id);
+        desktopClipboard.writeText(status.password ? t('home:thisDevice.invite', { id: own, password: status.password }) : own)
+          .catch(() => notify.error(t('notify:clipboardFailed')));
+      } else if (id === 'settings') {
+        openSettings('general');
+        invoke('focus_main_window').catch(() => {});
+      } else if (id.startsWith('open:')) {
+        const peerId = id.slice('open:'.length);
+        // The sign-in it may need is in this window.
+        if (!user) invoke('focus_main_window').catch(() => {});
+        addRecent(peerId);
+        handleConnect(peerId);
+      }
+    },
+  );
+
   return (
     <div style={{ fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', background: 'var(--bg-base)', height: '100%', display: 'flex', flexDirection: 'column', color: 'var(--text-1)', overflow: 'hidden' }}>
       <ApprovalDialog />
@@ -88,11 +156,12 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
       <TitleBar />
 
       {/* Tabs are for moving between sessions; with none open there is nothing
-          to move between, and the menu on the home screen has the settings. */}
-      {sessions.length > 0 && (
+          to move between, and the menu on the home screen has the settings.
+          On a desktop the taskbar does that. */}
+      {IN_TABS && sessions.length > 0 && (
         <TabBar
           sessions={sessions}
-          nameOf={id => machines.find(m => m.peer_id === id)?.name ?? formatPeerId(id)}
+          nameOf={nameOf}
           activeTab={activeTab}
           onTabSelect={setActiveTab}
           onTabClose={handleCloseSession}
@@ -103,12 +172,12 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
       {/* Content area */}
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
         <div style={{ display: activeTab === 'home' ? 'flex' : 'none', height: '100%', flexDirection: 'column' }}>
-          <HomeScreen onConnect={handleConnect} onSignIn={() => setSignInOpen(true)} onSettings={openSettings} />
+          <HomeScreen visitor={visitor} onConnect={handleConnect} onSignIn={() => setSignInOpen(true)} onSettings={openSettings} />
         </div>
         {activeTab === 'settings' && (
           <SettingsScreen initialPage={settingsPage} onBack={() => setActiveTab('home')} />
         )}
-        {sessions.map(session => (
+        {IN_TABS && sessions.map(session => (
           <div key={session.id} style={{ display: activeTab === session.id ? 'flex' : 'none', height: '100%', flexDirection: 'column' }}>
             <ViewerTab
               session={session}

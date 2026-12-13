@@ -103,5 +103,44 @@
     "whyNote": "Intră în cont ca să le găsești aici, cu starea lor."
   },
   "serviceManaged": "Gestionat de serviciul PeerDesk. Parola este setată de administrator.",
-  "serviceStopped": "Serviciul PeerDesk nu rulează."
+  "serviceStopped": "Serviciul PeerDesk nu rulează.",
+  "visitor": {
+    "now": "În sesiune",
+    "for": "De {{time}}",
+    "end": "Încheie",
+    "someone": "Cineva",
+    "controls": "{{name}} vede și controlează acest PC",
+    "sees": "{{name}} vede acest PC",
+    "takeControl": "Preia controlul",
+    "giveControl": "Dă controlul",
+    "disconnect": "Deconectează",
+    "failed": "Nu a mers. Încearcă din nou."
+  },
+  "duration": {
+    "short": "mai puțin de un minut",
+    "minutes": "{{m}} min",
+    "hours": "{{h}} h {{m}} min"
+  },
+  "host": {
+    "title": "Cine poate folosi acest PC",
+    "noteAsks": "Dă-i cuiva ID-ul și parola din stânga. Tu aprobi fiecare conexiune.",
+    "noteOpen": "Oricine are ID-ul și parola din stânga intră fără să întrebe.",
+    "whatTheyCan": "Ce pot face",
+    "fullNote": "Văd acest ecran și folosesc mouse-ul și tastatura.",
+    "viewOnlyNote": "Văd acest ecran și atât.",
+    "noneNote": "Nimeni nu se poate conecta.",
+    "whoConnected": "Cine s-a conectat",
+    "when": "Când",
+    "from": "De la",
+    "could": "Putea",
+    "for": "Durata",
+    "now": "Acum",
+    "declined": "Ai refuzat",
+    "unanswered": "Nu a răspuns nimeni",
+    "accessOff": "Accesul era oprit",
+    "nobodyYet": "Nu s-a conectat nimeni încă.",
+    "unattended": "Conectare când nu e nimeni aici",
+    "unattendedNote": "Setează-ți propria parolă și oprește întrebarea, ca să ajungi la acest PC fără cineva lângă el.",
+    "setUp": "Configurează"
+  }
 }

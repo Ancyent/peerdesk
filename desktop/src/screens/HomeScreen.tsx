@@ -8,6 +8,8 @@ import { useServerReachable } from '../hooks/useServerReachable';
 import { useMachineList } from '../machines/MachinesContext';
 import { buildRows, connectTarget, countFor, filterRows, missingDigits, type Scope } from '../machines/list';
 import { getRecents, addRecent } from '../lib/recents';
+import { HostAccessPage } from '../host/HostAccessPage';
+import type { Visitor } from '../host/visitor';
 import { canHost } from '../lib/platform';
 import type { SettingsPage } from './SettingsScreen';
 import { ConnectBar } from '../components/home/ConnectBar';
@@ -19,6 +21,8 @@ import { ThisMachinePanel } from '../components/home/ThisMachinePanel';
 import { useHomeStyles } from '../components/home/homeStyles';
 
 interface Props {
+  /** Who is connected to this machine now. */
+  visitor?: Visitor | null;
   onConnect: (peerId: string) => void;
   onSignIn: () => void;
   onSettings: (page: SettingsPage) => void;
@@ -35,7 +39,7 @@ function Notice({ title, children }: { title: string; children?: ReactNode }) {
 
 /** The main window: this machine on the left, the machines to connect to on
  *  the right. Works signed out (by ID only); an account adds the list. */
-export function HomeScreen({ onConnect, onSignIn, onSettings }: Props) {
+export function HomeScreen({ visitor = null, onConnect, onSignIn, onSettings }: Props) {
   useHomeStyles();
   const { t } = useTranslation('home');
   const { status } = useAgentContext();
@@ -45,6 +49,7 @@ export function HomeScreen({ onConnect, onSignIn, onSettings }: Props) {
   const [recents, setRecents] = useState(() => getRecents());
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Scope | null>(null);
+  const [hostOpen, setHostOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const rows = useMemo(
@@ -76,7 +81,7 @@ export function HomeScreen({ onConnect, onSignIn, onSettings }: Props) {
   const searching = query.trim() !== '';
   const visible = filterRows(rows, scope, query);
   const target = connectTarget(rows, query, stale);
-  const selected = rows.find(r => r.peerId === selectedId && r.name !== null) ?? null;
+  const selected = hostOpen ? null : rows.find(r => r.peerId === selectedId && r.name !== null) ?? null;
 
   const connect = (peerId: string) => {
     setRecents(addRecent(peerId));
@@ -107,18 +112,19 @@ export function HomeScreen({ onConnect, onSignIn, onSettings }: Props) {
   return (
     <div data-pd-home data-details={selected ? '' : undefined}>
       <Sidebar
-        panel={canHost ? <ThisMachinePanel serverReachable={reachable} onDetails={() => onSettings('access')} /> : null}
+        panel={canHost ? <ThisMachinePanel serverReachable={reachable} visitor={visitor} open={hostOpen} onDetails={() => setHostOpen(true)} /> : null}
         scopes={scopes}
         places={placeEntries}
-        current={searching ? null : scope}
-        onPick={s => { setPicked(s); setQuery(''); }}
+        current={searching || hostOpen ? null : scope}
+        onPick={s => { setPicked(s); setQuery(''); setHostOpen(false); }}
         userLabel={user ? user.name || user.email : null}
         onSignIn={status.server_url ? onSignIn : undefined}
         onSettings={() => onSettings('general')}
       />
 
       <main data-pd-home-main>
-        <div data-pd-home-body>
+        {hostOpen && <div data-pd-home-body><HostAccessPage visitor={visitor} onSetUp={() => onSettings('access')} /></div>}
+        <div data-pd-home-body hidden={hostOpen}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em', color: 'var(--text-1)' }}>{t('home:connect.title')}</h1>
             <ConnectBar query={query} onQuery={setQuery} target={target} matches={visible.length} signedIn={signedIn} onConnect={connect} />

@@ -88,6 +88,7 @@
       "label": "Afișează dialogul de aprobare",
       "desc": "Cere confirmare înainte de a accepta fiecare conexiune"
     },
+    "hostBar": { "label": "Arată conexiunea activă", "desc": "O bară mică deasupra, cât timp cineva folosește acest calculator" },
     "lockScreenAfterSession": {
       "label": "Blochează ecranul după încheierea sesiunii"
     },
