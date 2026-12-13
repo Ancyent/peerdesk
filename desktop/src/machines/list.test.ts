@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildRows, connectTarget, countFor, filterRows, formatQuery, type ApiMachine, type Place } from './list';
+import { buildRows, connectTarget, countFor, filterRows, formatQuery, missingDigits, type ApiMachine, type Place } from './list';
 
 const m = (over: Partial<ApiMachine>): ApiMachine => ({
   id: over.peer_id ?? 'x', peer_id: '111111111', name: 'PC', os: 'Windows 11', is_online: true,
@@ -100,13 +100,39 @@ describe('connectTarget', () => {
 });
 
 describe('formatQuery', () => {
-  it('groups digits in threes and stops at nine', () => {
-    expect(formatQuery('987654')).toBe('987 654');
-    expect(formatQuery('9876543219')).toBe('987 654 321');
+  it('groups a complete ID in threes, typed or pasted', () => {
+    expect(formatQuery('987654321')).toBe('987 654 321');
     expect(formatQuery(' 987-654-321 ')).toBe('987 654 321');
   });
 
-  it('leaves names alone, spaces and all', () => {
-    expect(formatQuery('Room 12 ')).toBe('Room 12 ');
+  it('leaves everything else exactly as typed', () => {
+    for (const s of ['987654', '2 ', '01-', '2024 Laptop', 'Room 12 ', '9876543219']) expect(formatQuery(s)).toBe(s);
+  });
+
+  it('does not let a name that starts with digits lose its separators, key by key', () => {
+    for (const name of ['2 birou', '01-Reception', '2024 Laptop']) {
+      let field = '';
+      for (const c of name) field = formatQuery(field + c);
+      expect(field).toBe(name);
+    }
+  });
+});
+
+describe('numbers that are not an ID', () => {
+  it('finds names by the digits in them', () => {
+    const rows = buildRows({ machines: [m({ peer_id: '444444444', name: 'LAPTOP-2024' }), m({ peer_id: '333333333', name: 'TAG 123-456789' })], places, recents: [], ownPeerId: '' });
+    expect(filterRows(rows, 'all', '2024').map(r => r.name)).toEqual(['LAPTOP-2024']);
+    expect(filterRows(rows, 'all', '123 456 789').map(r => r.name)).toEqual(['TAG 123-456789']);
+  });
+
+  it('never cuts a longer number down to a valid ID', () => {
+    expect(connectTarget(build(), '9876543219')).toBeNull();
+    expect(missingDigits('9876543219')).toBeNull();
+    expect(missingDigits('987654321')).toBe(0);
+    expect(missingDigits('98765')).toBe(4);
+  });
+
+  it('can target a machine last seen offline when the states are old news', () => {
+    expect(connectTarget(build(), 'ana', true)).toEqual({ peerId: '778402615', name: 'Ana laptop' });
   });
 });

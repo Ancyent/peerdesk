@@ -56,17 +56,43 @@ export function AuthProvider(
   // about a session that no longer exists and must not be applied.
   const epoch = useRef(0);
 
-  const signOut = useCallback(() => { epoch.current++; clear(); setUser(null); setToken(null); }, []);
+  const endSession = useCallback((on: ReturnType<typeof makeAuthApi>) => {
+    epoch.current++;
+    // Best effort: signed out here either way, server or no server.
+    const stored = getTokens();
+    if (stored) on.logout(stored.refresh).catch(() => {});
+    clear();
+    setUser(null);
+    setToken(null);
+  }, []);
+  const signOut = useCallback(() => endSession(api), [endSession, api]);
 
-  const refresh = useMemo(() => createRefresher({
-    getTokens,
-    setTokens: (t) => { setTokens(t, true); setToken(t.access); },
-    clearTokens: clear,
-    // Only a refusal clears the stored pair. A launch or a long outage with
-    // no network must not throw away a session that is still valid.
-    shouldClear: isRefused,
-    post: (rt) => api.refresh(rt),
-  }), [api]);
+  // A session belongs to the server that gave it. Pointed at another one, end
+  // it on the old server; its tokens must not be sent to the new one. Before
+  // the restore below, which would do just that.
+  const sessionServer = useRef('');
+  useEffect(() => {
+    const previous = sessionServer.current;
+    if (!serverUrl || previous === serverUrl) return;
+    sessionServer.current = serverUrl;
+    if (previous) endSession(makeAuthApi(previous));
+  }, [serverUrl, endSession]);
+
+  const refresh = useMemo(() => {
+    // The session the running refresh is for. Signed out (or in again) while
+    // it was on its way, its answer must not bring the old session back.
+    let startedIn = -1;
+    const current = () => epoch.current === startedIn;
+    return createRefresher({
+      getTokens,
+      setTokens: (t) => { if (current()) { setTokens(t, true); setToken(t.access); } },
+      clearTokens: () => { if (current()) clear(); },
+      // Only a refusal clears the stored pair. A launch or a long outage with
+      // no network must not throw away a session that is still valid.
+      shouldClear: isRefused,
+      post: (rt) => { startedIn = epoch.current; return api.refresh(rt); },
+    });
+  }, [api]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const res = await api.login(email, password);

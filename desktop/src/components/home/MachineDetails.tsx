@@ -20,6 +20,8 @@ export function MachineDetails({ row, stale, onConnect, onClose }: Props) {
   // Opened from a row: take the focus there, so the keyboard continues here.
   useEffect(() => { ref.current?.focus(); }, [row.peerId]);
 
+  const offline = row.online === false && !stale;
+
   const facts: Array<[string, string | null]> = [
     [t('home:details.id'), formatPeerId(row.peerId)],
     [t('home:list.place'), row.place],
@@ -39,9 +41,10 @@ export function MachineDetails({ row, stale, onConnect, onClose }: Props) {
         </div>
         <Button variant="icon" onClick={onClose} title={t('common:close')} aria-label={t('common:close')}><Icon name="close" size={16} /></Button>
       </div>
-      <Button onClick={() => onConnect(row.peerId)} disabled={row.online === false} style={{ padding: '11px 16px' }}>
+      <Button onClick={() => onConnect(row.peerId)} disabled={offline} style={{ padding: '11px 16px' }}>
         {t('home:connect.button')}
       </Button>
+      {offline && <p style={{ marginTop: -8, color: 'var(--text-2)' }}>{t('home:connect.matchOffline')}</p>}
       <dl>
         {facts.map(([label, value]) => value && (
           <div key={label}><dt>{label}</dt><dd>{value}</dd></div>

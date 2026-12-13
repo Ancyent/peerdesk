@@ -109,6 +109,16 @@ function flush(ms = 0) {
   return act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 }
 
+/** The auth_response that went out. Its HMAC is computed off the main thread, so
+ *  how long it takes depends on how busy the machine is: wait for the message,
+ *  not for a fixed time, or it lands in the next test. */
+async function sentAuthResponse(): Promise<Record<string, unknown>> {
+  const find = () => sentSignals.current.find(x => (x as { type?: string }).type === 'auth_response');
+  for (let i = 0; i < 200 && !find(); i++) await flush(10);
+  expect(find(), 'an auth_response must be sent').toBeDefined();
+  return find() as Record<string, unknown>;
+}
+
 function tab(toolbarPosition?: string) {
   return (
     <NotifyProvider>
@@ -410,10 +420,7 @@ describe('ViewerTab identifies the viewer on the HMAC auth_response', () => {
   async function answerChallenge() {
     mount();
     await act(async () => { await capturedOnSignal.current!({ type: 'challenge', nonce: 'abcd' }); });
-    await flush(20);
-    const m = sentSignals.current.find(x => (x as { type?: string }).type === 'auth_response');
-    expect(m, 'an auth_response must be sent').toBeDefined();
-    return m as Record<string, unknown>;
+    return sentAuthResponse();
   }
 
   it('includes the access token when signed in', async () => {
@@ -453,10 +460,7 @@ describe('ViewerTab sends a connect ticket on the HMAC auth_response (team acces
   async function answerChallenge() {
     mount();
     await act(async () => { await capturedOnSignal.current!({ type: 'challenge', nonce: 'abcd' }); });
-    await flush(20);
-    const m = sentSignals.current.find(x => (x as { type?: string }).type === 'auth_response');
-    expect(m, 'an auth_response must be sent').toBeDefined();
-    return m as Record<string, unknown>;
+    return sentAuthResponse();
   }
 
   it('asks for a ticket for this peer with the fresh token and sends it', async () => {

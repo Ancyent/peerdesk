@@ -180,7 +180,7 @@ describe('This PC', () => {
 
   it.each([
     ['denied', true, 'bad', 'rejected this PC'],
-    ['denied', false, 'bad', 'rejected this PC'],
+    ['pending', false, 'bad', 'No connection to example.test'],
     ['pending', true, 'warn', 'Waiting for your administrator'],
     ['approved', false, 'bad', 'No connection to example.test'],
     ['approved', null, 'idle', 'Connecting to example.test'],
@@ -207,9 +207,20 @@ describe('This PC', () => {
     expect(accessSelect()!.value).toBe('no_incoming');
   });
 
-  it('offers to start when the host is not running', () => {
-    render({ ...BASE, running: false, peer_id: '' });
-    expect(text()).toContain('PeerDesk is not running here');
+  it.each([['', 'approved'], ['123456789', 'approved'], ['123456789', 'denied']] as const)(
+    'offers to start, and never says connected, when the host is not running (ID "%s", %s)', (peer_id, approval_status) => {
+      render({ ...BASE, running: false, peer_id, approval_status });
+      expect(text()).toContain('PeerDesk is not running here');
+      expect([...document.body.querySelectorAll('button')].some(b => b.textContent === 'Start')).toBe(true);
+      expect(text()).not.toContain('Connected to');
+      expect(text()).not.toContain('abc123');
+      expect(tone()?.dataset.tone).toBe(approval_status === 'denied' ? 'bad' : undefined);
+    });
+
+  it('does not say connected while the Windows service is stopped', () => {
+    render({ ...BASE, running: false, password: null, managed_by_service: 'stopped' });
+    expect(text()).toContain(STOPPED_EN);
+    expect(text()).not.toContain('Connected to');
   });
 
   it('opens the access settings from Details', () => {
@@ -290,12 +301,27 @@ describe('Connecting', () => {
     expect(document.activeElement).toBe(row());
   });
 
+  it('explains why an offline machine cannot be connected to from its details', () => {
+    signIn();
+    render();
+    act(() => { (document.body.querySelector('[data-peer="778402615"]') as HTMLButtonElement).click(); });
+    const details = document.body.querySelector('[data-pd-details]')!;
+    expect(details.textContent).toContain('Type its full ID to try anyway');
+    expect([...details.querySelectorAll('button')].find(b => b.textContent === 'Connect')!.disabled).toBe(true);
+  });
+
+  it('offers no sign-in where there is no server to sign in to', () => {
+    render({ ...BASE, server_url: null });
+    expect(named('Sign in')).toBeUndefined();
+  });
+
   it('claims nothing about machines while the server is down, and retries on request', () => {
     signIn();
     server.reachable = false;
     render();
     expect(text()).toContain('The server is not answering');
     expect([...document.body.querySelectorAll('tbody td')].some(c => c.textContent === 'Online')).toBe(false);
+    expect(named('Connect to Ana laptop'), 'last seen offline is old news').toBeDefined();
     act(() => { named('Try now')!.click(); });
     expect(server.check).toHaveBeenCalled();
     expect(list.refresh).toHaveBeenCalled();

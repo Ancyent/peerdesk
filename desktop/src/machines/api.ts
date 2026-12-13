@@ -1,6 +1,10 @@
 import { AuthHttpError } from '../auth/api';
 import type { ApiMachine, Place } from './list';
 
+/** A request left hanging by a sleeping laptop or a changed network must not
+ *  hold the list up for good. */
+export const REQUEST_TIMEOUT_MS = 10_000;
+
 interface Company { id: string; name: string; }
 interface Location { id: string; name: string; company_id: string; }
 
@@ -10,9 +14,18 @@ export function makeMachinesApi(serverUrl: string) {
   const base = `${serverUrl.replace(/\/+$/, '')}/api`;
 
   async function get<T>(path: string, accessToken: string): Promise<T> {
-    const res = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${accessToken}` } });
-    if (!res.ok) throw new AuthHttpError(res.status, `${path} failed: ${res.status}`);
-    return res.json() as Promise<T>;
+    // Not AbortSignal.timeout: older WebKitGTK lacks it.
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${base}${path}`, {
+        headers: { Authorization: `Bearer ${accessToken}` }, signal: abort.signal,
+      });
+      if (!res.ok) throw new AuthHttpError(res.status, `${path} failed: ${res.status}`);
+      return await res.json() as T;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   return {

@@ -83,6 +83,26 @@ pub struct AgentState {
     /// `None` while no agent is running.
     #[cfg(not(target_os = "android"))]
     pub permissions_tx: Option<tokio::sync::watch::Sender<peerdesk_agent::permissions::Profiles>>,
+    /// What the server said about this machine in the latest run of the
+    /// embedded agent. Kept after that run ends: a rejected agent stops, and
+    /// the window has to say why.
+    #[cfg(not(target_os = "android"))]
+    pub registration: Option<tokio::sync::watch::Receiver<peerdesk_agent::Registration>>,
+}
+
+/// The `approval_status` the window shows.
+#[cfg(not(target_os = "android"))]
+fn approval_status(has_api_key: bool, registration: peerdesk_agent::Registration) -> String {
+    use peerdesk_agent::Registration;
+    match registration {
+        // With no key there is no account, so nobody to approve anything.
+        _ if !has_api_key => "standalone",
+        Registration::Pending => "pending",
+        Registration::Denied => "denied",
+        // Unknown: the server has not answered; the window checks it separately.
+        Registration::Approved | Registration::Unknown => "approved",
+    }
+    .to_string()
 }
 
 /// Plaintext access password, stored 0600 next to config.json so the host can
@@ -438,11 +458,10 @@ async fn get_agent_status(
         let cfg = Config::load(&Config::config_path(false)).ok();
         let settings = AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default();
 
-        let approval_status = if cfg.as_ref().and_then(|c| c.api_key.as_deref()).is_some() {
-            "approved".to_string()
-        } else {
-            "standalone".to_string()
-        };
+        let approval_status = approval_status(
+            cfg.as_ref().and_then(|c| c.api_key.as_deref()).is_some(),
+            s.registration.as_ref().map(|r| *r.borrow()).unwrap_or_default(),
+        );
 
         let access_mode = access_mode_str(&settings.access_mode);
 
@@ -498,6 +517,7 @@ fn embedded_agent_config(
         password_kind,
         host_mode: peerdesk_agent::HostMode::User,
         self_update: false,
+        registration_tx: None,
     }
 }
 
@@ -650,9 +670,12 @@ async fn start_embedded(
     let cast_only = settings.access_mode == AccessMode::ViewOnly;
     let (permissions_tx, permissions_rx) =
         tokio::sync::watch::channel(peerdesk_agent::permissions::resolve_profiles(&settings));
+    let (registration_tx, registration_rx) =
+        tokio::sync::watch::channel(peerdesk_agent::Registration::default());
     {
         let mut s = state.lock().await;
         s.permissions_tx = Some(permissions_tx);
+        s.registration = Some(registration_rx);
     }
     // Every password change restarts this host (`restart_embedded`), so the
     // kind read here holds for the whole run. bcrypt may run: off the runtime.
@@ -664,7 +687,7 @@ async fn start_embedded(
             .unwrap_or(peerdesk_agent::permissions::PasswordKind::Generated)
     };
     tracing::info!(?password_kind, "embedded host password kind");
-    let agent_cfg = embedded_agent_config(
+    let mut agent_cfg = embedded_agent_config(
         cfg.server_url,
         cfg.api_key,
         cast_only,
@@ -673,6 +696,7 @@ async fn start_embedded(
         permissions_rx,
         password_kind,
     );
+    agent_cfg.registration_tx = Some(registration_tx);
 
     let state_arc = Arc::clone(&state);
     let handle = tokio::spawn(async move {
@@ -696,7 +720,7 @@ async fn start_embedded(
     Ok(AgentStatusResponse {
         running: true,
         peer_id,
-        approval_status: if had_key { "approved" } else { "standalone" }.to_string(),
+        approval_status: approval_status(had_key, peerdesk_agent::Registration::Unknown),
         server_url,
         access_mode,
         password: read_visible_password(),
@@ -1317,6 +1341,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("settings.json")
+    }
+
+    #[test]
+    fn the_window_learns_that_the_machine_waits_or_was_rejected() {
+        use peerdesk_agent::Registration::*;
+        assert_eq!(approval_status(true, Unknown), "approved");
+        assert_eq!(approval_status(true, Approved), "approved");
+        assert_eq!(approval_status(true, Pending), "pending");
+        assert_eq!(approval_status(true, Denied), "denied");
+        assert_eq!(approval_status(false, Denied), "standalone");
     }
 
     #[test]

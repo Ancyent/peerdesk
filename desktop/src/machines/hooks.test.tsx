@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { REQUEST_TIMEOUT_MS } from './api';
 import { MACHINES_POLL_MS, useMachines } from './useMachines';
 import { REACHABLE_RETRY_MS, useServerReachable } from '../hooks/useServerReachable';
 
@@ -18,12 +19,14 @@ beforeEach(() => {
   vi.useFakeTimers();
   root = createRoot(document.createElement('div'));
   calls = [];
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace('https://s.example/api', '');
     calls.push(path);
     const route = routes[path];
     if (!route) throw new Error(`no route ${path}`);
-    return route();
+    return Promise.race([route(), new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    })]);
   }));
 });
 afterEach(() => { act(() => root.unmount()); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -76,6 +79,19 @@ describe('useMachines', () => {
     await tick(MACHINES_POLL_MS);
     expect(out.status).toBe('error');
     expect(out.machines).toHaveLength(1);
+    routes['/machines'] = () => json([MACHINE]);
+    await tick(MACHINES_POLL_MS);
+    expect(out.status).toBe('ready');
+  });
+
+  it('gives up on a request that never ends, and loads again', async () => {
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    routes['/machines'] = () => new Promise<Response>(() => {});
+    await tick(MACHINES_POLL_MS);
+    expect(out.status).toBe('ready');
+    await tick(REQUEST_TIMEOUT_MS);
+    expect(out.status).toBe('error');
     routes['/machines'] = () => json([MACHINE]);
     await tick(MACHINES_POLL_MS);
     expect(out.status).toBe('ready');

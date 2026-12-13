@@ -107,35 +107,43 @@ export function filterRows(rows: MachineRow[], scope: Scope, query: string): Mac
   }
   const idStart = looksLikeId(q) ? digitsOf(q) : null;
   return rows.filter(r =>
-    (idStart !== null && r.peerId.startsWith(idStart)) || (r.name !== null && fold(r.name).includes(q)));
+    (idStart !== null && r.peerId.startsWith(idStart))
+    || (r.name !== null && (fold(r.name).includes(q)
+      // The field groups nine digits in threes; a name may hold them in one run.
+      || (idStart !== null && r.name.replace(/[\s-]/g, '').includes(idStart)))));
 }
 
 export interface ConnectTarget { peerId: string; name: string | null; }
 
 /** What Enter connects to, or null. A complete ID always counts, even for a
  *  machine listed as offline: the list can be a heartbeat behind, and the
- *  person typing the ID may know better. */
-export function connectTarget(rows: MachineRow[], query: string): ConnectTarget | null {
+ *  person typing the ID may know better. `stale` says the states are old news,
+ *  so an offline one rules nothing out. */
+export function connectTarget(rows: MachineRow[], query: string, stale = false): ConnectTarget | null {
   const q = query.trim();
   if (!q) return null;
   if (looksLikeId(q) && digitsOf(q).length === PEER_ID_LENGTH) {
     const peerId = digitsOf(q);
     return { peerId, name: rows.find(r => r.peerId === peerId)?.name ?? null };
   }
-  const hit = filterRows(rows, 'all', q).find(r => r.online !== false);
+  const hit = filterRows(rows, 'all', q).find(r => stale || r.online !== false);
   return hit ? { peerId: hit.peerId, name: hit.name } : null;
 }
 
-/** How many digits an ID being typed still needs; null when it is not an ID. */
+/** How many digits an ID being typed still needs; null when it is not an ID,
+ *  which includes a number too long to be one. */
 export function missingDigits(query: string): number | null {
   const q = query.trim();
-  return looksLikeId(q) ? Math.max(0, PEER_ID_LENGTH - digitsOf(q).length) : null;
+  const missing = PEER_ID_LENGTH - digitsOf(q).length;
+  return looksLikeId(q) && missing >= 0 ? missing : null;
 }
 
-/** Groups an ID in threes while it is typed or pasted; names pass through. */
+/** Groups a complete ID in threes. Anything else stays exactly as typed: until
+ *  then "2 birou" and "01-Reception" look like IDs too, and rewriting a number
+ *  under the caret while someone corrects it gives a different number. */
 export function formatQuery(value: string): string {
-  if (!looksLikeId(value)) return value;
-  return digitsOf(value).slice(0, PEER_ID_LENGTH).replace(/(\d{3})(?=\d)/g, '$1 ');
+  const complete = looksLikeId(value) && digitsOf(value).length === PEER_ID_LENGTH;
+  return complete ? formatPeerId(digitsOf(value)) : value;
 }
 
 export const formatPeerId = (id: string) => id.replace(/(\d{3})(?=\d)/g, '$1 ');

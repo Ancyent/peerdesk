@@ -176,6 +176,52 @@ describe('desktop AuthContext', () => {
     vi.useRealTimers();
   });
 
+  describe('ending a session', () => {
+    const urls = (f: ReturnType<typeof vi.fn>, end: string) => f.mock.calls.filter(c => String(c[0]).endsWith(end));
+
+    it('revokes the refresh token on the server when signing out', async () => {
+      const fetchMock = stubRoutedFetch(makeToken(15 * 60));
+      const auth = mount(false);
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      act(() => auth().signOut());
+      const [call] = urls(fetchMock, '/auth/logout') as unknown as [string, RequestInit][];
+      expect(JSON.parse(String(call[1].body))).toEqual({ refresh_token: 'r' });
+      expect(getTokens()).toBeNull();
+    });
+
+    it('does not bring the session back when a refresh answers after sign-out', async () => {
+      const fetchMock = stubRoutedFetch(makeToken(30)); // due for a refresh
+      const auth = mount(false);
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      let answer!: (r: Response) => void;
+      fetchMock.mockImplementation((url: unknown) => String(url).endsWith('/auth/refresh')
+        ? new Promise<Response>(r => { answer = r; })
+        : Promise.resolve({ ok: true } as Response));
+      let fresh!: Promise<string | null>;
+      act(() => { fresh = auth().ensureFreshToken(); });
+      act(() => auth().signOut());
+      await act(async () => {
+        answer({ ok: true, json: async () => ({ access_token: 'late', refresh_token: 'late' }) } as Response);
+        expect(await fresh).toBeNull();
+      });
+      expect(getTokens()).toBeNull();
+      expect(auth().accessToken).toBeNull();
+    });
+
+    it('signs out, on the old server only, when the app is pointed at another one', async () => {
+      const fetchMock = stubRoutedFetch(makeToken(15 * 60));
+      const auth = mount(false);
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      await act(async () => {
+        root!.render(<AuthProvider serverUrl="http://other.example" sessionActive={false}><Probe onReady={() => {}} /></AuthProvider>);
+      });
+      expect(host.textContent).toBe('anonymous');
+      expect(getTokens()).toBeNull();
+      expect(fetchMock.mock.calls.map(c => String(c[0])).filter(u => u.startsWith('http://other.example'))).toEqual([]);
+      expect(String(urls(fetchMock, '/auth/logout')[0][0])).toBe('http://server.example/api/auth/logout');
+    });
+  });
+
   describe('restoring a stored session at startup', () => {
     const user = { id: '1', email: 'ana@example.com', name: 'Ana' };
     const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body } as Response);

@@ -16,7 +16,8 @@ interface Props {
   onPick: (scope: Scope) => void;
   /** Name or email of the signed-in user, null when signed out. */
   userLabel: string | null;
-  onSignIn: () => void;
+  /** Absent when there is no server to sign in to. */
+  onSignIn?: () => void;
   onSettings: () => void;
 }
 
@@ -39,14 +40,14 @@ export function Sidebar({ panel, scopes, places, current, onPick, userLabel, onS
         )}
         {places.map(item)}
       </nav>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none', marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border-dim)' }}>
+      <div data-pd-home-foot>
         {userLabel ? (
           <span title={userLabel} style={{ flex: 1, minWidth: 0, paddingLeft: 10, fontSize: 12, color: 'var(--text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {t('home:account.signedInAs', { name: userLabel })}
           </span>
-        ) : (
+        ) : onSignIn ? (
           <Button variant="secondary" onClick={onSignIn} style={{ marginRight: 'auto', padding: '8px 13px', fontSize: 13 }}>{t('home:account.signIn')}</Button>
-        )}
+        ) : <span style={{ flex: 1 }} />}
         <Button variant="icon" onClick={onSettings} title={t('app:tabbar.settings')} aria-label={t('app:tabbar.settings')}>
           <Icon name="settings" />
         </Button>

@@ -95,12 +95,16 @@ export function ThisMachinePanel({ serverReachable, onDetails }: Props) {
     </div>
   );
 
-  if (!status.peer_id && !managed) {
+  // Before anything about the server: a host that is not running cannot be
+  // reached however well the server answers. A rejected one has stopped itself,
+  // and Start is how it asks again once the administrator changed their mind.
+  if (!managed && !status.running) {
     return (
       <section data-pd-panel aria-label={t('home:thisDevice.title')}>
         {header}
         <p style={{ color: 'var(--text-2)' }}>{t('home:thisDevice.notRunning')}</p>
         <Button onClick={start} loading={loading} style={{ width: '100%' }}>{t('home:thisDevice.start')}</Button>
+        {status.approval_status === 'denied' && <ServerLine tone="bad">{t('home:server.denied')}</ServerLine>}
       </section>
     );
   }
@@ -200,7 +204,9 @@ export function ThisMachinePanel({ serverReachable, onDetails }: Props) {
         </div>
       )}
 
-      {serverLine}
+      {/* With the service stopped, the line above already says why nobody can
+          connect; a server that answers would only contradict it. */}
+      {managed !== 'stopped' && serverLine}
     </section>
   );
 }

@@ -28,6 +28,8 @@ const CSS = `
 [data-pd-nav-item][aria-current='true'] > svg { color: var(--accent); }
 [data-pd-nav-item]:focus-visible { outline-offset: -2px !important; }
 
+[data-pd-home-foot] { display: flex; flex: none; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-dim); }
+
 [data-pd-find] { display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 8px 0 16px; color: var(--text-3); background: var(--bg-surface); border: 1px solid var(--border-dim); border-radius: 14px; }
 [data-pd-find]:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 [data-pd-find] input { flex: 1; min-width: 0; height: 100%; padding: 0; font: inherit; font-size: 17px; color: var(--text-1); background: transparent; border: 0; outline: none !important; }
@@ -37,6 +39,8 @@ const CSS = `
 [data-pd-table] thead th { padding: 8px 8px 8px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--text-3); border-bottom: 1px solid var(--border-dim); }
 [data-pd-table] :is(tbody th, tbody td) { height: 58px; padding: 0 16px 0 0; text-align: left; font-weight: 400; color: var(--text-2); border-bottom: 1px solid var(--border-dim); overflow: hidden; text-overflow: ellipsis; }
 [data-pd-table] tbody tr:last-child > * { border-bottom: 0; }
+[data-pd-state] { width: 150px; }
+[data-pd-row-icon] { display: flex; color: var(--text-3); }
 [data-pd-row-name] { display: block; min-width: 0; padding: 4px 6px; margin-left: -6px; font: inherit; color: var(--text-1); text-align: left; background: transparent; border: 0; border-radius: 7px; cursor: pointer; }
 [data-pd-row-name]:hover { background: var(--bg-hover); }
 [data-pd-row-name] > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -54,17 +58,26 @@ const CSS = `
 @media (max-width: 1080px) {
   [data-pd-optional] { display: none; }
 }
-/* The details would squeeze the list to nothing at the smallest window size. */
-@media (max-width: 960px) {
+/* Beside the list the details would leave no room for names, at the default
+   window size too. */
+@media (max-width: 1080px) {
   [data-pd-details] { position: absolute; inset: 0 0 0 auto; box-shadow: -18px 0 40px -18px rgb(0 0 0 / 0.5); }
 }
-/* Below the desktop window's minimum: the Android build. The list comes first
-   and the menu's filters go; searching still reaches every machine. */
+/* Below the desktop window's minimum: the Android build. The menu comes apart:
+   its lists become a row on top, the rest goes under the machines. */
 @media (max-width: 720px) {
   [data-pd-home] { flex-direction: column; }
-  [data-pd-home-side] { order: 2; width: 100%; padding: 8px 16px; border-right: 0; border-top: 1px solid var(--border-dim); }
-  [data-pd-nav-list] { display: none; }
+  [data-pd-home-side] { display: contents; }
+  [data-pd-nav-list] { order: 0; flex: none; flex-direction: row; gap: 6px; padding: 8px 16px; overflow: auto hidden; background: var(--bg-sidebar); border-bottom: 1px solid var(--border-dim); }
+  [data-pd-nav-list] > h2 { display: none; }
+  [data-pd-nav-item] { width: auto; height: 40px; }
+  [data-pd-home-main] { order: 1; }
+  [data-pd-panel] { order: 2; margin: 8px 16px 0; }
+  [data-pd-home-foot] { order: 3; padding: 8px 16px; }
   [data-pd-home-body] { padding: 20px 16px 32px; }
+  [data-pd-row-icon] { display: none; }
+  [data-pd-row-name] { margin-left: 0; padding-left: 0; }
+  [data-pd-state] { width: 104px; }
   [data-pd-details] { left: 0; width: auto; }
 }
 `;

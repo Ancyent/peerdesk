@@ -148,6 +148,7 @@ fn session_helper() -> anyhow::Result<()> {
             location,
             cast_only: false,
             approval_tx: None, // unattended: the service host auto-approves
+            registration_tx: None,
             show_remote_cursor: true,
             permissions,
             // The service password is set by an administrator and never shown.
@@ -418,6 +419,7 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         location,
         cast_only: false,
         approval_tx: None, // CLI agent auto-approves (no UI)
+        registration_tx: None,
         show_remote_cursor: true,
         permissions,
         // Nobody is at a CLI host to hand a password out or to be asked: its

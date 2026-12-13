@@ -60,6 +60,16 @@ export function makeAuthApi(serverUrl: string) {
       if (res.requires_2fa) throw new TwoFactorRequiredError();
       return res;
     },
+    /** Ends the session on the server too, so its refresh token is worth
+     *  nothing afterwards. Answers 204, with no body. */
+    async logout(refreshToken: string): Promise<void> {
+      const res = await fetch(`${base}/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      if (!res.ok) throw new AuthHttpError(res.status, `logout failed: ${res.status}`);
+    },
     refresh: (refreshToken: string) =>
       post<{ access_token: string; refresh_token: string }>('/auth/refresh', { refresh_token: refreshToken }),
     /** Team access: a short-lived signed ticket proving this user may reach

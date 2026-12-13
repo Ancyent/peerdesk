@@ -77,7 +77,7 @@ export function HomeScreen({ onConnect, onSignIn, onSettings }: Props) {
 
   const searching = query.trim() !== '';
   const visible = filterRows(rows, scope, query);
-  const target = connectTarget(rows, query);
+  const target = connectTarget(rows, query, stale);
   const selected = rows.find(r => r.peerId === selectedId && r.name !== null) ?? null;
 
   const connect = (peerId: string) => {
@@ -113,7 +113,7 @@ export function HomeScreen({ onConnect, onSignIn, onSettings }: Props) {
         current={searching ? null : scope}
         onPick={s => { setPicked(s); setQuery(''); }}
         userLabel={user ? user.name || user.email : null}
-        onSignIn={onSignIn}
+        onSignIn={status.server_url ? onSignIn : undefined}
         onSettings={() => onSettings('general')}
       />
 
@@ -144,7 +144,7 @@ export function HomeScreen({ onConnect, onSignIn, onSettings }: Props) {
               : empty()}
           </section>
 
-          {!signedIn && (
+          {!signedIn && status.server_url && (
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, padding: '16px 18px', borderRadius: 'var(--radius)', background: 'var(--bg-hover)' }}>
               <span style={{ flex: '1 1 280px' }}>
                 <span style={{ display: 'block', fontWeight: 600, color: 'var(--text-1)' }}>{t('home:account.why')}</span>

@@ -25,7 +25,7 @@ export function MachineTable({ rows, stale, selectedId, onSelect, onConnect }: P
           <th scope="col">{t('home:list.machine')}</th>
           <th scope="col" data-pd-optional style={{ width: '20%' }}>{t('home:list.place')}</th>
           <th scope="col" data-pd-optional style={{ width: '18%' }}>{t('home:list.system')}</th>
-          {showState && <th scope="col" style={{ width: 150 }}>{t('home:list.state')}</th>}
+          {showState && <th scope="col" data-pd-state>{t('home:list.state')}</th>}
           <th scope="col" style={{ width: 112 }}><span style={HIDDEN_TEXT}>{t('home:list.action')}</span></th>
         </tr>
       </thead>
@@ -37,7 +37,7 @@ export function MachineTable({ rows, stale, selectedId, onSelect, onConnect }: P
             <tr key={r.peerId}>
               <th scope="row">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span style={{ display: 'flex', color: 'var(--text-3)' }}><Icon name="screen" size={21} /></span>
+                  <span data-pd-row-icon><Icon name="screen" size={21} /></span>
                   {r.name === null ? (
                     // Only an ID: there is nothing more to show about it.
                     <span style={{ fontWeight: 600, color: 'var(--text-1)', fontVariantNumeric: 'tabular-nums' }}>{id}</span>
@@ -53,7 +53,7 @@ export function MachineTable({ rows, stale, selectedId, onSelect, onConnect }: P
               <td data-pd-optional>{r.os}</td>
               {showState && <td><MachineState row={r} stale={stale} /></td>}
               <td style={{ textAlign: 'right', paddingRight: 0 }}>
-                {r.online !== false && (
+                {(stale || r.online !== false) && (
                   <Button
                     variant="secondary" aria-label={t('home:list.connectTo', { name: label })}
                     onClick={() => onConnect(r.peerId)} style={{ padding: '8px 13px', fontSize: 13 }}

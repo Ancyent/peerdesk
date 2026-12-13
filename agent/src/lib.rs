@@ -53,8 +53,38 @@ pub enum HostMode {
     ServiceHelper,
 }
 
+/// Where this machine stands with the server's administrator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Registration {
+    /// Not answered yet, or the server was unreachable when registering.
+    #[default]
+    Unknown,
+    Approved,
+    /// Registered, and not hosting until an administrator approves it.
+    Pending,
+    /// Rejected; the agent stops.
+    Denied,
+}
+
+fn report_registration(
+    tx: &Option<tokio::sync::watch::Sender<Registration>>,
+    approval_status: &str,
+) {
+    let Some(tx) = tx else { return };
+    tx.send_replace(match approval_status {
+        "approved" => Registration::Approved,
+        "pending" => Registration::Pending,
+        "denied" => Registration::Denied,
+        _ => Registration::Unknown,
+    });
+}
+
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
+    /// Told what the server says about this machine when it registers, and when
+    /// that changes while waiting for approval. The desktop window shows it; an
+    /// agent with no window leaves it `None`.
+    pub registration_tx: Option<tokio::sync::watch::Sender<Registration>>,
     pub password: String,
     /// Single server URL — signaling WS and API REST are derived from this.
     pub server_url: Option<String>,
@@ -92,6 +122,7 @@ pub struct AgentConfig {
 impl Default for AgentConfig {
     fn default() -> Self {
         Self {
+            registration_tx: None,
             password: std::env::var("PEERDESK_PASSWORD").unwrap_or_else(|_| "changeme".into()),
             server_url: std::env::var("PEERDESK_SERVER").ok(),
             api_key: std::env::var("API_KEY").ok().filter(|s| !s.is_empty()),
@@ -406,6 +437,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     machine.id, machine.approval_status
                 );
 
+                report_registration(&agent_cfg.registration_tx, &machine.approval_status);
                 if machine.approval_status == "pending" {
                     info!("Waiting for admin approval (polling every 30s)...");
                     println!("⏳ Pending approval — approve this machine in your dashboard.");
@@ -413,11 +445,13 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                         tokio::time::sleep(tokio::time::Duration::from_secs(30)).await;
                         match api_client::check_approval_status(url, key, &cfg.peer_id).await {
                             Ok(s) if s == "approved" => {
+                                report_registration(&agent_cfg.registration_tx, &s);
                                 info!("Machine approved — starting agent");
                                 println!("✓ Approved!");
                                 break;
                             }
                             Ok(s) if s == "denied" => {
+                                report_registration(&agent_cfg.registration_tx, &s);
                                 return Err(anyhow::anyhow!(
                                     "Machine denied by admin. Contact your administrator."
                                 ));
@@ -1276,6 +1310,20 @@ mod agent_cfg_tests {
         assert!(p.file_transfer);
         assert!(p.terminal);
         assert!(p.clipboard);
+    }
+
+    #[test]
+    fn the_registration_state_reaches_the_window_and_outlives_the_agent() {
+        use crate::Registration;
+        let (tx, rx) = tokio::sync::watch::channel(Registration::default());
+        let tx = Some(tx);
+        crate::report_registration(&tx, "pending");
+        assert_eq!(*rx.borrow(), Registration::Pending);
+        crate::report_registration(&tx, "denied");
+        // A rejected agent stops, dropping its end; the window must still know why.
+        drop(tx);
+        assert_eq!(*rx.borrow(), Registration::Denied);
+        crate::report_registration(&None, "approved");
     }
 
     #[test]
