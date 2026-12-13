@@ -14,6 +14,8 @@ export interface RemoteAudioOptions {
   enabled: boolean;
   /** The session's audio track, once it has arrived. */
   stream: MediaStream | null;
+  /** Wait for the user to turn the sound on. */
+  startMuted?: boolean;
 }
 
 export interface RemoteAudio {
@@ -32,11 +34,11 @@ function isAutoplayRefusal(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'NotAllowedError';
 }
 
-export function useRemoteAudio({ enabled, stream }: RemoteAudioOptions): RemoteAudio {
+export function useRemoteAudio({ enabled, stream, startMuted = false }: RemoteAudioOptions): RemoteAudio {
   const [el, setEl] = useState<HTMLAudioElement | null>(null);
   // The user's choice, kept for the whole viewer: a reconnect does not unmute
   // what the user muted.
-  const [wantSound, setWantSound] = useState(true);
+  const [wantSound, setWantSound] = useState(!startMuted);
   const [blocked, setBlocked] = useState(false);
   const wantRef = useRef(wantSound);
   wantRef.current = wantSound;

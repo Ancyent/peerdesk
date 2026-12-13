@@ -184,6 +184,16 @@ describe('a connection that is lost', () => {
     expect(joins()).toBe(asked);
   });
 
+  it('knows when it ended because nothing was done in it', async () => {
+    await connected();
+    await direct({ type: 'session_ended', idle: true });
+    expect(s.phase).toBe('ended');
+    expect(s.idledOut).toBe(true);
+    // The same news through the server, from a host that repeats it.
+    await say({ type: 'session_ended' });
+    expect(s.idledOut).toBe(true);
+  });
+
   it('hears the end through the server too, and while it was coming back', async () => {
     await connected();
     await loseLink();

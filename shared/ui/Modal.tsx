@@ -21,7 +21,7 @@ const DIALOG_SURFACE = {
 } as const;
 
 const FOCUSABLE =
-  'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
 
 // Body scroll lock, reference-counted at module scope so two Modals can be
 // open concurrently (e.g. a confirm dialog opened over another modal)
@@ -51,8 +51,9 @@ interface Props {
   labelledBy: string;
   children: ReactNode;
   width?: number;
-  /** Which focusable to land on when opening. Defaults to the first. */
-  initialFocus?: 'first' | 'last';
+  /** Which focusable to land on when opening. Defaults to the first. 'dialog':
+   *  none, for one that comes up by itself while someone may be typing. */
+  initialFocus?: 'first' | 'last' | 'dialog';
 }
 
 /** Overlay dialog: portalled to <body>, focus-trapped, Esc- and
@@ -73,7 +74,7 @@ export function Modal({ open, onClose, labelledBy, children, width = 380, initia
     restoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const items = focusables();
-    const target = initialFocus === 'last' ? items[items.length - 1] : items[0];
+    const target = { first: items[0], last: items[items.length - 1], dialog: null }[initialFocus];
     (target ?? dialogRef.current)?.focus();
 
     return () => {
@@ -153,7 +154,7 @@ export function Modal({ open, onClose, labelledBy, children, width = 380, initia
     const last = items[items.length - 1];
     const active = document.activeElement;
 
-    if (e.shiftKey && active === first) {
+    if (e.shiftKey && (active === first || active === dialogRef.current)) {
       e.preventDefault();
       last.focus();
     } else if (!e.shiftKey && active === last) {
@@ -191,6 +192,7 @@ export function Modal({ open, onClose, labelledBy, children, width = 380, initia
         onKeyDown={onKeyDown}
         style={{
           ...DIALOG_SURFACE,
+          outline: 'none',
           width, maxWidth: '100%',
           padding: 22,
           animation: 'pd-modal-pop 140ms ease-out',

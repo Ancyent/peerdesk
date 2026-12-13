@@ -85,7 +85,9 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
         <div ref={surfaceRef} tabIndex={0} style={{ position: 'absolute', inset: 0, outline: 'none', cursor: isViewOnly || !cursor ? 'default' : 'none' }}
           onMouseMove={e => { if (isViewOnly) return; const p = relPos(e); if (p.inBounds) onMouseMove(p.x, p.y); }}
           onMouseDown={e => { onUserGesture?.(); if (isViewOnly) return; e.preventDefault(); const p = relPos(e); if (p.inBounds) onMouseDown(e.button); }}
-          onMouseUp={e => { if (isViewOnly) return; e.preventDefault(); const p = relPos(e); if (p.inBounds) onMouseUp(e.button); }}
+          // Letting go counts wherever it happens, or the button stays held there.
+          onPointerDown={e => { if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture?.(e.pointerId); }}
+          onMouseUp={e => { if (isViewOnly) return; e.preventDefault(); onMouseUp(e.button); }}
           onKeyDown={e => {
             onUserGesture?.();
             if (isViewOnly) return;

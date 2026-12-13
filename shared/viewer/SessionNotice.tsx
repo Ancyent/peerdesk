@@ -12,6 +12,8 @@ export interface SessionNoticeProps {
   waiting?: boolean;
   /** Who took the session over, when known. */
   takenBy?: string | null;
+  /** Ended by that machine, because nothing was done in the session. */
+  idledOut?: boolean;
   /** Try once more, or take the session back. */
   onAgain: () => void;
   onClose: () => void;
@@ -19,7 +21,7 @@ export interface SessionNoticeProps {
 
 /** Why the picture stopped, over the picture. Covers it, so nobody types into
  *  a screen that no longer listens. */
-export function SessionNotice({ t, name, kind, waiting, takenBy, onAgain, onClose }: SessionNoticeProps) {
+export function SessionNotice({ t, name, kind, waiting, takenBy, idledOut, onAgain, onClose }: SessionNoticeProps) {
   useSessionStyles();
   const titleId = useId();
   const dialog = useRef<HTMLDivElement>(null);
@@ -34,7 +36,9 @@ export function SessionNotice({ t, name, kind, waiting, takenBy, onAgain, onClos
       takenBy ? t('viewer:notice.takenBy', { name: takenBy }) : t('viewer:notice.taken'),
       t('viewer:notice.takenNote', { name }),
     ],
-    ended: [t('viewer:notice.ended', { name }), t('viewer:notice.endedNote')],
+    ended: idledOut
+      ? [t('viewer:notice.idle'), t('viewer:notice.idleNote', { name })]
+      : [t('viewer:notice.ended', { name }), t('viewer:notice.endedNote')],
   }[kind];
 
   return (

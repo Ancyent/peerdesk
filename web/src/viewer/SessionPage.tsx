@@ -259,7 +259,7 @@ export function SessionPage({ machine: opened, onClose }: Props) {
         )}
         {!connected && (
           <SessionNotice
-            t={t} name={name} waiting={s.waiting} takenBy={s.takenBy}
+            t={t} name={name} waiting={s.waiting} takenBy={s.takenBy} idledOut={s.idledOut}
             kind={over ?? (s.gaveUp ? 'gaveUp' : 'lost')}
             onAgain={over ? s.connect : s.retry}
             onClose={end}

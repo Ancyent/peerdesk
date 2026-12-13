@@ -10,7 +10,7 @@ const NEW_PICTURE_MS = 5_000;
  *
  *  `hold` has to run before the connection closes. `video` is read when it is
  *  needed, since the element comes and goes with the session. */
-export function useLastPicture(video: () => HTMLVideoElement | null | undefined, connected: boolean): {
+export function useLastPicture(video: () => HTMLVideoElement | null | undefined, connected: boolean, fit: 'contain' | 'fill' = 'contain'): {
   hold: () => void; picture: ReactNode;
 } {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -46,7 +46,7 @@ export function useLastPicture(video: () => HTMLVideoElement | null | undefined,
   }, [connected, held]);
 
   const style: CSSProperties = {
-    position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain',
+    position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: fit,
     pointerEvents: 'none', display: held ? 'block' : 'none',
   };
   return { hold, picture: <canvas ref={canvas} data-testid="last-picture" aria-hidden style={style} /> };

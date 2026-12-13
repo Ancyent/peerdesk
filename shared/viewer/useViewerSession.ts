@@ -21,7 +21,7 @@ export type ViewerMessage =
   | { type: 'denied'; reason?: string }
   | { type: 'agent_disconnected' }
   | { type: 'session_taken_over'; by_name?: string }
-  | { type: 'session_ended' }
+  | { type: 'session_ended'; idle?: boolean }
   | { type: 'switch_display'; index: number }
   | { type: 'display_list'; displays: DisplayInfo[] }
   | { type: 'session_mode'; mode: 'gui' | 'terminal' }
@@ -73,6 +73,8 @@ export interface ViewerSessionOptions {
   /** The host accepted: the password was right. */
   onJoined?: () => void;
   onFailed?: (f: Failure) => void;
+  /** The picture to ask for first. */
+  startQuality?: QualitySettings;
 }
 
 /** One session with a machine, from the request to the end, for both viewers.
@@ -89,6 +91,8 @@ export function useViewerSession(options: ViewerSessionOptions) {
   const setPhase = useCallback((p: SessionPhase) => { phaseRef.current = p; setPhaseState(p); }, []);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [takenBy, setTakenBy] = useState<string | null>(null);
+  /** It ended because nothing was done in it, not because someone did. */
+  const [idledOut, setIdledOut] = useState(false);
   const [mode, setMode] = useState<'gui' | 'terminal'>('gui');
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
@@ -96,7 +100,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
   // The screen asked for in this session; null until the host listed them.
   const showing = useRef<number | null>(null);
   const toldHost = useRef(false);
-  const [quality, setQualityState] = useState<QualitySettings>(PRESETS.balanced);
+  const [quality, setQualityState] = useState<QualitySettings>(options.startQuality ?? PRESETS.balanced);
   const qualityRef = useRef(quality);
 
   // The server still knows this viewer and the host: a new offer gets there.
@@ -263,7 +267,9 @@ export function useViewerSession(options: ViewerSessionOptions) {
         break;
       case 'session_ended':
         // Said on both links: the second one finds it over.
-        if (phaseRef.current === 'connected' || phaseRef.current === 'lost') over('ended');
+        if (phaseRef.current !== 'connected' && phaseRef.current !== 'lost') break;
+        over('ended');
+        setIdledOut(msg.idle === true);
         break;
       case 'capabilities':
         setCapabilities({
@@ -343,7 +349,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
   }, []);
 
   return {
-    phase, failure, takenBy, mode, capabilities,
+    phase, failure, takenBy, idledOut, mode, capabilities,
     /** The request is taking long enough that someone there has to accept. */
     waiting: slow && (phase === 'asking' || (phase === 'lost' && askedSomeone.current)),
     /** Coming back did not work; only the user can start it again now. */

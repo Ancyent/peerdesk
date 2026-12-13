@@ -43,6 +43,8 @@
     "takeBack": "Preia înapoi",
     "ended": "Sesiunea a fost încheiată de la {{name}}",
     "endedNote": "Cineva de la acel calculator a închis conexiunea.",
+    "idle": "Deconectat pentru că nu se întâmpla nimic",
+    "idleNote": "{{name}} încheie sesiunile nefolosite o vreme.",
     "connectAgain": "Conectează-te din nou"
   },
   "bar": {
