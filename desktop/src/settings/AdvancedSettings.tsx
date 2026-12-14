@@ -8,7 +8,7 @@ import { useUpdate } from '../update/UpdateManager';
 import { VIEW_MODES, toViewMode } from '../sessions/prefs';
 import type { PermissionProfile } from '../types';
 import { permissionRow, type PageProps } from './AccessSettings';
-import { PermissionTable, asks, profileInUseFor } from './PermissionTable';
+import { PermissionTable, asks, profilesInUse } from './PermissionTable';
 import { ChoiceRow, Group, ROW_BUTTON, Row, SwitchRow } from '@pd/ui';
 
 export function AdvancedSettings({ settings, updateSetting, status }: PageProps) {
@@ -28,7 +28,7 @@ export function AdvancedSettings({ settings, updateSetting, status }: PageProps)
         <Group title={t('settings:advanced.here')}>
           {!status.managed_by_service && (
             <PermissionTable
-              first="" settings={settings} inUse={profileInUseFor(status.password, status.password_set)}
+              first="" settings={settings} inUse={profilesInUse(status)}
               rows={[
                 { label: t('settings:advanced.ask'), note: t('settings:advanced.askNote'), value: p => asks(settings, p), set: setAsk },
                 permissionRow('allow_terminal', t('settings:advanced.terminal'), t('settings:advanced.terminalNote'), { settings, updateSetting }),

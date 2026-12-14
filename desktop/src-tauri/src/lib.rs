@@ -91,6 +91,25 @@ fn password_kind_of(
     peerdesk_agent::permissions::classify_password(shown.as_deref(), cfg)
 }
 
+/// The temporary password that works beside the person's own one, made now if
+/// there is none yet. `None` when it is the only one.
+#[cfg(not(target_os = "android"))]
+fn temporary_beside(
+    main: peerdesk_agent::permissions::PasswordKind,
+) -> Option<peerdesk_agent::permissions::Credentials> {
+    if main != peerdesk_agent::permissions::PasswordKind::Permanent {
+        return None;
+    }
+    let shown = read_visible_password().unwrap_or_else(|| {
+        let new = generate_simple_password();
+        write_visible_password(&new);
+        new
+    });
+    peerdesk_agent::permissions::Credentials::of(&shown)
+        .inspect_err(|e| tracing::warn!("no temporary password this time: {e}"))
+        .ok()
+}
+
 #[derive(Default)]
 pub struct AgentState {
     pub running: bool,
@@ -111,6 +130,10 @@ pub struct AgentState {
     /// the window has to say why.
     #[cfg(not(target_os = "android"))]
     pub registration: Option<tokio::sync::watch::Receiver<peerdesk_agent::Registration>>,
+    /// Whether the server lets a temporary password work beside the person's
+    /// own one; an older server takes only one.
+    #[cfg(not(target_os = "android"))]
+    pub temporary_works: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
 /// The `approval_status` the window shows.
@@ -146,11 +169,27 @@ fn read_visible_password() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// Whether the person chose their own password, given the generated one that
+/// is kept to be shown. Asked every few seconds, so without bcrypt when the
+/// config has what it takes.
+#[cfg(not(target_os = "android"))]
+fn has_own_password(cfg: &Config, shown: Option<&str>) -> bool {
+    match (shown, &cfg.hmac_key) {
+        _ if cfg.password_hash.is_empty() => false,
+        (None, _) => true,
+        (Some(shown), Some(key)) => peerdesk_agent::config::derive_hmac_key(shown) != *key,
+        (Some(_), None) => {
+            peerdesk_agent::permissions::classify_password(shown, cfg)
+                == peerdesk_agent::permissions::PasswordKind::Permanent
+        }
+    }
+}
+
 /// Set a password the host chose (the "permanent" password) on the embedded
 /// host's config at `config_path`, creating the config if the host never ran.
-/// The generated password shown on the home screen (`visible_path`) no longer
-/// applies, so it is removed: a chosen password is never displayed. Errors
-/// are stable codes (`password_too_short`, ...) the UI translates.
+/// It is never displayed. The generated one (`visible_path`) stays, to work
+/// beside it (`AgentConfig::temporary`). Errors are stable codes
+/// (`password_too_short`, ...) the UI translates.
 #[cfg(not(target_os = "android"))]
 fn apply_chosen_password(
     config_path: &std::path::Path,
@@ -171,14 +210,12 @@ fn apply_chosen_password(
         )
         .map_err(|e| e.to_string())?;
     }
-    match std::fs::remove_file(visible_path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        // The new password is already in force; showing the old generated
-        // one would be wrong, so at least empty it (read as "none").
-        Err(e) => {
-            tracing::warn!("could not remove {}: {e}", visible_path.display());
-            let _ = std::fs::write(visible_path, "");
+    // Choosing the one on the screen would leave the chosen one displayed: the
+    // next start makes another.
+    let shown = std::fs::read_to_string(visible_path).unwrap_or_default();
+    if shown.trim() == password {
+        if let Err(e) = std::fs::write(visible_path, "") {
+            tracing::warn!("could not empty {}: {e}", visible_path.display());
         }
     }
     Ok(())
@@ -370,6 +407,11 @@ pub struct AgentStatusResponse {
     /// `password`, or one the host chose, never shown). Null when unknown:
     /// the service's config is not readable by the app.
     password_set: Option<bool>,
+    /// Whether the host chose its own password, which is never shown. `password`
+    /// beside it is the temporary one, and works too. Null like `password_set`.
+    own_password: Option<bool>,
+    /// The server lets both work at once.
+    both_passwords: bool,
     /// Windows only: "running" | "stopped" when the PeerDesk service is
     /// installed and hosts this machine; the app then never hosts itself.
     managed_by_service: Option<String>,
@@ -414,6 +456,8 @@ fn service_managed_status() -> Option<AgentStatusResponse> {
             access_mode: access_mode_str(&settings.access_mode),
             password: None,
             password_set: None,
+            own_password: None,
+            both_passwords: false,
             managed_by_service: Some(managed.to_string()),
         })
     }
@@ -487,6 +531,9 @@ async fn get_agent_status(
         );
 
         let access_mode = access_mode_str(&settings.access_mode);
+        let both = s.temporary_works.as_ref().is_some_and(|w| *w.borrow());
+        let shown = read_visible_password();
+        let own = cfg.as_ref().map(|c| has_own_password(c, shown.as_deref()));
 
         Ok(AgentStatusResponse {
             running: s.running,
@@ -495,7 +542,10 @@ async fn get_agent_status(
             password_set: cfg.as_ref().map(|c| !c.password_hash.is_empty()),
             server_url: cfg.and_then(|c| c.server_url),
             access_mode,
-            password: read_visible_password(),
+            // Where only one works, the one on disk does not.
+            password: shown.filter(|_| both || own != Some(true)),
+            own_password: own,
+            both_passwords: both,
             managed_by_service: None,
         })
     }
@@ -509,6 +559,8 @@ async fn get_agent_status(
         access_mode: "full".to_string(),
         password: None,
         password_set: None,
+        own_password: None,
+        both_passwords: false,
         managed_by_service: None,
     })
 }
@@ -525,6 +577,7 @@ fn embedded_agent_config(
     show_remote_cursor: bool,
     permissions: tokio::sync::watch::Receiver<peerdesk_agent::permissions::Profiles>,
     password_kind: peerdesk_agent::permissions::PasswordKind,
+    temporary: Option<peerdesk_agent::permissions::Credentials>,
 ) -> AgentConfig {
     AgentConfig {
         password: String::new(),
@@ -536,6 +589,8 @@ fn embedded_agent_config(
         show_remote_cursor,
         permissions,
         password_kind,
+        temporary,
+        temporary_works: None,
         host_mode: peerdesk_agent::HostMode::User,
         self_update: false,
         registration_tx: None,
@@ -696,19 +751,29 @@ async fn start_embedded(
         tokio::sync::watch::channel(peerdesk_agent::permissions::resolve_profiles(&settings));
     let (registration_tx, registration_rx) =
         tokio::sync::watch::channel(peerdesk_agent::Registration::default());
+    let temporary_tx;
     {
         let mut s = state.lock().await;
         s.permissions_tx = Some(permissions_tx);
         s.registration = Some(registration_rx);
+        // What the server said last holds until it answers again: a new
+        // password restarts this, and the one on screen must not blink.
+        let known = s.temporary_works.as_ref().is_some_and(|w| *w.borrow());
+        let (tx, rx) = tokio::sync::watch::channel(known);
+        s.temporary_works = Some(rx);
+        temporary_tx = tx;
     }
-    // Every password change restarts this host (`restart_embedded`), so the
-    // kind read here holds for the whole run. bcrypt may run: off the runtime.
-    let password_kind = {
+    // Every password change restarts this host (`restart_embedded`), so what is
+    // read here holds for the whole run. bcrypt may run: off the runtime.
+    let (password_kind, temporary) = {
         let cfg = cfg.clone();
-        tokio::task::spawn_blocking(move || password_kind_of(&cfg, &password_file_path()))
-            .await
-            // A panicked check falls back to the restricted profile.
-            .unwrap_or(peerdesk_agent::permissions::PasswordKind::Generated)
+        tokio::task::spawn_blocking(move || {
+            let kind = password_kind_of(&cfg, &password_file_path());
+            (kind, temporary_beside(kind))
+        })
+        .await
+        // A panicked check falls back to the restricted profile.
+        .unwrap_or((peerdesk_agent::permissions::PasswordKind::Generated, None))
     };
     tracing::info!(?password_kind, "embedded host password kind");
     let mut agent_cfg = embedded_agent_config(
@@ -718,8 +783,10 @@ async fn start_embedded(
         settings.show_remote_cursor,
         permissions_rx,
         password_kind,
+        temporary,
     );
     agent_cfg.registration_tx = Some(registration_tx);
+    agent_cfg.temporary_works = Some(temporary_tx);
     agent_cfg.sessions = Arc::clone(&app.state::<host::Sessions>().0);
 
     let state_arc = Arc::clone(&state);
@@ -740,6 +807,8 @@ async fn start_embedded(
     watch_for_service_takeover(Arc::clone(&state), handle.abort_handle());
 
     let access_mode = access_mode_str(&settings.access_mode);
+    let both = state.lock().await.temporary_works.as_ref().is_some_and(|w| *w.borrow());
+    let own = password_kind == peerdesk_agent::permissions::PasswordKind::Permanent;
 
     Ok(AgentStatusResponse {
         running: true,
@@ -747,8 +816,10 @@ async fn start_embedded(
         approval_status: approval_status(had_key, peerdesk_agent::Registration::Unknown),
         server_url,
         access_mode,
-        password: read_visible_password(),
+        password: read_visible_password().filter(|_| both || !own),
         password_set: Some(!cfg.password_hash.is_empty()),
+        own_password: Some(own),
+        both_passwords: both,
         managed_by_service: None,
     })
 }
@@ -995,10 +1066,14 @@ async fn apply_config_link(
 
 // ── reset_password ────────────────────────────────────────────────────────────
 
+/// Make a new temporary password and apply it at once. `keep_own`: the
+/// person's own password, if they set one, stays; otherwise this takes its
+/// place.
 #[tauri::command]
 async fn reset_password(
     app: tauri::AppHandle,
     state: State<'_, SharedAgentState>,
+    keep_own: bool,
 ) -> Result<String, String> {
     #[cfg(not(target_os = "android"))]
     {
@@ -1010,9 +1085,14 @@ async fn reset_password(
         }
         let new_pw = generate_simple_password();
         let config_path = Config::config_path(false);
-        // Locked read-modify-write: the embedded agent may be saving its
-        // update policy to the same file right now.
-        Config::set_password(&config_path, &new_pw).map_err(|e| e.to_string())?;
+        let own = keep_own
+            && Config::load(&config_path)
+                .is_ok_and(|c| has_own_password(&c, read_visible_password().as_deref()));
+        if !own {
+            // Locked read-modify-write: the embedded agent may be saving its
+            // update policy to the same file right now.
+            Config::set_password(&config_path, &new_pw).map_err(|e| e.to_string())?;
+        }
         write_visible_password(&new_pw);
 
         // The signaling server holds the hmac_key the agent registered with at
@@ -1022,15 +1102,15 @@ async fn reset_password(
     }
     #[cfg(target_os = "android")]
     {
-        let _ = (&app, &state);
+        let _ = (&app, &state, keep_own);
         Err("Not supported on Android".into())
     }
 }
 
 // ── set_password ──────────────────────────────────────────────────────────────
 
-/// Set a password the host chose (the "permanent" password), replacing the
-/// generated one, and apply it at once. Errors are codes the UI translates:
+/// Set a password the host chose (the "permanent" password), to work beside the
+/// temporary one, and apply it at once. Errors are codes the UI translates:
 /// `service_managed` when the installed service owns this machine's config
 /// (the app may not write it; see `service_password_command`), or a
 /// `peerdesk_agent::password::PasswordError` code. `ask`: whether someone here
@@ -1324,6 +1404,7 @@ pub fn run() {
             host::connection_history,
             permissions::mac_permissions,
             permissions::mac_allow,
+            permissions::reopen_app,
         ])
         .setup(|app| {
             #[cfg(desktop)]
@@ -1390,6 +1471,7 @@ mod tests {
             true,
             peerdesk_agent::permissions::fixed(peerdesk_agent::permissions::Profiles::default()),
             peerdesk_agent::permissions::PasswordKind::Generated,
+            None,
         );
         assert!(!cfg.self_update);
     }
@@ -1404,6 +1486,7 @@ mod tests {
             true,
             peerdesk_agent::permissions::fixed(peerdesk_agent::permissions::Profiles::default()),
             peerdesk_agent::permissions::PasswordKind::Generated,
+            None,
         );
         assert_eq!(cfg.password_kind, peerdesk_agent::permissions::PasswordKind::Generated);
     }
@@ -1507,7 +1590,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chosen_password_replaces_the_generated_one_and_is_never_shown() {
+    fn a_chosen_password_works_beside_the_generated_one_and_is_never_shown() {
         let (config, visible) = pw_scratch("replace");
         Config::load_or_create(&config, "gen23456", None, None).unwrap();
         std::fs::write(&visible, "gen23456").unwrap();
@@ -1521,9 +1604,33 @@ mod tests {
             cfg.hmac_key,
             Some(peerdesk_agent::config::derive_hmac_key("my permanent pw"))
         );
-        // The generated password no longer applies and the chosen one is
-        // never written in clear.
-        assert!(!visible.exists());
+        // The generated one stays, to be shown and to work beside it; the
+        // chosen one is never written in clear.
+        assert_eq!(std::fs::read_to_string(&visible).unwrap(), "gen23456");
+        assert!(has_own_password(&cfg, Some("gen23456")));
+    }
+
+    #[test]
+    fn choosing_the_password_on_the_screen_takes_it_off_the_screen() {
+        let (config, visible) = pw_scratch("same");
+        Config::load_or_create(&config, "gen23456", None, None).unwrap();
+        std::fs::write(&visible, "gen23456").unwrap();
+        apply_chosen_password(&config, &visible, "gen23456").unwrap();
+        assert_eq!(std::fs::read_to_string(&visible).unwrap(), "");
+    }
+
+    #[test]
+    fn only_a_chosen_password_counts_as_ones_own() {
+        let (config, _) = pw_scratch("own");
+        let mut cfg = Config::load_or_create(&config, "gen23456", None, None).unwrap();
+        assert!(!has_own_password(&cfg, Some("gen23456")));
+        assert!(has_own_password(&cfg, Some("other234")));
+        assert!(has_own_password(&cfg, None));
+        cfg.hmac_key = None;
+        assert!(!has_own_password(&cfg, Some("gen23456")));
+        assert!(has_own_password(&cfg, Some("other234")));
+        cfg.password_hash = String::new();
+        assert!(!has_own_password(&cfg, None));
     }
 
     #[test]

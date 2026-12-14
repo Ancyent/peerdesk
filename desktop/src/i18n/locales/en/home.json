@@ -15,7 +15,8 @@
     "access": "Access",
     "accessOff": "Access is off. Nobody can connect to this PC.",
     "notRunning": "PeerDesk is not running here, so nobody can connect to this PC.",
-    "start": "Start"
+    "start": "Start",
+    "ownToo": "Your own password works too."
   },
   "access": {
     "full": "Full control",
@@ -145,7 +146,8 @@
     "unattendedOn": "On. Your own password works without someone at this PC.",
     "unattendedAsks": "Your own password is set, but someone here still has to approve.",
     "change": "Change",
-    "setUp": "Set up"
+    "setUp": "Set up",
+    "noteBoth": "With the temporary password you approve each connection. Your own password gets in without asking."
   },
   "phone": {
     "title": "Connect",
@@ -172,7 +174,10 @@
     "controlOff": "Until you allow it, others can only watch. It counts from the next connection.",
     "needsControl": "Needs Accessibility, below.",
     "cannotSee": "They cannot see this Mac yet",
-    "onlyWatch": "They can only watch for now"
+    "onlyWatch": "They can only watch for now",
+    "controlReopen": "Allowed. It counts once PeerDesk is opened again.",
+    "reopen": "Open again",
+    "reopenFirst": "They can only watch until you open PeerDesk again"
   },
   "first": {
     "title": "What will you use PeerDesk for?",

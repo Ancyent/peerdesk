@@ -34,6 +34,8 @@ const BASE: AgentStatus = {
   access_mode: 'full',
   password: 'abc123',
   password_set: true,
+  own_password: false,
+  both_passwords: false,
   managed_by_service: null,
 };
 
@@ -126,12 +128,12 @@ describe('HomeScreen password reset', () => {
     await act(async () => { (resetButton() as HTMLButtonElement).click(); });
     await flush();
     expect(text()).not.toContain(REPLACE_TITLE_EN);
-    expect(invoke).toHaveBeenCalledWith('reset_password');
+    expect(invoke).toHaveBeenCalledWith('reset_password', { keepOwn: false });
     expect(text()).toContain('newpw234');
   });
 
   it('asks before replacing a permanent password, and keeps it on cancel', async () => {
-    render({ ...BASE, password: null, password_set: true });
+    render({ ...BASE, password: null, own_password: true });
     expect(text()).toContain('Your own password (not shown)');
     await act(async () => { (resetButton() as HTMLButtonElement).click(); });
     await flush();
@@ -141,14 +143,26 @@ describe('HomeScreen password reset', () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
+  it('shows the temporary one beside a permanent one, and makes a new one without touching that', async () => {
+    vi.mocked(invoke).mockResolvedValue('newpw234');
+    render({ ...BASE, own_password: true, both_passwords: true });
+    expect(text()).toContain(BASE.password);
+    expect(text()).toContain('Your own password works too.');
+    await act(async () => { (resetButton() as HTMLButtonElement).click(); });
+    await flush();
+    expect(text()).not.toContain(REPLACE_TITLE_EN);
+    expect(invoke).toHaveBeenCalledWith('reset_password', { keepOwn: true });
+    expect(text()).toContain('newpw234');
+  });
+
   it('replaces a permanent password once confirmed', async () => {
     vi.mocked(invoke).mockResolvedValue('newpw234');
-    render({ ...BASE, password: null, password_set: true });
+    render({ ...BASE, password: null, own_password: true });
     await act(async () => { (resetButton() as HTMLButtonElement).click(); });
     await flush();
     await act(async () => { (document.body.querySelector('[data-testid="confirm-accept"]') as HTMLButtonElement).click(); });
     await flush();
-    expect(invoke).toHaveBeenCalledWith('reset_password');
+    expect(invoke).toHaveBeenCalledWith('reset_password', { keepOwn: false });
   });
 });
 

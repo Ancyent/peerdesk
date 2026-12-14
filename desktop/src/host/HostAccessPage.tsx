@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Button, Group } from '@pd/ui';
 import { useSessionStyles } from '@pd/viewer';
 import { useAgentContext, useSettingsContext } from '../context/AppContext';
-import { asks, profileInUseFor } from '../settings/PermissionTable';
+import { asks, profilesInUse } from '../settings/PermissionTable';
 import type { AppSettings } from '../types';
 import { MacPermissionRows } from './MacPermissionRows';
 import type { MacPermissions } from './macPermissions';
@@ -64,9 +64,11 @@ export function HostAccessPage({ visitor, mac = null, onSetUp }: Props) {
 
   // The service takes its settings from the administrator, not from this app.
   const managed = status.managed_by_service !== null && status.managed_by_service !== undefined;
-  const profile = profileInUseFor(status.password, status.password_set) ?? 'attended';
-  const own = profile === 'unattended';
-  const unattended = own && !asks(settings, profile);
+  const inUse = profilesInUse(status);
+  const own = inUse.includes('unattended');
+  const unattended = own && !asks(settings, 'unattended');
+  const note = own && !inUse.includes('attended') ? (unattended ? 'home:host.noteOwn' : 'home:host.noteAsks')
+    : !asks(settings, 'attended') ? 'home:host.noteOpen' : unattended ? 'home:host.noteBoth' : 'home:host.noteAsks';
   const mode = MODES.find(m => m[0] === settings.access_mode) ?? MODES[0];
   const rows = (past ?? []).filter(p => !(visitor && p.outcome === 'connected' && p.at === visitor.since));
   const who = (p: { name: string | null; remote_ip: string }) => (p.name
@@ -79,7 +81,7 @@ export function HostAccessPage({ visitor, mac = null, onSetUp }: Props) {
       <div>
         <h1 style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em', color: 'var(--text-1)' }}>{t('home:host.title')}</h1>
         <p style={{ marginTop: 2, color: 'var(--text-2)' }}>
-          {t(managed ? 'home:serviceManaged' : asks(settings, profile) ? 'home:host.noteAsks' : own ? 'home:host.noteOwn' : 'home:host.noteOpen')}
+          {t(managed ? 'home:serviceManaged' : note)}
         </p>
       </div>
 

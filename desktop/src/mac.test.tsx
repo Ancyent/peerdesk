@@ -26,7 +26,7 @@ import App from './App';
 
 let root: Root;
 let host: HTMLDivElement;
-let allowed = { screen: false, control: false };
+let allowed = { screen: false, control: false, reopen: false };
 let settings: Record<string, unknown> = {};
 
 const start = async () => {
@@ -44,7 +44,7 @@ const FIRST = 'What will you use PeerDesk for?';
 beforeEach(async () => {
   await i18n.changeLanguage('en');
   localStorage.clear();
-  allowed = { screen: false, control: false };
+  allowed = { screen: false, control: false, reopen: false };
   settings = { access_mode: 'full' };
   win.full = false;
   invoke.mockReset();
@@ -106,7 +106,7 @@ describe('the window on a Mac', () => {
   });
 
   it('says what others cannot do yet, until macOS allows it', async () => {
-    allowed = { screen: true, control: false };
+    allowed = { screen: true, control: false, reopen: false };
     await start();
     await vi.waitFor(() => expect(named('They can only watch for now')).toBeDefined());
     await press('They can only watch for now');
@@ -114,17 +114,26 @@ describe('the window on a Mac', () => {
     expect(text()).toContain('Allowed');
     vi.useFakeTimers();
     stop();
-    allowed = { screen: false, control: false };
+    allowed = { screen: false, control: false, reopen: false };
     await start();
     await vi.waitFor(() => expect(named('They cannot see this Mac yet')).toBeDefined());
-    allowed = { screen: true, control: true };
+    allowed = { screen: true, control: true, reopen: false };
     await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
     expect(named('They cannot see this Mac yet')).toBeUndefined();
   });
 
+  it('asks to be opened again once the mouse and keyboard are allowed', async () => {
+    allowed = { screen: true, control: false, reopen: true };
+    await start();
+    await vi.waitFor(() => expect(named('They can only watch until you open PeerDesk again')).toBeDefined());
+    await press('They can only watch until you open PeerDesk again');
+    await press('Open again');
+    expect(invoke.mock.calls.some(c => c[0] === 'reopen_app')).toBe(true);
+  });
+
   it('promises nothing to fix where others may not control it anyway', async () => {
     settings = { access_mode: 'view_only' };
-    allowed = { screen: true, control: false };
+    allowed = { screen: true, control: false, reopen: false };
     await start();
     await vi.waitFor(() => expect(text()).toContain('123 456 789'));
     expect(named('They can only watch for now')).toBeUndefined();

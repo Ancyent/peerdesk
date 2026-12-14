@@ -89,7 +89,8 @@
     "replace": {
       "title": "Stop using your own password?",
       "message": "A new temporary password takes its place. Whoever connects with your own password no longer can, also when nobody is here.",
-      "confirm": "Use a temporary one"
+      "confirm": "Use a temporary one",
+      "messageBoth": "Only a temporary password will work. Whoever connects with your own password no longer can, also when nobody is here."
     },
     "errors": {
       "password_too_short": "Use at least 8 characters.",
@@ -99,7 +100,9 @@
       "password_mismatch": "The two are not the same.",
       "service_managed": "The PeerDesk service shares this PC; only an administrator can change its password.",
       "generic": "The password could not be saved: {{message}}"
-    }
+    },
+    "stopOwn": "Stop using it",
+    "setIntroBoth": "You choose it and it is never shown. The temporary password keeps working beside it."
   },
   "sessions": {
     "picture": "Picture",

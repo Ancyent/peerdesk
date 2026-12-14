@@ -15,7 +15,8 @@
     "access": "Acces",
     "accessOff": "Accesul e oprit. Nimeni nu se poate conecta la acest PC.",
     "notRunning": "PeerDesk nu rulează aici, deci nimeni nu se poate conecta la acest PC.",
-    "start": "Pornește"
+    "start": "Pornește",
+    "ownToo": "Merge și parola ta."
   },
   "access": {
     "full": "Control total",
@@ -145,7 +146,8 @@
     "unattendedOn": "Pornit. Parola ta merge și fără cineva lângă acest PC.",
     "unattendedAsks": "Parola ta e setată, dar cineva de aici tot trebuie să aprobe.",
     "change": "Schimbă",
-    "setUp": "Configurează"
+    "setUp": "Configurează",
+    "noteBoth": "Cu parola temporară aprobi fiecare conexiune. Cu parola ta se intră fără să întrebe."
   },
   "phone": {
     "title": "Conectare",
@@ -172,7 +174,10 @@
     "controlOff": "Până nu permiți, ceilalți pot doar privi. Contează de la următoarea conexiune.",
     "needsControl": "Are nevoie de Accesibilitate, mai jos.",
     "cannotSee": "Încă nu pot vedea acest Mac",
-    "onlyWatch": "Deocamdată pot doar privi"
+    "onlyWatch": "Deocamdată pot doar privi",
+    "controlReopen": "Permis. Contează după ce PeerDesk e deschis din nou.",
+    "reopen": "Deschide din nou",
+    "reopenFirst": "Pot doar privi până deschizi din nou PeerDesk"
   },
   "first": {
     "title": "Pentru ce vei folosi PeerDesk?",

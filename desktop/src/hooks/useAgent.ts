@@ -12,6 +12,8 @@ const DEFAULT_STATUS: AgentStatus = {
   access_mode: 'full',
   password: null,
   password_set: null,
+  own_password: null,
+  both_passwords: false,
   managed_by_service: null,
 };
 

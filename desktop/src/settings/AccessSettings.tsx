@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, Group, Row, ROW_BUTTON, SwitchRow, Toggle, useNotify } from '@pd/ui';
 import type { AgentStatus, AppSettings, PermissionProfile, PermissionToggles } from '../types';
 import { OwnPasswordDialog, ServicePasswordDialog, useConfirmPasswordReset } from './OwnPassword';
-import { PermissionTable, asks, profileInUseFor, type TableRow } from './PermissionTable';
+import { PermissionTable, asks, profilesInUse, type TableRow } from './PermissionTable';
 
 export interface PageProps {
   settings: AppSettings;
@@ -51,7 +51,7 @@ export function AccessSettings({ settings, updateSetting, status, onPasswordChan
     );
   }
 
-  const isSet = status.password_set === true && !status.password;
+  const isSet = status.own_password === true;
   const asking = asks(settings, 'unattended');
   const minutes = settings.auto_disconnect_minutes;
   const row = (key: keyof PermissionToggles, label: string, note?: string) => permissionRow(key, label, note, { settings, updateSetting });
@@ -60,7 +60,7 @@ export function AccessSettings({ settings, updateSetting, status, onPasswordChan
     if (!(await confirmReset())) return;
     setResetting(true);
     try {
-      await invoke('reset_password');
+      await invoke('reset_password', { keepOwn: false });
       notify.success(t('settings:password.temporaryNow'));
       onPasswordChanged();
     } catch (e) {
@@ -74,7 +74,7 @@ export function AccessSettings({ settings, updateSetting, status, onPasswordChan
     <>
       <Group title={t('settings:access.title')} note={t('settings:access.note')}>
         <PermissionTable
-          first={t('settings:access.allow')} settings={settings} inUse={profileInUseFor(status.password, status.password_set)}
+          first={t('settings:access.allow')} settings={settings} inUse={profilesInUse(status)}
           rows={[
             row('allow_keyboard_mouse', t('settings:access.input')),
             row('allow_clipboard', t('settings:access.clipboard')),
@@ -92,7 +92,7 @@ export function AccessSettings({ settings, updateSetting, status, onPasswordChan
           strong label={t('settings:password.title')}
           note={t(!isSet ? 'settings:password.notSet' : asking ? 'settings:password.setAsks' : 'settings:password.setOpen')}
         >
-          {isSet && <Button variant="ghost" loading={resetting} style={ROW_BUTTON} onClick={backToTemporary}>{t('settings:password.stop')}</Button>}
+          {isSet && <Button variant="ghost" loading={resetting} style={ROW_BUTTON} onClick={backToTemporary}>{t(status.both_passwords ? 'settings:password.stopOwn' : 'settings:password.stop')}</Button>}
           <Button variant="secondary" style={ROW_BUTTON} onClick={() => setDialog(true)}>{t(isSet ? 'settings:password.changeDots' : 'settings:password.setDots')}</Button>
         </Row>
         <SwitchRow
@@ -111,7 +111,7 @@ export function AccessSettings({ settings, updateSetting, status, onPasswordChan
 
       {dialog && (
         <OwnPasswordDialog
-          isSet={isSet} asking={asking} onClose={() => setDialog(false)}
+          isSet={isSet} asking={asking} both={status.both_passwords} onClose={() => setDialog(false)}
           onSaved={ask => { setDialog(false); updateSetting('ask_with_own_password', ask); onPasswordChanged(); }}
         />
       )}

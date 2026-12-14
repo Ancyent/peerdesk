@@ -9,6 +9,11 @@ export interface AgentStatus {
   /// `password`) or one the host chose (never shown). Null when unknown — the
   /// service's config is not readable by the app.
   password_set: boolean | null;
+  /// Whether the host chose its own password. A `password` beside it is the
+  /// temporary one, which works too. Null like `password_set`.
+  own_password: boolean | null;
+  /// The server lets both passwords work at once; an older one takes only one.
+  both_passwords: boolean;
   /// Windows only: set when the PeerDesk service is installed and owns this
   /// machine's host identity ("running" | "stopped"); the app then shows the
   /// service's ID and does not host itself. Always null elsewhere.

@@ -26,7 +26,7 @@ import { formatDuration, formatWhen, type PastConnection, type Visitor } from '.
 
 const STATUS: AgentStatus = {
   running: true, peer_id: '123456789', approval_status: 'approved', server_url: 'http://example.test',
-  access_mode: 'full', password: 'pw', password_set: true, managed_by_service: null,
+  access_mode: 'full', password: 'pw', password_set: true, own_password: false, both_passwords: true, managed_by_service: null,
 };
 const SINCE = Math.floor(Date.now() / 1000) - 26 * 60;
 const VISITOR: Visitor = { remote_ip: '203.0.113.7', name: null, since: SINCE, control: true, paused: false };

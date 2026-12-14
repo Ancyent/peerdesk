@@ -3,7 +3,13 @@ import { invoke } from '@tauri-apps/api/core';
 import { isMac } from '../lib/platform';
 
 /** What macOS lets others do here; `MacPermissions` in src-tauri. */
-export interface MacPermissions { screen: boolean; control: boolean }
+export interface MacPermissions {
+  screen: boolean;
+  control: boolean;
+  /** The mouse and keyboard are allowed, but macOS only tells an app that is
+   *  opened after that. */
+  reopen: boolean;
+}
 
 const EVERY_MS = 2_000;
 
@@ -18,7 +24,7 @@ export function useMacPermissions(): MacPermissions | null {
     const read = () => {
       if (document.hidden) return;
       invoke<MacPermissions | null>('mac_permissions')
-        .then((p) => { if (!gone && p) setNow(was => (was?.screen === p.screen && was.control === p.control ? was : p)); })
+        .then((p) => { if (!gone && p) setNow(was => (was?.screen === p.screen && was.control === p.control && was.reopen === p.reopen ? was : p)); })
         .catch(() => {});
     };
     read();
@@ -29,4 +35,7 @@ export function useMacPermissions(): MacPermissions | null {
 }
 
 /** Has macOS ask, and opens its settings where the answer is kept. */
-export const allowOnMac = (what: keyof MacPermissions) => invoke('mac_allow', { what });
+export const allowOnMac = (what: 'screen' | 'control') => invoke('mac_allow', { what });
+
+/** Closes the app and opens it again. */
+export const reopenOnMac = () => invoke('reopen_app');

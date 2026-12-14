@@ -24,9 +24,9 @@ vi.mock('../update/UpdateManager', () => ({ useUpdate: () => update.current }));
 
 const STATUS: AgentStatus = {
   running: true, peer_id: '123456789', approval_status: 'approved', server_url: 'https://pd.example.test',
-  access_mode: 'full', password: 'abc123', password_set: true, managed_by_service: null,
+  access_mode: 'full', password: 'abc123', password_set: true, own_password: false, both_passwords: false, managed_by_service: null,
 };
-const OWN = { password: null, password_set: true } as const;
+const OWN = { password: null, own_password: true } as const;
 
 let root: Root | null = null;
 const onBack = vi.fn();
@@ -250,12 +250,19 @@ describe('Your own password', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
+  it('is in use beside the temporary one where the server takes both', async () => {
+    await open('access', {}, { own_password: true, both_passwords: true });
+    expect(document.querySelectorAll('[data-pd-set-now]')).toHaveLength(2);
+    await click(button('Stop using it'));
+    expect(text()).toContain('Only a temporary password will work.');
+  });
+
   it('gives way to a temporary one only after a yes', async () => {
     await open('access', {}, OWN);
     await click(button('Use a temporary one'));
-    expect(invokeMock).not.toHaveBeenCalledWith('reset_password');
+    expect(invokeMock).not.toHaveBeenCalledWith('reset_password', expect.anything());
     await click([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button, [role="alertdialog"] button')].find(b => b.textContent === 'Use a temporary one')!);
-    expect(invokeMock).toHaveBeenCalledWith('reset_password');
+    expect(invokeMock).toHaveBeenCalledWith('reset_password', { keepOwn: false });
     expect(ctx.refresh).toHaveBeenCalled();
   });
 });

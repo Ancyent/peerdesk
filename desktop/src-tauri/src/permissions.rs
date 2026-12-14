@@ -8,6 +8,8 @@ pub struct MacPermissions {
     screen: bool,
     /// "Accessibility".
     control: bool,
+    /// Allowed now, but it counts once the app is opened again.
+    reopen: bool,
 }
 
 #[derive(serde::Deserialize, Clone, Copy)]
@@ -25,6 +27,7 @@ pub fn mac_permissions() -> Option<MacPermissions> {
     return Some(MacPermissions {
         screen: peerdesk_agent::macos::can_show_screen(),
         control: peerdesk_agent::macos::can_control(),
+        reopen: peerdesk_agent::macos::control_needs_reopening(),
     });
     #[cfg(not(target_os = "macos"))]
     None
@@ -57,4 +60,10 @@ pub fn mac_allow(what: MacPermission) -> Result<(), String> {
         let _ = what;
         Err("only on a Mac".into())
     }
+}
+
+/// What macOS just allowed counts from the next start.
+#[tauri::command]
+pub fn reopen_app(app: tauri::AppHandle) {
+    app.restart();
 }

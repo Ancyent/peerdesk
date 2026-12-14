@@ -89,7 +89,8 @@
     "replace": {
       "title": "Nu mai folosești parola ta?",
       "message": "În locul ei vine o parolă temporară nouă. Cine se conectează cu parola ta nu va mai putea, nici când nu e nimeni aici.",
-      "confirm": "Folosește una temporară"
+      "confirm": "Folosește una temporară",
+      "messageBoth": "Va merge doar o parolă temporară. Cine se conectează cu parola ta nu va mai putea, nici când nu e nimeni aici."
     },
     "errors": {
       "password_too_short": "Folosește cel puțin 8 caractere.",
@@ -99,7 +100,9 @@
       "password_mismatch": "Cele două nu sunt la fel.",
       "service_managed": "Serviciul PeerDesk partajează acest PC; doar un administrator îi poate schimba parola.",
       "generic": "Parola nu a putut fi salvată: {{message}}"
-    }
+    },
+    "stopOwn": "Nu o mai folosi",
+    "setIntroBoth": "O alegi tu și nu se afișează niciodată. Parola temporară merge în continuare, alături de ea."
   },
   "sessions": {
     "picture": "Imagine",

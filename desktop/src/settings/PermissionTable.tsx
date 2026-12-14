@@ -3,16 +3,14 @@ import { useTranslation } from 'react-i18next';
 import type { AgentStatus, AppSettings, PermissionProfile } from '../types';
 import { Toggle } from '@pd/ui';
 
-/** Which profile this machine's password selects now. Mirrors the agent's rule
+/** The profiles of the passwords that work now. Mirrors the agent's rule
  *  (`select_profile` in agent/src/permissions.rs): the generated password this
- *  app shows means attended, one that is set but never shown unattended. Null
- *  when the app cannot tell. */
-export function profileInUseFor(
-  password: AgentStatus['password'], passwordSet: AgentStatus['password_set'],
-): PermissionProfile | null {
-  if (password) return 'attended';
-  return passwordSet ? 'unattended' : null;
-}
+ *  app shows means attended, the person's own one unattended. None when the app
+ *  cannot tell. */
+export const profilesInUse = (status: Pick<AgentStatus, 'password' | 'own_password'>): PermissionProfile[] => [
+  ...(status.password ? ['attended' as const] : []),
+  ...(status.own_password ? ['unattended' as const] : []),
+];
 
 /** Whether someone here is asked before a connection with that password.
  *  Mirrors `AppSettings::asks`. */
@@ -30,7 +28,7 @@ const PROFILES: PermissionProfile[] = ['attended', 'unattended'];
 
 /** What each of the two passwords lets someone do. */
 export function PermissionTable({ first, rows, settings, inUse }: {
-  first: ReactNode; rows: TableRow[]; settings: AppSettings; inUse: PermissionProfile | null;
+  first: ReactNode; rows: TableRow[]; settings: AppSettings; inUse: PermissionProfile[];
 }) {
   const { t } = useTranslation('settings');
   return (
@@ -42,7 +40,7 @@ export function PermissionTable({ first, rows, settings, inUse }: {
             <th key={p} scope="col" data-profile={p}>
               {t(`settings:access.${p}`)}
               <small>{t(asks(settings, p) ? 'settings:access.youApprove' : `settings:access.${p}Open`)}</small>
-              {inUse === p && <span data-pd-set-now>{t('settings:access.inUse')}</span>}
+              {inUse.includes(p) && <span data-pd-set-now>{t('settings:access.inUse')}</span>}
             </th>
           ))}
         </tr>

@@ -7,19 +7,18 @@ import { MIN_PASSWORD_CHARS, passwordErrorKey, validatePassword } from '../lib/p
 import { CopyButton } from '../components/CopyButton';
 
 /**
- * Generating a new password replaces a permanent one the host chose, which
- * would lock out whoever connects with it unattended: ask first. Resolves
- * true at once when the generated password is the one in use.
+ * Giving up the password the host chose locks out whoever connects with it
+ * unattended: ask first. Resolves true at once when there is none.
  */
-export function useConfirmPasswordReset(status: Pick<AgentStatus, 'password' | 'password_set'>) {
+export function useConfirmPasswordReset(status: Pick<AgentStatus, 'own_password' | 'both_passwords'>) {
   const { t } = useTranslation('settings');
   const confirm = useConfirm();
   return async (): Promise<boolean> => {
-    if (!(status.password_set === true && !status.password)) return true;
+    if (!status.own_password) return true;
     return confirm({
       title: t('settings:password.replace.title'),
-      message: t('settings:password.replace.message'),
-      confirmLabel: t('settings:password.replace.confirm'),
+      message: t(status.both_passwords ? 'settings:password.replace.messageBoth' : 'settings:password.replace.message'),
+      confirmLabel: t(status.both_passwords ? 'settings:password.stopOwn' : 'settings:password.replace.confirm'),
       cancelLabel: t('common:cancel'),
       tone: 'danger',
     });
@@ -34,13 +33,15 @@ interface Props {
   isSet: boolean;
   /** What is decided now about asking someone here first. */
   asking: boolean;
+  /** The temporary password keeps working beside it. */
+  both: boolean;
   onClose: () => void;
   /** The password is in use. `ask`: someone here is still asked first. */
   onSaved: (ask: boolean) => void;
 }
 
 /** The host's own connect password: set or change it, never shown. */
-export function OwnPasswordDialog({ isSet, asking, onClose, onSaved }: Props) {
+export function OwnPasswordDialog({ isSet, asking, both, onClose, onSaved }: Props) {
   const { t } = useTranslation(['settings', 'common']);
   const { notify } = useNotify();
   const titleId = useId();
@@ -82,7 +83,7 @@ export function OwnPasswordDialog({ isSet, asking, onClose, onSaved }: Props) {
     <Modal open onClose={() => { if (!busy) onClose(); }} labelledBy={titleId} width={440}>
       <form onSubmit={e => { e.preventDefault(); void save(); }} style={{ fontSize: 13, lineHeight: 1.45, color: 'var(--text-2)' }}>
         <h2 id={titleId} style={TITLE}>{t(isSet ? 'settings:password.changeTitle' : 'settings:password.setTitle')}</h2>
-        <p style={{ margin: '4px 0 16px' }}>{t(isSet ? 'settings:password.changeIntro' : 'settings:password.setIntro')}</p>
+        <p style={{ margin: '4px 0 16px' }}>{t(isSet ? 'settings:password.changeIntro' : both ? 'settings:password.setIntroBoth' : 'settings:password.setIntro')}</p>
         <Input
           label={t('settings:password.new')} type="password" autoComplete="new-password" value={password}
           onChange={v => { setPassword(v); setRefused(''); }} error={Boolean(wrong) && Boolean(problem || refused)}

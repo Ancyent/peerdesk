@@ -68,17 +68,19 @@ export function ThisMachinePanel({ serverReachable, visitor, mac = null, open, o
   const confirmReset = useConfirmPasswordReset(status);
   const now = useNow(visitor !== null);
 
-  useEffect(() => { setFresh(null); }, [status.password, status.password_set]);
+  useEffect(() => { setFresh(null); }, [status.password, status.own_password]);
 
   // Windows: the installed PeerDesk service hosts this machine; the app only
   // shows its identity. The password is the administrator's, so no reset.
   const managed = status.managed_by_service;
   const password = fresh ?? status.password;
+  // Both work: only the temporary one is shown, and only it is made anew here.
+  const keepOwn = status.own_password === true && status.both_passwords;
   const accessOff = !managed && settings.access_mode === 'no_incoming';
 
   // What is set here is not what they get while macOS says otherwise.
   const held = managed || accessOff || !mac ? null
-    : !mac.screen ? t('home:mac.cannotSee') : !mac.control && settings.access_mode === 'full' ? t('home:mac.onlyWatch') : null;
+    : !mac.screen ? t('home:mac.cannotSee') : !mac.control && settings.access_mode === 'full' ? t(mac.reopen ? 'home:mac.reopenFirst' : 'home:mac.onlyWatch') : null;
 
   const toggleShown = () => {
     setShown(!shown);
@@ -86,12 +88,12 @@ export function ThisMachinePanel({ serverReachable, visitor, mac = null, open, o
   };
 
   const resetPassword = async () => {
-    if (!(await confirmReset())) return;
+    if (!keepOwn && !(await confirmReset())) return;
     setResetting(true);
     try {
       // reset_password restarts the host itself, so it re-registers with the
       // new password (the server drops the old one).
-      setFresh(await invoke<string>('reset_password'));
+      setFresh(await invoke<string>('reset_password', { keepOwn }));
       refresh();
     } catch (e) {
       notify.error(t('notify:passwordResetFailed'), { detail: String(e) });
@@ -203,6 +205,7 @@ export function ThisMachinePanel({ serverReachable, visitor, mac = null, open, o
                 <Icon name="refresh" size={16} />
               </Button>
             </div>
+            {password && keepOwn && <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('home:thisDevice.ownToo')}</div>}
           </div>
           {status.peer_id && (
             <CopyButton
