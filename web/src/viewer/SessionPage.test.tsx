@@ -158,6 +158,17 @@ describe('SessionPage', () => {
     expect(named('Keep our mouse pointers apart').getAttribute('aria-checked')).toBe('true');
   });
 
+  it('a click on the picture takes the keyboard back from the bar', async () => {
+    await mount();
+    fill(password(), 'pw'); await submit();
+    await say({ type: 'joined' });
+    await act(async () => { wire.onLink('up'); });
+    act(() => named('Keys').focus());
+    const surface = host.querySelector<HTMLElement>('[data-testid="viewer-stage"] [tabindex="0"]')!;
+    act(() => { surface.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(surface);
+  });
+
   it('explains a machine without a screen whose terminal is turned off', async () => {
     await mount();
     fill(password(), 'pw'); await submit();
