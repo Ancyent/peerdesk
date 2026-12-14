@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - 'v*'
+    # A branch named like a version builds everything, signed, and publishes
+    # nothing: the release jobs only run for tags.
+    branches:
+      - '[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
 
 jobs:
@@ -22,7 +26,8 @@ jobs:
             libxdo-dev libasound2-dev libx11-dev libssl-dev libxtst-dev \
             libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev \
             libpipewire-0.3-dev libgbm-dev libegl1-mesa-dev \
-            libwayland-dev libxkbcommon-dev
+            libwayland-dev libxkbcommon-dev \
+            cmake nasm
       # Stamps the agent's reported version (agent/src/update/mod.rs reads it
       # at compile time). A tag is v1.2.3; a workflow_dispatch on a branch
       # named 1.2.3 has no v - strip it only when present.
@@ -71,6 +76,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # The video encoders take their x86 assembly from nasm. Without it
+      # openh264 still builds, silently several times slower. cmake, which the
+      # AV1 one also needs, is on the image.
+      - name: Install nasm
+        shell: pwsh
+        run: |
+          choco install nasm --no-progress -y
+          "$env:ProgramFiles\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Check encoder build tools
+        shell: bash
+        run: |
+          nasm -v
+          cmake --version
       # Stamps the agent's reported version (agent/src/update/mod.rs reads it
       # at compile time). A tag is v1.2.3; a workflow_dispatch on a branch
       # named 1.2.3 has no v - strip it only when present.
@@ -183,7 +201,8 @@ jobs:
             libxdo-dev libasound2-dev libx11-dev libssl-dev libxtst-dev \
             libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev \
             libpipewire-0.3-dev libgbm-dev libegl1-mesa-dev \
-            libwayland-dev libxkbcommon-dev
+            libwayland-dev libxkbcommon-dev \
+            cmake nasm
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
       - name: Set app version from tag
@@ -230,6 +249,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      # The video encoders take their x86 assembly from nasm. Without it
+      # openh264 still builds, silently several times slower. cmake, which the
+      # AV1 one also needs, is on the image.
+      - name: Install nasm
+        shell: pwsh
+        run: |
+          choco install nasm --no-progress -y
+          "$env:ProgramFiles\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Check encoder build tools
+        shell: bash
+        run: |
+          nasm -v
+          cmake --version
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
       - name: Set app version from tag
