@@ -112,6 +112,8 @@
     "someone": "Someone",
     "controls": "{{name}} sees and controls this PC",
     "sees": "{{name}} sees this PC",
+    "macBlocks": "{{name}} can only watch: macOS holds back the mouse and keyboard",
+    "allowControl": "Allow control",
     "takeControl": "Take control back",
     "giveControl": "Give control",
     "disconnect": "Disconnect",

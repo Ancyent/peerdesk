@@ -112,6 +112,8 @@
     "someone": "Cineva",
     "controls": "{{name}} vede și controlează acest PC",
     "sees": "{{name}} vede acest PC",
+    "macBlocks": "{{name}} poate doar privi: macOS oprește mouse-ul și tastatura",
+    "allowControl": "Permite controlul",
     "takeControl": "Preia controlul",
     "giveControl": "Dă controlul",
     "disconnect": "Deconectează",

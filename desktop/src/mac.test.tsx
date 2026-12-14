@@ -23,6 +23,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 
 import i18n from './i18n';
 import App from './App';
+import { HostBar } from './host/HostBar';
 
 let root: Root;
 let host: HTMLDivElement;
@@ -169,5 +170,37 @@ describe('the Mac window file', () => {
   it('replaces the list of windows, so it repeats the rest of the main one', () => {
     const { decorations: _, ...main } = read('tauri.conf.json')[0];
     expect(read('tauri.macos.conf.json')).toEqual([{ ...main, decorations: true, titleBarStyle: 'Overlay', hiddenTitle: true, trafficLightPosition: { x: 18, y: 24 }, backgroundThrottling: 'disabled' }]);
+  });
+});
+
+describe('the bar while macOS holds back the mouse and keyboard', () => {
+  const visitor = { remote_ip: '203.0.113.7', name: 'Maria', since: 1_700_000_000, control: false, paused: false };
+  const bar = async () => {
+    const before = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string) => (cmd === 'get_visitor' ? visitor : before(cmd)));
+    host = document.body.appendChild(document.createElement('div'));
+    await act(async () => { root = createRoot(host); root.render(<HostBar />); });
+  };
+
+  it('says why they can only watch, and opens the place to allow it', async () => {
+    allowed = { screen: true, control: false, reopen: false };
+    await bar();
+    expect(text()).toContain('Maria can only watch');
+    await press('Allow control');
+    expect(last('mac_allow')).toEqual({ what: 'control' });
+  });
+
+  it('asks to be opened again once it is allowed', async () => {
+    allowed = { screen: true, control: false, reopen: true };
+    await bar();
+    await press('Open again');
+    expect(invoke).toHaveBeenCalledWith('reopen_app');
+  });
+
+  it('leaves macOS out of it when the settings allow only watching', async () => {
+    settings = { access_mode: 'view_only' };
+    await bar();
+    expect(text()).toContain('Maria sees this Mac');
+    expect(named('Allow control')).toBeUndefined();
   });
 });

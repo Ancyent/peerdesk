@@ -6,6 +6,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import i18n, { resolveLanguage } from '../i18n';
 import { SessionIcon } from '@pd/viewer';
 import type { AppSettings } from '../types';
+import { allowOnMac, reopenOnMac, useMacPermissions } from './macPermissions';
 import { canControl, endVisitorSession, pauseVisitor, useVisitor } from './visitor';
 
 const BUTTON: CSSProperties = {
@@ -24,9 +25,14 @@ export function HostBar() {
   const { t } = useTranslation('home');
   const visitor = useVisitor();
   const [failed, setFailed] = useState(false);
+  const mac = useMacPermissions();
+  const [mayControl, setMayControl] = useState(false);
 
   useEffect(() => {
-    const follow = (s: Pick<AppSettings, 'language'>) => { void i18n.changeLanguage(resolveLanguage(s.language)); };
+    const follow = (s: AppSettings) => {
+      void i18n.changeLanguage(resolveLanguage(s.language));
+      setMayControl(s.access_mode === 'full');
+    };
     invoke<AppSettings>('get_settings').then(follow).catch(() => {});
     let gone = false;
     let stop: (() => void) | undefined;
@@ -43,7 +49,10 @@ export function HostBar() {
   const controls = canControl(visitor);
   const act = (what: Promise<unknown>) => { setFailed(false); what.catch(() => setFailed(true)); };
   const who = visitor.name ?? t('home:visitor.someone');
-  const what = t(controls ? 'home:visitor.controls' : 'home:visitor.sees', { name: who });
+  // Let in with control, and macOS is what holds it back: without a word here,
+  // clicks that do nothing look like a fault.
+  const macBlocks = !visitor.control && mayControl && mac !== null && !mac.control;
+  const what = t(controls ? 'home:visitor.controls' : macBlocks ? 'home:visitor.macBlocks' : 'home:visitor.sees', { name: who });
   if (folded) return <Strip label={t('home:visitor.unfold', { what })} onOpen={() => fold(false)} />;
 
   return (
@@ -67,6 +76,11 @@ export function HostBar() {
       {visitor.control && (
         <button type="button" style={BUTTON} onClick={() => act(pauseVisitor(!visitor.paused))}>
           {t(visitor.paused ? 'home:visitor.giveControl' : 'home:visitor.takeControl')}
+        </button>
+      )}
+      {macBlocks && (
+        <button type="button" style={BUTTON} onClick={() => act(mac.reopen ? reopenOnMac() : allowOnMac('control'))}>
+          {t(mac.reopen ? 'home:mac.reopen' : 'home:visitor.allowControl')}
         </button>
       )}
       <button
