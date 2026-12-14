@@ -19,6 +19,20 @@ pub fn control_needs_reopening() -> bool {
     imp::is_trusted() && !imp::can_control()
 }
 
+/// Writes what macOS allows into the log: what it holds back it drops without a
+/// word. `control` is the answer from when this program was opened, `listed`
+/// the one in System Settings now.
+pub fn log_access() {
+    if cfg!(target_os = "macos") {
+        tracing::info!(
+            screen = can_show_screen(),
+            control = can_control(),
+            listed = imp::is_trusted(),
+            "allowed by macOS"
+        );
+    }
+}
+
 /// Has macOS ask about the screen. It asks once; after that, only its settings
 /// page can change the answer.
 pub fn ask_to_show_screen() {

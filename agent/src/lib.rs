@@ -560,6 +560,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         agent_cfg.api_key.as_deref(),
     )?;
     info!("PeerDesk agent — peer_id={}", cfg.peer_id);
+    macos::log_access();
 
     // Service helper: where status.json lives (the machine dir), published
     // now as "not connected" and updated on every signaling transition.
@@ -1088,6 +1089,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     audio = session_permissions.audio,
                     "session permissions"
                 );
+                macos::log_access();
                 // Announce the session mode so the viewer renders the right surface
                 // (screen vs terminal), and what this host permits so it never
                 // draws a control the agent will refuse. Every connection starts with

@@ -47,6 +47,7 @@ pub async fn run(
     let translate_cmd = cfg!(target_os = "macos");
     let mut held: keymap::HeldKeys<enigo::Key> = keymap::HeldKeys::default();
     let mut held_buttons = HeldButtons::default();
+    let mut refused = false;
     while let Some(event) = rx.recv().await {
         // Service helper: inject into whichever desktop has the input (the
         // lock, sign-in and UAC screens are on Winlogon).
@@ -55,7 +56,7 @@ pub async fn run(
                 tracing::info!("input: input desktop is now {name}");
             }
         }
-        let _ = match event {
+        let done = match event {
             InputEvent::MouseMove { x, y } => {
                 let b = *bounds_rx.borrow();
                 #[cfg(windows)]
@@ -153,6 +154,12 @@ pub async fn run(
                 Ok(())
             }
         };
+        // Once: a system that refuses one event mostly refuses them all.
+        if let Err(e) = done {
+            if !std::mem::replace(&mut refused, true) {
+                tracing::warn!("the system did not take an input event: {e:#}");
+            }
+        }
     }
     // Input stopped (the agent is shutting down): release whatever is still held so no
     // key or button stays down on the host.
