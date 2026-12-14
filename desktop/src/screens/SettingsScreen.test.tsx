@@ -363,18 +363,18 @@ describe('Advanced', () => {
   });
 
   it('keeps every setting that is not on the other pages', async () => {
-    await open('advanced', { view_mode: 'nonsense', toolbar_position: '' });
+    await open('advanced', { view_mode: 'nonsense', toolbar_position: '', codec: 'vp9' });
+    expect(picked('Video format')).toEqual(['Automatic']);
     expect(picked('Picture size')).toEqual(['Fit the window']);
     expect(picked('Session bar')).toEqual(['Top']);
     await pick('Picture size', 'Original');
     await pick('Session bar', 'Left');
+    await pick('Video format', 'H.264');
     await click(toggle('Show who is connected'));
     await click(toggle("Show this PC's mouse pointer to them"));
     await click(toggle('Command line: Temporary password'));
-    expect(settings()).toMatchObject({ view_mode: 'original', toolbar_position: 'left', show_host_bar: false, show_remote_cursor: false });
+    expect(settings()).toMatchObject({ view_mode: 'original', toolbar_position: 'left', codec: 'h264', show_host_bar: false, show_remote_cursor: false });
     expect(settings().attended_permissions.allow_terminal).toBe(true);
-    // Stated, not offered: the agent has one encoder.
-    expect(text()).toContain('Video formatH.264');
     expect(text()).toContain('Hardware accelerationNot available yet');
     expect(text()).toContain('123 456 789');
     expect(text()).toContain('0.6.19');

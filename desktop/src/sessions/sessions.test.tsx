@@ -167,7 +167,7 @@ describe('what a session starts with', () => {
   it('follows the settings, and a value it does not know reads as the default', () => {
     expect(sessionPrefs(DEFAULT_SETTINGS)).toEqual(DEFAULT_PREFS);
     const set = { ...DEFAULT_SETTINGS, image_quality: 'best', view_mode: 'stretch', open_sessions_full_screen: true, play_sound: false, cmd_as_ctrl: false };
-    expect(sessionPrefs(set)).toEqual({ quality: PRESETS.good, viewMode: 'stretch', fullScreen: true, sound: false, clipboard: true, cmdAsCtrl: false });
+    expect(sessionPrefs(set)).toEqual({ quality: PRESETS.good, videoFormat: 'auto', viewMode: 'stretch', fullScreen: true, sound: false, clipboard: true, cmdAsCtrl: false });
     expect(sessionPrefs({ ...DEFAULT_SETTINGS, image_quality: 'ultra', view_mode: '' })).toEqual(DEFAULT_PREFS);
   });
 });

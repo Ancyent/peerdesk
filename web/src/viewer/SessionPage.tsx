@@ -8,6 +8,7 @@ import {
   ConnectSheet, FullscreenPill, SessionBar, SessionNotice, StatsOverlay,
   formatAgo, formatPeerId, isMac, saveScreenshot, sendKeyCombo, sessionFlexDirection, toIceServers, toToolbarPosition,
   useOwnPointer, useSavedPassword, useSessionFullscreen, useStats, useViewerSession,
+  VIDEO_FORMAT_KEY, toVideoFormat,
 } from '@pd/viewer';
 import { api, type MachineOut } from '../api/client';
 import { useAuth } from '../auth/useAuth';
@@ -63,6 +64,7 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
   const s = useViewerSession({
     url: getConfig().signalingUrl,
     iceServers,
+    videoFormat: () => toVideoFormat(localStorage.getItem(VIDEO_FORMAT_KEY)),
     onClipboard: raw => clipboardReceiveRef.current?.(raw),
     canAsk: password.ready,
     // Team access: the API decides whether this user may reach the machine and

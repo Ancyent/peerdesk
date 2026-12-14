@@ -1,11 +1,17 @@
+mod video_track;
+
 use crate::capture::FrameData;
-use crate::encode::H264Encoder;
+use crate::encode::{
+    choice::{self, Way},
+    VideoEncoder,
+};
 use crate::input::InputEvent;
 use crate::signaling::SignalingMessage;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tokio::sync::mpsc::{Receiver, Sender};
+use video_track::VideoTrack;
 use webrtc::{
     api::{interceptor_registry, media_engine::MediaEngine, APIBuilder},
     ice_transport::ice_server::RTCIceServer,
@@ -14,7 +20,7 @@ use webrtc::{
         configuration::RTCConfiguration, sdp::session_description::RTCSessionDescription,
         RTCPeerConnection,
     },
-    rtp_transceiver::rtp_codec::RTCRtpCodecCapability,
+    rtp_transceiver::{rtp_codec::RTCRtpCodecCapability, rtp_sender::RTCRtpSender},
     track::track_local::track_local_static_sample::TrackLocalStaticSample,
 };
 
@@ -52,6 +58,9 @@ pub struct PeerConnection {
     /// the connection failed. Stops the clipboard worker, which otherwise
     /// polls the host clipboard until the next viewer replaces this session.
     clipboard_stop: Arc<std::sync::atomic::AtomicBool>,
+    /// The video and how it is encoded, settled by the offer. `None` when this
+    /// session has no video.
+    video: Option<Arc<VideoTrack>>,
     /// Aborts the per-session video encode/send task when this PeerConnection is
     /// dropped (on reconnect), so old encoders don't pile up.
     video_task: tokio::task::AbortHandle,
@@ -130,15 +139,9 @@ impl PeerConnection {
         let pc = Arc::new(api.new_peer_connection(config).await?);
 
         let keyframe_wanted = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let video_track = if mode == crate::mode::SessionMode::Gui {
-            let t = Arc::new(TrackLocalStaticSample::new(
-                RTCRtpCodecCapability {
-                    mime_type: "video/H264".to_owned(),
-                    ..Default::default()
-                },
-                "video".to_owned(),
-                "peerdesk".to_owned(),
-            ));
+        let video = if mode == crate::mode::SessionMode::Gui {
+            // Until the offer says what the viewer plays.
+            let t = Arc::new(VideoTrack::new(choice::first(false)));
             let sender = pc.add_track(
                 Arc::clone(&t) as Arc<dyn webrtc::track::track_local::TrackLocal + Send + Sync>
             )
@@ -459,12 +462,12 @@ impl PeerConnection {
         }
 
         // Spawn video frame sender (GUI mode only; terminal mode adds no video track)
-        let video_task = match &video_track {
-            Some(track) => {
-                let track = Arc::clone(track);
+        let video_task = match &video {
+            Some(video) => {
+                let video = Arc::clone(video);
                 let video_quality_rx = quality_tx.subscribe();
                 tokio::spawn(
-                    async move { send_video_frames(frame_rx, track, video_quality_rx, keyframe_wanted, video_stop).await },
+                    async move { send_video_frames(frame_rx, video, video_quality_rx, keyframe_wanted, video_stop).await },
                 )
                 .abort_handle()
             }
@@ -506,6 +509,7 @@ impl PeerConnection {
             security_code: Arc::new(std::sync::Mutex::new(None)),
             session_end,
             clipboard_stop,
+            video,
             video_task,
             audio_stop,
             audio: std::sync::Mutex::new(audio_plan),
@@ -550,6 +554,11 @@ impl PeerConnection {
     pub async fn handle_offer(&self, sdp: String) -> Result<()> {
         let offer = RTCSessionDescription::offer(sdp.clone())?;
         self.pc.set_remote_description(offer).await?;
+        if let Some(video) = &self.video {
+            let way = choice::first(choice::offers_av1(&sdp));
+            tracing::info!("the picture goes out as {way:?}");
+            video.set_way(way);
+        }
         let answer = self.pc.create_answer(None).await?;
         self.pc.set_local_description(answer.clone()).await?;
         self.to_signaling_tx
@@ -702,7 +711,7 @@ async fn send_audio_packets(
 /// packets that never arrived. Reading is also what lets the library answer
 /// its requests for lost packets.
 async fn read_video_feedback(
-    sender: Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtpSender>,
+    sender: Arc<RTCRtpSender>,
     keyframe_wanted: Arc<std::sync::atomic::AtomicBool>,
 ) {
     while let Ok((packets, _)) = sender.read_rtcp().await {
@@ -722,13 +731,14 @@ fn asks_for_keyframe(packet: &(dyn webrtc::rtcp::packet::Packet + Send + Sync)) 
 
 async fn send_video_frames(
     mut frame_rx: tokio::sync::broadcast::Receiver<std::sync::Arc<FrameData>>,
-    track: Arc<TrackLocalStaticSample>,
+    video: Arc<VideoTrack>,
     quality_rx: tokio::sync::watch::Receiver<crate::quality::QualitySettings>,
     keyframe_wanted: Arc<std::sync::atomic::AtomicBool>,
     stop: Arc<std::sync::atomic::AtomicBool>,
 ) {
-    let mut encoder: Option<H264Encoder> = None;
-    let mut enc_key: (u32, u32, u32, u32) = (0, 0, 0, 0); // w,h,fps,bitrate_bps
+    let mut encoder: Option<VideoEncoder> = None;
+    let mut enc_key = None; // way, w, h, fps, bitrate_bps
+    let mut pace = choice::Pace::new();
     loop {
         let frame = match frame_rx.recv().await {
             Ok(f) => f,
@@ -739,18 +749,24 @@ async fn send_video_frames(
             break;
         }
         let q = *quality_rx.borrow();
-        let key = (frame.width, frame.height, q.fps, q.bitrate_bps());
+        let way = choice::kept_up(video.way(), frame.width, frame.height, q.fps);
+        video.set_way(way);
+        let key = Some((way, frame.width, frame.height, q.fps, q.bitrate_bps()));
         if enc_key != key {
             encoder = None;
+            pace = choice::Pace::new();
         }
         if encoder.is_none() {
-            match H264Encoder::new(frame.width, frame.height, q.fps, q.bitrate_bps()) {
+            match VideoEncoder::new(way, frame.width, frame.height, q.fps, q.bitrate_bps()) {
                 Ok(enc) => {
                     encoder = Some(enc);
                     enc_key = key;
                 }
                 Err(e) => {
-                    tracing::error!("H264Encoder init failed: {}", e);
+                    tracing::error!("{way:?} encoder init failed: {e}");
+                    if way == Way::Av1 {
+                        video.set_way(Way::H264Screen);
+                    }
                     continue;
                 }
             }
@@ -759,18 +775,13 @@ async fn send_video_frames(
         if keyframe_wanted.swap(false, std::sync::atomic::Ordering::AcqRel) {
             enc.request_keyframe();
         }
+        let started = std::time::Instant::now();
         match enc.encode_rgba(&frame.data) {
-            Ok(h264) => {
-                if !h264.is_empty() {
-                    let _ = track
-                        .write_sample(&Sample {
-                            data: h264.into(),
-                            duration: std::time::Duration::from_millis(
-                                (1000 / q.fps.max(1)) as u64,
-                            ),
-                            ..Default::default()
-                        })
-                        .await;
+            Ok(data) => {
+                // Remembered, so the next frame finds it through `kept_up`.
+                let _ = pace.frame(way, started.elapsed(), frame.width, frame.height, q.fps);
+                if !data.is_empty() {
+                    let _ = video.send(way, data).await;
                 }
             }
             Err(e) => {
@@ -801,14 +812,10 @@ mod tests {
     #[tokio::test]
     async fn no_more_frames_are_taken_once_the_viewer_is_gone() {
         let (frames, rx) = tokio::sync::broadcast::channel(4);
-        let track = Arc::new(TrackLocalStaticSample::new(
-            RTCRtpCodecCapability { mime_type: "video/H264".to_owned(), ..Default::default() },
-            "video".to_owned(),
-            "peerdesk".to_owned(),
-        ));
+        let video = Arc::new(VideoTrack::new(Way::H264Fast));
         let quality = tokio::sync::watch::channel(crate::quality::QualitySettings::default()).1;
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let sending = tokio::spawn(send_video_frames(rx, track, quality, Arc::default(), Arc::clone(&stop)));
+        let sending = tokio::spawn(send_video_frames(rx, video, quality, Arc::default(), Arc::clone(&stop)));
         let frame = || Arc::new(FrameData { width: 64, height: 64, data: vec![0; 64 * 64 * 4] });
         assert!(frames.send(frame()).is_ok());
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;

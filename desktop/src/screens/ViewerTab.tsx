@@ -111,6 +111,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
       });
     },
     startQuality: prefs.quality,
+    videoFormat: () => prefs.videoFormat,
     onLosing: () => last.hold(),
     onJoined: password.accepted,
     onFailed: f => password.failed(f.kind === 'wrongPassword'),

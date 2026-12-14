@@ -77,5 +77,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       openssl \
  && rm -rf /var/lib/apt/lists/*
 
+# The video encoders: libaom (AV1) is built with cmake, and both it and openh264
+# take their x86 assembly from nasm. openh264 builds without nasm too, silently,
+# and is then several times slower - enough to lose the better picture.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      cmake nasm \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /work
 ENTRYPOINT ["/work/deploy/builder/build.sh"]

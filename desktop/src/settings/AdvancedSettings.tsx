@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { TOOLBAR_POSITIONS, formatPeerId, toToolbarPosition } from '@pd/viewer';
+import { TOOLBAR_POSITIONS, VIDEO_FORMATS, formatPeerId, toToolbarPosition, toVideoFormat } from '@pd/viewer';
 import { CopyButton } from '../components/CopyButton';
 import { LogPanel } from '../components/LogPanel';
 import { StatusPill, approvalTone } from '../components/StatusPill';
@@ -61,8 +61,11 @@ export function AdvancedSettings({ settings, updateSetting, status }: PageProps)
           options={(canHost ? TOOLBAR_POSITIONS : ['left', 'right'] as const).map(p => ({ value: p, label: t(`settings:advanced.${p}`) }))}
           onChange={v => updateSetting('toolbar_position', v)}
         />
-        {/* Facts, not choices: there is one encoder. */}
-        <Row label={t('settings:advanced.codec')}><span data-pd-set-value>H.264</span></Row>
+        <ChoiceRow
+          label={t('settings:advanced.codec')} note={t('settings:advanced.codecNote')} value={toVideoFormat(settings.codec)}
+          options={VIDEO_FORMATS.map(f => ({ value: f, label: f === 'h264' ? 'H.264' : t('settings:advanced.auto') }))}
+          onChange={v => updateSetting('codec', v)}
+        />
         <Row label={t('settings:advanced.hardware')}><span data-pd-set-value>{t('settings:advanced.notYet')}</span></Row>
       </Group>
 

@@ -157,6 +157,8 @@
     "bottom": "Jos",
     "right": "Dreapta",
     "codec": "Format video",
+    "auto": "Automat",
+    "codecNote": "Automat alege AV1 când ambele calculatoare fac față, pentru text mai clar, altfel H.264.",
     "hardware": "Accelerare hardware",
     "notYet": "Nu e disponibilă încă",
     "machine": "Această mașină",

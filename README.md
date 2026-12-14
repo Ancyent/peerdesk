@@ -231,7 +231,7 @@ cargo tauri build    # produces .deb / .AppImage
 - Python 3.12
 - Docker + Docker Compose v2
 - Agent build system deps (Linux):
-  `libx11-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libxtst-dev libxdo-dev libasound2-dev libssl-dev clang libwayland-dev libxkbcommon-dev libpipewire-0.3-dev libgbm-dev libegl1-mesa-dev`
+  `libx11-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libxtst-dev libxdo-dev libasound2-dev libssl-dev clang cmake nasm libwayland-dev libxkbcommon-dev libpipewire-0.3-dev libgbm-dev libegl1-mesa-dev`
 
 ### Dev stack — everything in Docker
 

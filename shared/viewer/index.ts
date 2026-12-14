@@ -15,6 +15,7 @@ export {
   TOOLBAR_POSITIONS, DEFAULT_TOOLBAR_POSITION, toToolbarPosition, isVerticalToolbar, sessionFlexDirection,
   type ToolbarPosition,
 } from './toolbarPosition';
+export { VIDEO_FORMATS, VIDEO_FORMAT_KEY, toVideoFormat, type VideoFormat } from './videoFormat';
 export { usePeerLink, type PeerMessage } from './usePeerLink';
 export {
   useViewerSession,

@@ -7,7 +7,7 @@ import { useAuth } from '../auth/useAuth';
 import { api } from '../api/client';
 import { localizeError } from '../api/errors';
 import { LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from '../i18n/languages';
-import { TOOLBAR_POSITIONS, toToolbarPosition, type ToolbarPosition } from '@pd/viewer';
+import { TOOLBAR_POSITIONS, VIDEO_FORMATS, VIDEO_FORMAT_KEY, toToolbarPosition, toVideoFormat, type ToolbarPosition, type VideoFormat } from '@pd/viewer';
 import { PageHeader } from '../components/PageHeader';
 
 /** One of a few, in a row of its own, that behaves as one radio group: only
@@ -81,6 +81,7 @@ export function SettingsPage() {
   const [profileErr, setProfileErr] = useState('');
   const [pwErr, setPwErr] = useState('');
   const [theme, setTheme] = useState<Theme>(() => getStoredTheme());
+  const [videoFormat, setVideoFormat] = useState<VideoFormat>(() => toVideoFormat(localStorage.getItem(VIDEO_FORMAT_KEY)));
   const [toolbarErr, setToolbarErr] = useState('');
   const toolbarPosition = toToolbarPosition(user?.toolbar_position);
   const languageField = useId();
@@ -173,6 +174,15 @@ export function SettingsPage() {
           testId="toolbar-position"
         />
         {toolbarErr && <div style={{ padding: '10px 16px' }}><InlineError size={13}>{toolbarErr}</InlineError></div>}
+        <RadioRow
+          label={t('settings:toolbar.codec')}
+          note={t('settings:toolbar.codecHelp')}
+          options={VIDEO_FORMATS}
+          value={videoFormat}
+          onChange={(next) => { setVideoFormat(next); localStorage.setItem(VIDEO_FORMAT_KEY, next); }}
+          optionLabel={opt => (opt === 'h264' ? 'H.264' : t('settings:toolbar.auto'))}
+          testId="video-format"
+        />
       </Group>
       <FormCard title={t('settings:profile.title')} error={profileErr} action={t('common:save')} onSubmit={() => void saveProfile()}>
         <Input label={t('settings:profile.name')} value={name} onChange={setName} autoComplete="name" />

@@ -5,6 +5,7 @@ import { PRESETS, type QualitySettings } from './quality';
 import { useReconnect } from './reconnect';
 import { usePeerLink } from './usePeerLink';
 import { useSignaling } from './useSignaling';
+import type { VideoFormat } from './videoFormat';
 import { failureOf, type Failure } from './viewerErrors';
 
 /** What both viewers exchange with the signaling server. */
@@ -79,6 +80,8 @@ export interface ViewerSessionOptions {
   onFailed?: (f: Failure) => void;
   /** The picture to ask for first. */
   startQuality?: QualitySettings;
+  /** How the picture may arrive, read for every connection. */
+  videoFormat?: () => VideoFormat;
 }
 
 /** One session with a machine, from the request to the end, for both viewers.
@@ -126,6 +129,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
   const link = usePeerLink({
     send: m => tell(m),
     iceServers: () => opts.current.iceServers(),
+    videoFormat: () => opts.current.videoFormat?.() ?? 'auto',
     onClipboard: raw => opts.current.onClipboard?.(raw),
     onHost: (raw) => {
       let msg: ViewerMessage;

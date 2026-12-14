@@ -4,7 +4,8 @@ set -euo pipefail
 # build-macos.sh              for every Mac, Intel and Apple Silicon
 # build-macos.sh --this-mac   for this Mac's processor only: half the time
 #
-# Needs macOS 13 or newer, Xcode's command line tools, Rust and Node.js. What it signs with is
+# Needs macOS 13 or newer, Xcode's command line tools, Rust, Node.js, CMake
+# and, for Intel Macs, NASM. What it signs with is
 # read from the environment, under the names Tauri knows:
 #   APPLE_SIGNING_IDENTITY   "Developer ID Application: ..." from your keychain
 #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID   to have Apple notarize the result
@@ -35,6 +36,13 @@ case "${1:-}" in
     ;;
   --this-mac) target=$(rustc -vV | sed -n 's/^host: //p') ;;
   *) echo "Unknown option: $1" >&2; exit 1 ;;
+esac
+# The video encoders. Without nasm the one for H.264 still builds for Intel,
+# silently and several times slower.
+command -v cmake &>/dev/null || missing "CMake" "brew install cmake"
+case "$target" in
+  aarch64-*) ;;
+  *) command -v nasm &>/dev/null || missing "NASM" "brew install nasm" ;;
 esac
 info "Building PeerDesk for macOS ($target)..."
 

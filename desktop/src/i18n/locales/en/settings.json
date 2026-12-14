@@ -157,6 +157,8 @@
     "bottom": "Bottom",
     "right": "Right",
     "codec": "Video format",
+    "auto": "Automatic",
+    "codecNote": "Automatic picks AV1 when both computers can keep up with it, for sharper text, and H.264 otherwise.",
     "hardware": "Hardware acceleration",
     "notYet": "Not available yet",
     "machine": "This machine",

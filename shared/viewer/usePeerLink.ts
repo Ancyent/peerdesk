@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { preferStereoOpus } from '../audio/sdp';
 import type { QualitySettings } from './quality';
+import { av1TooSlow, withoutAv1, type VideoFormat } from './videoFormat';
 import { watchLink, type LinkEvent } from './watchLink';
 
 export type PeerMessage =
@@ -12,6 +13,8 @@ export interface PeerLinkOptions {
   /** Relay and STUN servers. May reject: the last known ones are used then. */
   iceServers: () => Promise<RTCIceServer[]>;
   onLink: (e: LinkEvent) => void;
+  /** How the picture may arrive. Left out: whatever suits both sides. */
+  videoFormat?: () => VideoFormat;
   /** Every message on the clipboard channel, as received (see @pd/clipboard). */
   onClipboard?: (raw: unknown) => void;
   /** What the host says about the session itself (`control` channel). It gets
@@ -65,6 +68,9 @@ export function usePeerLink(options: PeerLinkOptions) {
   const startOffer = useCallback(async () => {
     close();
     const mine = generation.current;
+
+    const h264Only = opts.current.videoFormat?.() === 'h264';
+    const noAv1 = h264Only ? Promise.resolve(true) : av1TooSlow();
 
     // Without a relay, machines on different networks connect but show nothing.
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -126,7 +132,8 @@ export function usePeerLink(options: PeerLinkOptions) {
         await pc.setLocalDescription(offer);
       }
       const sdp = pc.localDescription?.sdp ?? offer.sdp;
-      if (sdp && mine === generation.current) opts.current.send({ type: 'offer', sdp });
+      const drop = await noAv1;
+      if (sdp && mine === generation.current) opts.current.send({ type: 'offer', sdp: drop ? withoutAv1(sdp) : sdp });
     } catch (e) {
       // Closed while it was being prepared: nobody is waiting for it.
       if (mine === generation.current) throw e;
