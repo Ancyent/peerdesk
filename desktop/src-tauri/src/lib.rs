@@ -925,6 +925,18 @@ async fn save_update_state(state: serde_json::Value) -> Result<(), String> {
 
 // ── apply_config_link ─────────────────────────────────────────────────────────
 
+/// People type `desk.example.com`. Without a scheme nothing can be sent there,
+/// and the window, which would look for it inside the app, says it is fine.
+#[cfg(not(target_os = "android"))]
+fn full_address(typed: &str) -> String {
+    let typed = typed.trim();
+    if typed.is_empty() || typed.contains("://") {
+        typed.to_string()
+    } else {
+        format!("https://{typed}")
+    }
+}
+
 #[tauri::command]
 async fn apply_config_link(
     state: State<'_, SharedAgentState>,
@@ -948,7 +960,7 @@ async fn apply_config_link(
                     .replace("%40", "@")
                     .replace("%3D", "=");
                 match k {
-                    "server" => server = Some(decoded),
+                    "server" => server = Some(full_address(&decoded)),
                     "api_key" | "api_token" => api_key = Some(decoded),
                     "password" => password = Some(decoded),
                     _ => {}
@@ -1348,6 +1360,14 @@ pub fn run() {
 mod tests {
     use super::*;
     use peerdesk_agent::permissions::PermissionProfile;
+
+    #[test]
+    fn a_server_typed_without_https_is_still_an_address() {
+        assert_eq!(full_address(" desk.example.com "), "https://desk.example.com");
+        assert_eq!(full_address("192.0.2.7:8080"), "https://192.0.2.7:8080");
+        assert_eq!(full_address("http://desk.example.com"), "http://desk.example.com");
+        assert_eq!(full_address(""), "");
+    }
 
     #[test]
     fn the_window_learns_that_the_machine_waits_or_was_rejected() {
