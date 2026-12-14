@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import './i18n'
 import App from './App.tsx'
 import { HostBar } from './host/HostBar'
+import { VisitorPointer } from './host/VisitorPointer'
 import { SessionWindow } from './sessions/SessionWindow'
 import { sessionOf } from './sessions/bridge'
 import './styles.css'
@@ -35,9 +36,10 @@ else startPhoneTheme()
 // (src-tauri/src/windows.rs).
 const label = getCurrentWindow().label
 const viewed = sessionOf(label)
+if (label === 'visitorpointer') document.documentElement.setAttribute('data-see-through', '')
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    {viewed !== null ? <SessionWindow peerId={viewed} /> : label === 'hostbar' ? <HostBar /> : <App />}
+    {viewed !== null ? <SessionWindow peerId={viewed} /> : label === 'hostbar' ? <HostBar /> : label === 'visitorpointer' ? <VisitorPointer /> : <App />}
   </React.StrictMode>,
 )

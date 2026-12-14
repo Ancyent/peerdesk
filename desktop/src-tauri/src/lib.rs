@@ -1412,6 +1412,7 @@ pub fn run() {
             {
                 windows::set_up_tray(app.handle())?;
                 host::watch(app.handle().clone());
+                host::follow_pointer(app.handle().clone());
                 let settings = AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default();
                 autostart::refresh(&settings, &app.package_info().name);
                 let updated = host::after_update();

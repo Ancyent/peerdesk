@@ -49,6 +49,14 @@ body::before {
   background: var(--page-image);
 }
 
+/* The visitor's pointer is all there is to see of its window. */
+html[data-see-through],
+html[data-see-through] body,
+html[data-see-through] #root {
+  background: transparent !important;
+}
+html[data-see-through] body::before { content: none; }
+
 /* --- dark (default) ---------------------------------------------------- */
 :root {
   color-scheme: dark;

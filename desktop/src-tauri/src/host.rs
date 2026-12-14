@@ -218,6 +218,100 @@ mod imp {
         });
     }
 
+    pub const POINTER: &str = "visitorpointer";
+    /// The arrow, and room for a name.
+    const POINTER_SIZE: LogicalSize<f64> = LogicalSize::new(220.0, 42.0);
+    /// A screen shows no more than this.
+    const FRAME: Duration = Duration::from_millis(16);
+
+    /// Draws where a visitor with a pointer of their own points, for as long
+    /// as the app runs.
+    pub fn follow_pointer(app: AppHandle) {
+        tauri::async_runtime::spawn(async move {
+            let gate = Arc::clone(&app.state::<Sessions>().0);
+            let (mut spot, mut visitor) = (gate.pointer(), gate.visitor());
+            let (loaded, mut ready) = tokio::sync::watch::channel(false);
+            let mut shown = false;
+            loop {
+                let at = *spot.borrow_and_update();
+                let someone = visitor.borrow_and_update().is_some();
+                let window = app.get_webview_window(POINTER);
+                match (window, at) {
+                    (None, Some(_)) if someone => {
+                        loaded.send_replace(false);
+                        if let Err(e) = make_pointer(&app, loaded.clone()) {
+                            tracing::warn!("could not draw the visitor's pointer: {e}");
+                            // Not again for this visitor's every move.
+                            let _ = visitor.changed().await;
+                        }
+                    }
+                    (Some(w), _) if !someone => {
+                        shown = false;
+                        let _ = w.destroy();
+                    }
+                    (Some(w), None) if shown => {
+                        shown = false;
+                        let _ = w.hide();
+                    }
+                    // Before its page is there the window is not see-through.
+                    (Some(w), Some(at)) if *ready.borrow_and_update() => {
+                        let _ = w.set_position(beside(at));
+                        if !shown {
+                            // In this order: Linux crashes over a window it
+                            // has not shown yet.
+                            shown = w.show().and_then(|()| w.set_ignore_cursor_events(true)).is_ok();
+                        }
+                    }
+                    _ => {}
+                }
+                tokio::time::sleep(FRAME).await;
+                tokio::select! {
+                    _ = spot.changed() => {}
+                    _ = visitor.changed() => {}
+                    _ = ready.changed() => {}
+                }
+            }
+        });
+    }
+
+    fn make_pointer(app: &AppHandle, loaded: tokio::sync::watch::Sender<bool>) -> tauri::Result<()> {
+        tauri::WebviewWindowBuilder::new(app, POINTER, WebviewUrl::App("index.html".into()))
+            .title(&app.package_info().name)
+            .inner_size(POINTER_SIZE.width, POINTER_SIZE.height)
+            .inner_size_constraints(exactly(POINTER_SIZE))
+            .resizable(cfg!(target_os = "linux"))
+            .decorations(false)
+            .shadow(false)
+            .transparent(true)
+            .always_on_top(true)
+            .visible_on_all_workspaces(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .focusable(false)
+            // The visitor sees their pointer already, without the delay.
+            .content_protected(true)
+            .visible(false)
+            .on_page_load(move |_, page| {
+                if page.event() == tauri::webview::PageLoadEvent::Finished {
+                    loaded.send_replace(true);
+                }
+            })
+            .build()?;
+        Ok(())
+    }
+
+    /// Right next to the place, not over it: a click made there must reach what
+    /// is under it whatever the system thinks of see-through windows.
+    fn beside(at: (i32, i32)) -> tauri::Position {
+        let (x, y) = (at.0 + 1, at.1 + 1);
+        // A Mac moves its pointer in points, the others in pixels.
+        if cfg!(target_os = "macos") {
+            tauri::LogicalPosition::new(f64::from(x), f64::from(y)).into()
+        } else {
+            PhysicalPosition::new(x, y).into()
+        }
+    }
+
     fn sync_bar(app: &AppHandle, someone: bool) {
         let open = app.get_webview_window(BAR);
         if !someone && open.is_none() {

@@ -21,6 +21,7 @@ vi.mock('../context/AppContext', () => ({
 
 import { HostAccessPage } from './HostAccessPage';
 import { HostBar } from './HostBar';
+import { VisitorPointer } from './VisitorPointer';
 import { trayItems } from './trayMenu';
 import { formatDuration, formatWhen, type PastConnection, type Visitor } from './visitor';
 
@@ -140,6 +141,18 @@ describe('the bar while someone is connected', () => {
     invoke.mockRejectedValueOnce('no service');
     await press('Disconnect');
     expect(host.textContent).toContain('That did not work');
+  });
+});
+
+describe('the pointer of whoever is connected', () => {
+  it('carries their name, or that it is someone', async () => {
+    current = { ...VISITOR, name: 'Maria Ionescu' };
+    await render(<VisitorPointer />);
+    expect(host.textContent).toBe('Maria Ionescu');
+    await tell('visitor', VISITOR);
+    expect(host.textContent).toBe('Someone');
+    await tell('visitor', null);
+    expect(host.innerHTML).toBe('');
   });
 });
 

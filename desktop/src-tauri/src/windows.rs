@@ -116,7 +116,7 @@ mod imp {
         let shown = |w: &tauri::WebviewWindow| {
             w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
         };
-        if !app.webview_windows().iter().any(|(label, w)| label != crate::host::BAR && shown(w)) {
+        if !app.webview_windows().iter().any(|(label, w)| label != crate::host::BAR && label != crate::host::POINTER && shown(w)) {
             show_main(app);
         }
     }
@@ -141,7 +141,7 @@ mod imp {
                 }
             }
             // It says someone is here: it goes when they do.
-            WindowEvent::CloseRequested { api, .. } if label == crate::host::BAR => api.prevent_close(),
+            WindowEvent::CloseRequested { api, .. } if label == crate::host::BAR || label == crate::host::POINTER => api.prevent_close(),
             #[cfg(target_os = "macos")]
             WindowEvent::Resized(_) if label == "main" => {
                 if HIDE_WHEN_SMALL.load(Ordering::SeqCst) && !window.is_fullscreen().unwrap_or(false) {
