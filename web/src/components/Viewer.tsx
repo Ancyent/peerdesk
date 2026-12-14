@@ -1,6 +1,5 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
-import { normToPx, useLastPicture, useWheel } from '@pd/viewer';
-import { KeyGate, isPasteShortcut } from '@pd/clipboard';
+import { normToPx, useLastPicture, useRemoteKeys, useWheel } from '@pd/viewer';
 
 interface Props {
   stream: MediaStream | null;
@@ -11,6 +10,9 @@ interface Props {
   onMouseUp: (button: number) => void;
   onKeyDown: (key: string, code: string) => void;
   onKeyUp: (key: string, code: string) => void;
+  /** The machine is a Mac, or else whether a Mac's Command is its Ctrl. */
+  toMac?: boolean;
+  cmdAsCtrl?: boolean;
   onScroll: (dx: number, dy: number) => void;
   cursor?: { x: number; y: number } | null;
   /** Clipboard sync: run before a paste shortcut is forwarded, so the local
@@ -30,13 +32,16 @@ export interface ViewerHandle {
 }
 
 export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
-  { stream, connected, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, onScroll, cursor, onBeforePaste, onUserGesture },
+  { stream, connected, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, toMac = false, cmdAsCtrl = true, onScroll, cursor, onBeforePaste, onUserGesture },
   ref
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
-  const keyGate = useRef(new KeyGate()).current;
+  const keys = useRemoteKeys({
+    enabled: !isViewOnly, toMac, cmdAsCtrl, beforePaste: onBeforePaste,
+    send: ({ type, key, code }) => (type === 'key_down' ? onKeyDown : onKeyUp)(key, code),
+  });
   useWheel(() => surfaceRef.current, !isViewOnly, onScroll);
   const last = useLastPicture(() => videoRef.current, connected);
 
@@ -88,15 +93,8 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
           // Letting go counts wherever it happens, or the button stays held there.
           onPointerDown={e => { if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture?.(e.pointerId); }}
           onMouseUp={e => { if (isViewOnly) return; e.preventDefault(); onMouseUp(e.button); }}
-          onKeyDown={e => {
-            onUserGesture?.();
-            if (isViewOnly) return;
-            e.preventDefault();
-            const { key, code } = e;
-            if (onBeforePaste && isPasteShortcut(e)) keyGate.hold(onBeforePaste(), () => onKeyDown(key, code));
-            else keyGate.run(() => onKeyDown(key, code));
-          }}
-          onKeyUp={e => { if (isViewOnly) return; e.preventDefault(); const { key, code } = e; keyGate.run(() => onKeyUp(key, code)); }}
+          {...keys}
+          onKeyDown={e => { onUserGesture?.(); keys.onKeyDown(e); }}
           onMouseEnter={e => { if (!isViewOnly) (e.currentTarget as HTMLDivElement).focus(); }}
           onContextMenu={e => e.preventDefault()}
         />

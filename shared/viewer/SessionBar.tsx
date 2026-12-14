@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { orderedDisplays, type DisplayInfo } from './displays';
-import { KEY_COMBOS, type KeyCombo } from './keyCombos';
+import { combosFor, type KeyCombo } from './keyCombos';
 import { PRESETS, clampCustom, type PresetId, type QualitySettings } from './quality';
 import { SessionIcon, type SessionIconName } from './SessionIcon';
 import { useSessionStyles } from './sessionStyles';
@@ -42,6 +42,12 @@ export interface SessionBarProps {
   /** Same reading as `canInput`. Windows brings up its security screen only for
    *  the PeerDesk service, not for the app someone runs there. */
   canCtrlAltDel?: boolean;
+  /** The machine being viewed is a Mac. */
+  toMac?: boolean;
+  /** Command counts as Ctrl there. Given only where it can: on a Mac's
+   *  keyboard. */
+  cmdAsCtrl?: boolean;
+  onCmdAsCtrl?: (on: boolean) => void;
   /** Opens the phone's keyboard. Given only on touch devices. */
   onKeyboard?: () => void;
   keyboardOpen?: boolean;
@@ -67,6 +73,8 @@ export interface SessionBarProps {
   /** The window's own buttons, where the session is a window without a frame.
    *  The empty parts of the bar then move it. */
   windowControls?: ReactNode;
+  /** Room at its left end for the buttons macOS draws over the window. */
+  lead?: number;
 
   isFullscreen: boolean;
   onFullscreen: () => void;
@@ -133,7 +141,7 @@ export function SessionBar(p: SessionBarProps) {
   return (
     <div
       ref={bar} data-pd-bar data-testid="session-bar" data-position={position} data-vertical={vertical ? '' : undefined}
-      {...drag}
+      {...drag} style={p.lead && !vertical ? { paddingLeft: p.lead } : undefined}
       role="toolbar" aria-label={t('viewer:bar.label', { name: p.name })} aria-orientation={vertical ? 'vertical' : 'horizontal'}
     >
       <div data-pd-bar-row {...drag}>
@@ -347,7 +355,7 @@ export function PictureSettings({ t, quality, onQuality, stats, showCursor, onSh
   );
 }
 
-export function KeysSettings({ t, onKeys, canCtrlAltDel, watchOnly, onWatchOnly, onSent, watchNote }: SessionBarProps & {
+export function KeysSettings({ t, onKeys, canCtrlAltDel, toMac = false, cmdAsCtrl = true, onCmdAsCtrl, watchOnly, onWatchOnly, onSent, watchNote }: SessionBarProps & {
   onSent: () => void; watchNote?: string;
 }) {
   const note = useId();
@@ -355,7 +363,7 @@ export function KeysSettings({ t, onKeys, canCtrlAltDel, watchOnly, onWatchOnly,
   return (
     <>
       <div>
-        {(Object.keys(KEY_COMBOS) as KeyCombo[]).map(id => (
+        {combosFor(toMac).map(id => (
           <button
             key={id} type="button" data-pd-pop-item
             disabled={watchOnly || cannot(id)} aria-describedby={cannot(id) ? note : undefined}
@@ -364,9 +372,13 @@ export function KeysSettings({ t, onKeys, canCtrlAltDel, watchOnly, onWatchOnly,
             {t(`viewer:keys.${id}`)}
           </button>
         ))}
-        {canCtrlAltDel === false && <p id={note} data-pd-pop-note>{t('viewer:keys.ctrlAltDelNote')}</p>}
+        {!toMac && canCtrlAltDel === false && <p id={note} data-pd-pop-note>{t('viewer:keys.ctrlAltDelNote')}</p>}
       </div>
       <hr />
+      {/* Between two Macs Command is always Command. */}
+      {onCmdAsCtrl && !toMac && (
+        <Switch label={t('viewer:keys.cmdAsCtrl')} note={t('viewer:keys.cmdAsCtrlNote')} on={cmdAsCtrl} disabled={watchOnly} onChange={onCmdAsCtrl} />
+      )}
       <Switch label={t('viewer:keys.watchOnly')} note={watchNote ?? t('viewer:keys.watchOnlyNote')} on={watchOnly} onChange={onWatchOnly} />
     </>
   );

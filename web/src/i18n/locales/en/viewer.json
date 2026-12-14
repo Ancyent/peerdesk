@@ -93,6 +93,11 @@
     "ctrlAltDelNote": "That machine takes Ctrl + Alt + Delete only where PeerDesk is installed as a service.",
     "windows": "Send the Windows key",
     "altTab": "Send Alt + Tab",
+    "cmdSpace": "Send ⌘ + Space",
+    "cmdTab": "Send ⌘ + Tab",
+    "forceQuit": "Send ⌥ + ⌘ + Esc",
+    "cmdAsCtrl": "Use ⌘ as Ctrl",
+    "cmdAsCtrlNote": "⌘C and ⌘V copy and paste there too.",
     "watchOnly": "Only watch",
     "watchOnlyNote": "Your mouse and keyboard stay on this computer."
   },

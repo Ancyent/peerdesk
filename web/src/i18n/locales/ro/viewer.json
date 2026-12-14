@@ -93,6 +93,11 @@
     "ctrlAltDelNote": "Acea mașină primește Ctrl + Alt + Delete doar dacă PeerDesk e instalat ca serviciu.",
     "windows": "Trimite tasta Windows",
     "altTab": "Trimite Alt + Tab",
+    "cmdSpace": "Trimite ⌘ + Space",
+    "cmdTab": "Trimite ⌘ + Tab",
+    "forceQuit": "Trimite ⌥ + ⌘ + Esc",
+    "cmdAsCtrl": "Folosește ⌘ ca Ctrl",
+    "cmdAsCtrlNote": "⌘C și ⌘V copiază și lipesc și acolo.",
     "watchOnly": "Doar privește",
     "watchOnlyNote": "Mouse-ul și tastatura rămân pe acest computer."
   },

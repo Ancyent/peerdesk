@@ -164,6 +164,26 @@ describe('SessionBar', () => {
     expect(named('keys.windows')!.disabled).toBe(false);
   });
 
+  it('offers a Mac its own shortcuts, and no Command as Ctrl between two Macs', () => {
+    const onKeys = vi.fn();
+    const p = bar({ toMac: true, canCtrlAltDel: false, onCmdAsCtrl: vi.fn(), onKeys });
+    click('bar.keys');
+    for (const k of ['keys.cmdSpace', 'keys.cmdTab', 'keys.forceQuit']) expect(named(k)).toBeDefined();
+    for (const k of ['keys.ctrlAltDel', 'keys.windows', 'keys.altTab']) expect(named(k)).toBeUndefined();
+    expect(host.textContent).not.toContain('keys.ctrlAltDelNote');
+    expect(host.textContent).not.toContain('keys.cmdAsCtrl');
+    render(<SessionBar {...p} toMac={false} />);
+    expect(host.textContent).toContain('keys.cmdAsCtrl');
+    render(<SessionBar {...p} toMac={false} onCmdAsCtrl={undefined} />);
+    expect(host.textContent).not.toContain('keys.cmdAsCtrl');
+  });
+
+  it('leaves room at its left end only when it is across the window', () => {
+    const pad = () => host.querySelector<HTMLElement>('[data-pd-bar]')!.style.paddingLeft;
+    bar({ lead: 86 }); expect(pad()).toBe('86px');
+    bar({ lead: 86, position: 'left' }); expect(pad()).toBe('');
+  });
+
   it('offers nothing about pictures or keys for a machine without a screen', () => {
     bar({ terminal: true, displays: screens });
     expect(named('bar.picture')).toBeUndefined();

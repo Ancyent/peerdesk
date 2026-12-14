@@ -33,6 +33,8 @@ export { ConnectSheet, type ConnectSheetProps } from './ConnectSheet';
 export { SessionIcon, type SessionIconName } from './SessionIcon';
 export { useSessionStyles } from './sessionStyles';
 export { sendKeyCombo, type KeyCombo } from './keyCombos';
+export { isMac } from './remoteKeys';
+export { useRemoteKeys } from './useRemoteKeys';
 export { saveScreenshot } from './saveScreenshot';
 export { useSavedPassword } from './useSavedPassword';
 export { useSessionFullscreen } from './useSessionFullscreen';

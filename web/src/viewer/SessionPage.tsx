@@ -6,7 +6,7 @@ import { ClipboardPanel, browserClipboard, useClipboardSync } from '@pd/clipboar
 import { useNotify } from '@pd/ui';
 import {
   ConnectSheet, FullscreenPill, SessionBar, SessionNotice, StatsOverlay,
-  formatAgo, formatPeerId, saveScreenshot, sendKeyCombo, sessionFlexDirection, toIceServers, toToolbarPosition,
+  formatAgo, formatPeerId, isMac, saveScreenshot, sendKeyCombo, sessionFlexDirection, toIceServers, toToolbarPosition,
   useSavedPassword, useSessionFullscreen, useStats, useViewerSession,
 } from '@pd/viewer';
 import { api, type MachineOut } from '../api/client';
@@ -34,6 +34,9 @@ async function iceServers(): Promise<RTCIceServer[]> {
   if (!token) return [];
   return toIceServers(await api.turn.credentials(token));
 }
+
+/** This browser's choice, not the account's: it is about its keyboard. */
+const CMD_KEY = 'pd-cmd-as-ctrl';
 
 /** The session is over when this unmounts. */
 export function SessionPage({ peerId, machine, onClose }: Props) {
@@ -103,6 +106,8 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
   const [keepNumbers, setKeepNumbers] = useState(false);
   const [showCursor, setShowCursor] = useState(true);
   const [watchOnly, setWatchOnly] = useState(false);
+  const [cmdAsCtrl, setCmdAsCtrl] = useState(() => localStorage.getItem(CMD_KEY) !== '0');
+  const keepCmdAsCtrl = (on: boolean) => { setCmdAsCtrl(on); localStorage.setItem(CMD_KEY, on ? '1' : '0'); };
 
   const stats = useStats(link.getPc, connected);
 
@@ -189,7 +194,8 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
           keepNumbers={keepNumbers} onKeepNumbers={setKeepNumbers}
           onScreenshot={() => { const video = viewerRef.current?.videoElement; if (video) saveScreenshot(video); }}
           canInput={s.capabilities?.input} watchOnly={watchOnly} onWatchOnly={setWatchOnly}
-          canCtrlAltDel={s.capabilities?.ctrlAltDel}
+          canCtrlAltDel={s.capabilities?.ctrlAltDel} toMac={s.capabilities?.mac}
+          cmdAsCtrl={cmdAsCtrl} onCmdAsCtrl={isMac ? keepCmdAsCtrl : undefined}
           onKeys={(combo) => { sendKeyCombo(combo, link.sendInput); viewerRef.current?.focus(); }}
           canFiles={s.capabilities?.file_transfer} filesOpen={panel === 'files'} onFiles={() => togglePanel('files')}
           canClipboard={clipboardOn} clipboardOpen={panel === 'clipboard'} clipboardPending={clipboard.pendingWrite}
@@ -228,6 +234,7 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
               onMouseUp={b => link.sendInput({ type: 'mouse_up', button: b })}
               onKeyDown={(key, code) => link.sendInput({ type: 'key_down', key, code })}
               onKeyUp={(key, code) => link.sendInput({ type: 'key_up', key, code })}
+              toMac={s.capabilities?.mac} cmdAsCtrl={cmdAsCtrl}
               onScroll={(dx, dy) => link.sendInput({ type: 'scroll', delta_x: dx, delta_y: dy })}
               onBeforePaste={clipboardOn ? clipboard.beforePaste : undefined}
               onUserGesture={clipboardOn ? clipboard.flushPending : undefined}
