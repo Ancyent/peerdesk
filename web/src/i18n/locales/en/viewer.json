@@ -36,6 +36,7 @@
     "default": "Default"
   },
   "fileTransfer": {
+    "empty": "The file is empty, there is nothing to send.",
     "sendFile": "Send file",
     "sent": "Sent",
     "failed": "Failed"

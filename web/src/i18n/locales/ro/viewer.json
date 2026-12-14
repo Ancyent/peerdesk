@@ -36,6 +36,7 @@
     "default": "Implicit"
   },
   "fileTransfer": {
+    "empty": "Fișierul este gol, nu este nimic de trimis.",
     "sendFile": "Trimite fișier",
     "sent": "Trimis",
     "failed": "Eșuat"
