@@ -1408,6 +1408,7 @@ pub fn run() {
             permissions::reopen_app,
         ])
         .setup(|app| {
+            peerdesk_agent::update::set_app_version(app.package_info().version.to_string());
             #[cfg(desktop)]
             {
                 windows::set_up_tray(app.handle())?;
