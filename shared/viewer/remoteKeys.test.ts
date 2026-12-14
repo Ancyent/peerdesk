@@ -129,8 +129,8 @@ describe('keys for the other machine', () => {
     const k = new RemoteKeys();
     k.press(CTRL, pcToMac);
     k.press(altGr, pcToMac);
-    expect(typed(k.press(key('â', 'KeyQ'), pcToMac))).toBe('-AltGraph -Control +â');
-    expect(typed(k.release(key('â', 'KeyQ'), pcToMac))).toBe('-â');
+    expect(typed(k.press(key('@', 'KeyQ'), pcToMac))).toBe('-AltGraph -Control +@');
+    expect(typed(k.release(key('@', 'KeyQ'), pcToMac))).toBe('-@');
     expect(said(k.release(CTRL, pcToMac))).toBe('');
     expect(said(k.release(altGr, pcToMac))).toBe('');
     expect(said(k.press(CTRL, pcToMac))).toBe('+ControlLeft');
@@ -139,7 +139,7 @@ describe('keys for the other machine', () => {
     const pc = new RemoteKeys();
     pc.press(CTRL, pcToPc);
     pc.press(altGr, pcToPc);
-    expect(said(pc.press(key('â', 'KeyQ'), pcToPc))).toBe('+KeyQ');
+    expect(said(pc.press(key('@', 'KeyQ'), pcToPc))).toBe('+KeyQ');
   });
 
   it('knows a key without a code by its letter', () => {

@@ -102,7 +102,7 @@ describe('the window on a Mac', () => {
     const keys = (last('set_tray_menu').items as Array<{ id: string; shortcut?: string }>).filter(i => i.shortcut).map(i => i.shortcut);
     expect(keys).toEqual(['Cmd+O', 'Cmd+,', 'Cmd+Q']);
     await act(async () => { await i18n.changeLanguage('ro'); });
-    expect(last('set_app_menu').words).toMatchObject({ settings: 'Setări…', edit: 'Editare' });
+    expect(last('set_app_menu').words).toMatchObject({ settings: 'Set\u0103ri…', edit: 'Editare' });
   });
 
   it('says what others cannot do yet, until macOS allows it', async () => {

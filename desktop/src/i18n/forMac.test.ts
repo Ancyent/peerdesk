@@ -20,7 +20,7 @@ describe('the texts on a Mac', () => {
   it('leaves nothing that is only true on a PC, in either language', () => {
     for (const [path, catalog] of Object.entries(catalogs)) {
       expect(orphans(catalog), path).toEqual([]);
-      const left = strings(forMac(catalog)).filter(s => /\b(this|acest|acestui) PC\b|by the clock|lângă ceas|notification area/i.test(s));
+      const left = strings(forMac(catalog)).filter(s => /\b(this|acest|acestui) PC\b|by the clock|l\u00e2ng\u0103 ceas|notification area/i.test(s));
       expect(left, path).toEqual([]);
     }
   });
