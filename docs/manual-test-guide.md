@@ -47,14 +47,14 @@ curl http://[SERVER_IP]/ws/health
 4. Click **Register**
 
 - ✅ You are redirected to the dashboard automatically
-- ✅ A dark icon bar appears on the left with icons: 💻 🏢 ⬇️ 🔑 📦 🎨 ⚙️
-- ✅ An avatar with your name's initial appears at the bottom of the icon bar
+- ✅ A menu on the left lists your machines (**Recent**, **Online**, **All machines**) and, under **Manage**, the other pages
+- ✅ Your name and email are at the bottom of the menu
 
 ### 2.2 Logout and Login
 
-1. Click the avatar (bottom of the icon bar) → dropdown with your name and email
-2. Click **Logout** → ✅ login page
-3. Enter your credentials → ✅ the dashboard reopens
+1. Click your name at the bottom of the menu
+2. Click **Log out** → ✅ login page
+3. Enter your credentials → ✅ the dashboard reopens; an account with an authenticator app is asked for its code first
 
 ### 2.3 Wrong password
 
@@ -67,9 +67,10 @@ curl http://[SERVER_IP]/ws/health
 
 ### 3.1 Downloads page
 
-1. Click 📦 (Download) in the icon bar
-2. ✅ Cards for: Agent, Viewer Desktop, Android, Viewer Web
-3. ✅ The "All versions on GitHub →" link works
+1. Click **Download PeerDesk** in the menu on the left
+2. ✅ Windows, Linux, macOS and Android at the top; under the one picked, the
+   **PeerDesk app** first and **Agent only** (for a machine nobody sits at) below it
+3. ✅ The "All releases on GitHub →" link works
 
 ### 3.2 Download the binaries
 
@@ -89,11 +90,11 @@ Go to `https://github.com/Ancyent/peerdesk/releases/latest` and download:
 
 ### 4.1 Registration token (recommended method)
 
-1. Click ⬇️ (Install Agent) in the dashboard
-2. Optionally select a company/location
-3. Click **Generate registration token**
+1. Click **Download PeerDesk**, pick the system, and find **Agent only**
+2. Optionally name the machine and select a company/location
+3. Generate the token
 4. ✅ A token of the form `XXXX-XXXX` appears with a 24h countdown
-5. Copy the command from the tab for the desired platform
+5. Copy the command below it
 
 ### 4.2 Agent on Linux
 
@@ -128,9 +129,9 @@ $env:PEERDESK_SERVER="ws://[SERVER_IP]/ws"
 
 ### 4.4 Approving a machine (if Pending)
 
-1. Click 💻 (Machines) → **Pending** tab
+1. ✅ Within 20 seconds **Waiting for approval** appears in the menu; click it
 2. Click **Approve** on the newly registered machine
-3. ✅ The machine moves to Online status (green indicator 🟢)
+3. ✅ It leaves that list and is under **Online**
 
 ---
 
@@ -174,7 +175,7 @@ Click once on the video for focus, then:
 
 Clipboard sync covers **text only** (up to 1 MB). Images and files on the
 clipboard are not synced — use File transfer for files. The host can turn it
-off in the desktop app under **Settings → Permissions → Clipboard sync**; the
+off in the desktop app under **Settings → Access → Shared clipboard**; the
 viewer then shows no clipboard button.
 
 Text the host had copied *before* you connected is never sent to you; only
@@ -224,11 +225,12 @@ screen, or open the panel and press **Copy here**.
 
 ### 7.1 Sending a small file (<5 MB)
 
-1. In the active viewer, click **File Transfer** (bottom bar)
-2. Select a file from the local machine
+1. In the session, click **Files** in the bar
+2. Choose a file from the local machine
 3. ✅ Progress bar appears
 4. ✅ The file appears in the remote machine's Downloads folder
-5. ✅ Confirmation message at the end
+5. ✅ It says **Sent** at the end
+6. Choose an empty file → ✅ it says there is nothing to send, and the next file still goes
 
 ### 7.2 Large file (>20 MB)
 
@@ -293,16 +295,30 @@ chmod +x peerdesk-viewer-linux-vX.Y.Z.AppImage && ./peerdesk-viewer-linux-vX.Y.Z
 2. Install `peerdesk-android-vX.Y.Z.apk`
 3. ✅ The app appears in the launcher
 
-### 10.2 Connecting from Android
+### 10.2 First start
 
-1. Log in with your account
-2. ✅ Dashboard with the list of machines
-3. Click **Connect** on an online machine
-4. ✅ The remote screen appears on the phone
-5. Touch the screen → ✅ the mouse moves on the remote
-6. Touch and hold → ✅ right click on the remote
-7. Pinch → ✅ zoom in/out on the viewer
-8. Virtual keyboard → ✅ input reaches the remote
+1. Open the app → ✅ it asks which server you use
+2. **Set the server** → enter `desk.example.com` (the address you open PeerDesk at in a browser) → **Continue**
+3. ✅ The sign-in form shows `Server: desk.example.com`; a wrong address says no PeerDesk server answers there
+4. Sign in → ✅ your machines, with **Recent**, **Online**, **All machines** and your places above them
+
+### 10.3 Connecting and touch
+
+1. Tap a machine → ✅ a sheet comes up with the password, **Connect** and the machine's details
+2. Connect → ✅ the remote screen, the machine's name above it, buttons with labels below it
+3. Tap → ✅ a left click exactly there. Touch and hold → ✅ a right click. Drag → ✅ a drag with the left button
+4. Move two fingers together → ✅ scrolls. Spread them → ✅ the picture grows; two fingers now move it, and a tap still clicks exactly there
+5. **Keyboard** → ✅ typing reaches the remote; above the keyboard a row with Esc, Tab, Ctrl, Alt, Shift, Win, arrows, F1 to F12
+6. Tap **Ctrl**, type `a` → ✅ selects all; Ctrl switches itself off after that key
+7. Turn the phone sideways → ✅ the buttons move to the side chosen in Settings → Advanced
+8. **More** → clipboard, full screen, Ctrl + Alt + Delete, other screens, only watch → ✅ each works
+
+### 10.4 The phone's Back
+
+1. With a menu or dialog open → ✅ Back closes only that
+2. In a session → ✅ Back shows the list; the session goes on, under **Open sessions**
+3. While connecting → ✅ Back gives up
+4. On the list → ✅ Back leaves the app
 
 ---
 
@@ -310,7 +326,7 @@ chmod +x peerdesk-viewer-linux-vX.Y.Z.AppImage && ./peerdesk-viewer-linux-vX.Y.Z
 
 ### 11.1 Creating a structure
 
-1. Click 🏢 (Organization)
+1. Click **Organization** in the menu (changing it is for administrators)
 2. Click **+** → enter `My Company` → Enter
 3. ✅ The company appears in the tree on the left
 4. Expand the company → **+** → add location `Head Office`
@@ -319,10 +335,10 @@ chmod +x peerdesk-viewer-linux-vX.Y.Z.AppImage && ./peerdesk-viewer-linux-vX.Y.Z
 
 ### 11.2 Placing a machine
 
-1. Click 💻 (Machines) → on a machine click **···**
-2. Select the IT Department group
-3. Click 🏢 → select IT Department
-4. ✅ The machine appears filtered in the selected group
+1. **Download PeerDesk** → **Agent only** → select the IT Department group → make a token
+2. Install the agent with the command below it
+3. **Organization** → select IT Department
+4. ✅ The machine is listed there
 
 ---
 
@@ -330,7 +346,7 @@ chmod +x peerdesk-viewer-linux-vX.Y.Z.AppImage && ./peerdesk-viewer-linux-vX.Y.Z
 
 ### 12.1 Create and test
 
-1. Click 🔑 → **Create Key** → enter `Test Key`
+1. Click **API keys** in the menu (administrators only) → create a key named `Test Key`
 2. ✅ The generated key appears only once — **copy it!**
 3. Test it:
    ```bash
@@ -350,12 +366,12 @@ chmod +x peerdesk-viewer-linux-vX.Y.Z.AppImage && ./peerdesk-viewer-linux-vX.Y.Z
 
 ### 13.1 Updating the profile
 
-1. Click ⚙️ → change the name → **Save**
-2. ✅ The new name appears in the avatar dropdown immediately
+1. Click your name at the bottom of the menu → **My settings** → change the name → **Save**
+2. ✅ The new name appears at the bottom of the menu immediately
 
 ### 13.2 Changing the password
 
-1. Settings → **Change password** → enter the current password + new one
+1. **My settings** → **Change password** → enter the current password + new one
 2. ✅ Green confirmation
 3. Logout + login with the new password → ✅ works
 
@@ -403,7 +419,7 @@ chmod +x peerdesk-viewer-linux-vX.Y.Z.AppImage && ./peerdesk-viewer-linux-vX.Y.Z
 The host can send its sound (everything it plays: video, music, system
 sounds) to the viewer. It is **off by default**, for new installs and for
 hosts upgraded from an older version. Turn it on in the desktop app under
-**Settings → Permissions → Audio transmission**, separately for each profile
+**Settings → Access → Sound from this PC**, separately for each password
 (temporary password and permanent password). On a headless agent, set
 `allow_audio` (permanent-password profile) and
 `attended_permissions.allow_audio` (temporary-password profile) to `true` in

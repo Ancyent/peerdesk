@@ -32,6 +32,14 @@ describe('DEFAULT_SETTINGS mirrors the agent defaults', () => {
     expect(DEFAULT_SETTINGS.toolbar_position).toBe('top');
   });
 
+  it('uses Command as Ctrl until told not to', () => {
+    expect(DEFAULT_SETTINGS.cmd_as_ctrl).toBe(true);
+  });
+
+  it('shows who is connected until told not to', () => {
+    expect(DEFAULT_SETTINGS.show_host_bar).toBe(true);
+  });
+
   it('keeps the settings the agent also defaults off', () => {
     // Audio is off until the host turns it on (the agent forces it off on
     // upgrade too), and these two have no implementation at all; `true` here

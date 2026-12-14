@@ -32,7 +32,16 @@ export function currentAppearance(): Theme {
  *  Returns an unsubscribe function. */
 export function startAppearance(): () => void {
   applyTheme(currentAppearance());
-  if (typeof window === 'undefined' || !window.matchMedia) return () => {};
+  if (typeof window === 'undefined') return () => {};
+  // Chosen in another window: the settings are only in the main one.
+  const onStorage = (e: StorageEvent) => { if (e.key === THEME_STORAGE_KEY) applyTheme(currentAppearance()); };
+  window.addEventListener('storage', onStorage);
+  const stopSystem = followSystem();
+  return () => { window.removeEventListener('storage', onStorage); stopSystem(); };
+}
+
+function followSystem(): () => void {
+  if (!window.matchMedia) return () => {};
   const mq = window.matchMedia(DARK_QUERY);
   const onChange = () => {
     if (currentAppearance() === 'system') applyTheme('system');

@@ -146,15 +146,18 @@ fn session_helper() -> anyhow::Result<()> {
             api_key: None,
             display_index: 0,
             location,
-            cast_only: false,
             approval_tx: None, // unattended: the service host auto-approves
+            registration_tx: None,
             show_remote_cursor: true,
             permissions,
             // The service password is set by an administrator and never shown.
             password_kind: peerdesk_agent::permissions::PasswordKind::Permanent,
+            temporary: None,
+            temporary_works: None,
             host_mode: HostMode::ServiceHelper,
             // The Windows service owns updates (it can restart the helper).
             self_update: false,
+            sessions: Default::default(),
         }));
     if let Err(e) = &result {
         tracing::error!("session helper stopped: {e:#}");
@@ -416,16 +419,19 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         api_key: effective_api_key.map(str::to_string).or(cfg.api_key),
         display_index: 0,
         location,
-        cast_only: false,
         approval_tx: None, // CLI agent auto-approves (no UI)
+        registration_tx: None,
         show_remote_cursor: true,
         permissions,
         // Nobody is at a CLI host to hand a password out or to be asked: its
         // sessions always use the unattended profile.
         password_kind: peerdesk_agent::permissions::PasswordKind::Permanent,
+        temporary: None,
+        temporary_works: None,
         host_mode: HostMode::User,
         // CLI runs and the Linux service update themselves.
         self_update: true,
+        sessions: Default::default(),
     })
     .await
 }

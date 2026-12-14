@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getTokens, setTokens } from '@pd/auth';
-import { AuthProvider, useAuth } from './AuthContext';
-import { TwoFactorRequiredError } from './api';
+import { AuthProvider, RESTORE_RETRY_MS, useAuth } from './AuthContext';
+import { TwoFactorRequiredError, WrongCodeError } from './api';
 
 function seedTokens(access: string, refresh: string) { setTokens({ access, refresh }, true); }
 
@@ -162,6 +162,99 @@ describe('desktop AuthContext', () => {
     vi.useRealTimers();
   });
 
+  it('stays signed in when the refresh cannot reach the server, and signs out when it is refused', async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubRoutedFetch(makeToken(60));
+    const auth = mount(false);
+    await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+    fetchMock.mockImplementation(async () => { throw new TypeError('Failed to fetch'); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * KEEPER_TICK_MS); });
+    expect(host.textContent).toBe('ana@example.com');
+    fetchMock.mockImplementation(async () => ({ ok: false, status: 401, json: async () => ({}) } as Response));
+    await act(async () => { await vi.advanceTimersByTimeAsync(KEEPER_TICK_MS); });
+    expect(host.textContent).toBe('anonymous');
+    vi.useRealTimers();
+  });
+
+  describe('ending a session', () => {
+    const urls = (f: ReturnType<typeof vi.fn>, end: string) => f.mock.calls.filter(c => String(c[0]).endsWith(end));
+
+    it('revokes the refresh token on the server when signing out', async () => {
+      const fetchMock = stubRoutedFetch(makeToken(15 * 60));
+      const auth = mount(false);
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      act(() => auth().signOut());
+      const [call] = urls(fetchMock, '/auth/logout') as unknown as [string, RequestInit][];
+      expect(JSON.parse(String(call[1].body))).toEqual({ refresh_token: 'r' });
+      expect(getTokens()).toBeNull();
+    });
+
+    it('ends the first session when someone else signs in over it, also when that goes wrong', async () => {
+      const fetchMock = stubRoutedFetch(makeToken(15 * 60));
+      const auth = mount(false);
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      expect(urls(fetchMock, '/auth/logout')).toHaveLength(0);
+      fetchMock.mockImplementation(async (url: unknown) => (String(url).endsWith('/auth/login')
+        ? { ok: true, json: async () => ({ access_token: 'b', refresh_token: 'r2' }) }
+        : { ok: false, status: 500, json: async () => ({}) }) as Response);
+      await act(async () => { await auth().signIn('bob@example.com', 'pw').catch(() => {}); });
+      const [call] = urls(fetchMock, '/auth/logout') as unknown as [string, RequestInit][];
+      expect(JSON.parse(String(call[1].body))).toEqual({ refresh_token: 'r' });
+      expect(host.textContent).toBe('anonymous');
+      expect(getTokens()).toBeNull();
+    });
+
+    it('does not bring the session back when a refresh answers after sign-out', async () => {
+      const fetchMock = stubRoutedFetch(makeToken(30)); // due for a refresh
+      const auth = mount(false);
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      let answer!: (r: Response) => void;
+      fetchMock.mockImplementation((url: unknown) => String(url).endsWith('/auth/refresh')
+        ? new Promise<Response>(r => { answer = r; })
+        : Promise.resolve({ ok: true } as Response));
+      let fresh!: Promise<string | null>;
+      act(() => { fresh = auth().ensureFreshToken(); });
+      act(() => auth().signOut());
+      await act(async () => {
+        answer({ ok: true, json: async () => ({ access_token: 'late', refresh_token: 'late' }) } as Response);
+        expect(await fresh).toBeNull();
+      });
+      expect(getTokens()).toBeNull();
+      expect(auth().accessToken).toBeNull();
+    });
+
+    it('signs out, on the old server only, when the app is pointed at another one', async () => {
+      const fetchMock = stubRoutedFetch(makeToken(15 * 60));
+      const auth = mount(false);
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      await act(async () => {
+        root!.render(<AuthProvider serverUrl="http://other.example" sessionActive={false}><Probe onReady={() => {}} /></AuthProvider>);
+      });
+      expect(host.textContent).toBe('anonymous');
+      expect(getTokens()).toBeNull();
+      expect(fetchMock.mock.calls.map(c => String(c[0])).filter(u => u.startsWith('http://other.example'))).toEqual([]);
+      expect(String(urls(fetchMock, '/auth/logout')[0][0])).toBe('http://server.example/api/auth/logout');
+    });
+
+    it('hands out no token of the old server once pointed at another one, not even at first', async () => {
+      stubRoutedFetch(makeToken(15 * 60));
+      const auth = mount(false);
+      await act(async () => { await auth().signIn('ana@example.com', 'pw'); });
+      // Asks from an effect, as the machine list does: before the provider's own.
+      const got: Array<Promise<string | null>> = [];
+      const Asks = () => {
+        const { ensureFreshToken } = useAuth();
+        useEffect(() => { got.push(ensureFreshToken()); }, [ensureFreshToken]);
+        return null;
+      };
+      await act(async () => {
+        root!.render(<AuthProvider serverUrl="http://other.example" sessionActive={false}><Asks /></AuthProvider>);
+      });
+      expect(got.length).toBeGreaterThan(0);
+      expect(await Promise.all(got)).toEqual(got.map(() => null));
+    });
+  });
+
   describe('restoring a stored session at startup', () => {
     const user = { id: '1', email: 'ana@example.com', name: 'Ana' };
     const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body } as Response);
@@ -238,10 +331,25 @@ describe('desktop AuthContext', () => {
       vi.stubGlobal('fetch', fetchMock);
       mount();
       await act(async () => { await Promise.resolve(); });
-      const before = fetchMock.mock.calls.length;
-      await act(async () => { vi.advanceTimersByTime(5 * KEEPER_TICK_MS); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5 * KEEPER_TICK_MS); });
       expect(refreshCallCount(fetchMock)).toBe(0);
-      expect(fetchMock.mock.calls.length).toBe(before);
+      vi.useRealTimers();
+    });
+
+    it('signs the user back in once the server answers again, without a restart', async () => {
+      vi.useFakeTimers();
+      seedTokens(makeToken(15 * 60), 'stored-refresh');
+      let up = false;
+      vi.stubGlobal('fetch', vi.fn(async () => {
+        if (!up) throw new TypeError('Failed to fetch');
+        return ok(user);
+      }));
+      mount();
+      await act(async () => { await vi.advanceTimersByTimeAsync(RESTORE_RETRY_MS); });
+      expect(host.textContent).toBe('anonymous');
+      up = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(RESTORE_RETRY_MS); });
+      expect(host.textContent).toBe('ana@example.com');
       vi.useRealTimers();
     });
   });
@@ -349,5 +457,27 @@ describe('desktop AuthContext', () => {
     expect(localStorage.length).toBe(0);
     expect(auth().accessToken).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1); // no /users/me with an empty token
+  });
+
+  it('signs in with the code from an authenticator app, and tells a wrong one from a wrong password', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: RequestInit) => {
+      const u = String(url);
+      const answer = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body } as Response);
+      if (u.endsWith('/auth/login')) return answer(200, { access_token: '', refresh_token: '', requires_2fa: true, temp_token: 'temp' });
+      if (u.endsWith('/auth/login/2fa')) {
+        bodies.push(JSON.parse(String(init?.body)));
+        return bodies[bodies.length - 1].code === '123456' ? answer(200, { access_token: 'a', refresh_token: 'r' }) : answer(401, {});
+      }
+      return answer(200, { id: '1', email: 'ana@example.com', name: 'Ana' });
+    }));
+    const auth = mount();
+    await act(async () => {
+      await expect(auth().signIn('ana@example.com', 'pw', '000000')).rejects.toBeInstanceOf(WrongCodeError);
+    });
+    expect(auth().accessToken).toBeNull();
+    await act(async () => { await auth().signIn('ana@example.com', 'pw', '123456'); });
+    expect(bodies[bodies.length - 1]).toEqual({ temp_token: 'temp', code: '123456' });
+    expect(auth().user?.email).toBe('ana@example.com');
   });
 });

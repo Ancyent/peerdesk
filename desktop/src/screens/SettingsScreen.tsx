@@ -1,109 +1,93 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, styleOnce } from '@pd/ui';
-import { COMPACT_BUTTON } from '../components/buttonSizes';
+import { Button } from '@pd/ui';
+import { Icon, type IconName } from '@pd/machines';
 import { useAgentContext, useSettingsContext } from '../context/AppContext';
+import { MAC_BUTTONS, useMacButtons } from '../components/macButtons';
+import { canHost, isMac } from '../lib/platform';
 import { AccessSettings } from '../settings/AccessSettings';
-import { NetworkSettings } from '../settings/NetworkSettings';
-import { PermissionsSettings, profileInUseFor } from '../settings/PermissionsSettings';
-import { DisplaySettings } from '../settings/DisplaySettings';
-import { GeneralSettings } from '../settings/GeneralSettings';
 import { AccountSettings } from '../settings/AccountSettings';
+import { AdvancedSettings } from '../settings/AdvancedSettings';
+import { GeneralSettings } from '../settings/GeneralSettings';
+import { SessionsSettings } from '../settings/SessionsSettings';
+import { useSettingsStyles } from '../settings/ui';
 
-/* Hover, focus and the active page live in a stylesheet rather than in mouse
- * handlers. The active item is marked by aria-current, so the styling and what
- * a screen reader hears cannot disagree. */
-const NAV_CSS = `
-[data-pd-settings-nav] {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  padding: 6px 14px;
-  font: inherit;
-  font-size: 11px;
-  text-align: left;
-  color: var(--text-2);
-  background: transparent;
-  border: none;
-  border-left: 2px solid transparent;
-  cursor: pointer;
+export type SettingsPage = 'general' | 'access' | 'sessions' | 'account' | 'advanced';
+
+const PAGES: ReadonlyArray<readonly [SettingsPage, IconName]> = [
+  ['general', 'settings'], ['access', 'shield'], ['sessions', 'screen'], ['account', 'person'], ['advanced', 'wrench'],
+];
+
+interface Props {
+  onBack: () => void;
+  onSignIn: () => void;
+  initialPage?: SettingsPage;
 }
-[data-pd-settings-nav]:hover { background: var(--bg-hover); color: var(--text-1); }
-[data-pd-settings-nav]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-[data-pd-settings-nav][aria-current='page'] {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border-left-color: var(--accent);
-}
-`;
 
-type Page = 'general' | 'network' | 'access' | 'permissions' | 'display' | 'account';
-interface Props { onBack: () => void; }
-
-export function SettingsScreen({ onBack }: Props) {
-  const [active, setActive] = useState<Page>('access');
+export function SettingsScreen({ onBack, onSignIn, initialPage = 'general' }: Props) {
+  const [active, setActive] = useState(initialPage);
   const { settings, loaded, updateSetting } = useSettingsContext();
   const { status, refresh } = useAgentContext();
   const { t } = useTranslation(['settings', 'common']);
-  styleOnce('pd-desktop-settings-nav', NAV_CSS);
+  useSettingsStyles();
+  const macButtons = useMacButtons();
+  const drag = isMac ? { 'data-tauri-drag-region': true } : undefined;
 
   if (!loaded) return null;
+  const props = { settings, updateSetting, status };
 
-  const NAV = [
-    { group: t('settings:nav.groups.application'), items: [
-      { id: 'general' as Page, icon: '⚙', label: t('settings:nav.items.general') },
-      { id: 'network' as Page, icon: '🌐', label: t('settings:nav.items.network') },
-    ] },
-    { group: t('settings:nav.groups.security'), items: [
-      { id: 'access' as Page, icon: '🔒', label: t('settings:nav.items.access') },
-      { id: 'permissions' as Page, icon: '🛡', label: t('settings:nav.items.permissions') },
-    ] },
-    { group: t('settings:nav.groups.session'), items: [
-      { id: 'display' as Page, icon: '🖥', label: t('settings:nav.items.display') },
-    ] },
-    { group: t('settings:nav.groups.account'), items: [
-      { id: 'account' as Page, icon: '👤', label: t('settings:nav.items.account') },
-    ] },
-  ];
-
-  const content = () => {
-    switch (active) {
-      case 'access': return <AccessSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} password={status.password} passwordSet={status.password_set} onPasswordChanged={refresh} />;
-      case 'network': return <NetworkSettings />;
-      case 'permissions': return <PermissionsSettings settings={settings} updateSetting={updateSetting} managedByService={status.managed_by_service} profileInUse={profileInUseFor(status.password, status.password_set)} />;
-      case 'display': return <DisplaySettings settings={settings} updateSetting={updateSetting} />;
-      case 'general': return <GeneralSettings settings={settings} updateSetting={updateSetting} />;
-      case 'account': return <AccountSettings />;
-    }
-  };
+  // All on one page: a phone has the height for it, not the width for pages.
+  if (!canHost) {
+    return (
+      <div data-pd-settings data-pd-phone-page>
+        <header data-pd-phone-head>
+          <button type="button" data-pd-tap onClick={onBack} aria-label={t('common:back')}><Icon name="back" size={24} /></button>
+          <h1 tabIndex={-1}>{t('settings:title')}</h1>
+        </header>
+        <main data-pd-settings-page>
+          <AccountSettings onSignIn={onSignIn} />
+          <SessionsSettings {...props} />
+          <GeneralSettings {...props} />
+          <details>
+            <summary>{t('settings:page.advanced')}</summary>
+            <div><AdvancedSettings {...props} /></div>
+          </details>
+        </main>
+      </div>
+    );
+  }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--bg-base)', fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', color: 'var(--text-1)' }}>
-      <div style={{ background: 'var(--bg-surface)', padding: '8px 14px', display: 'flex', alignItems: 'center', gap: 7, borderBottom: '1px solid var(--border-dim)' }}>
-        <Button variant="ghost" onClick={onBack} style={{ ...COMPACT_BUTTON, marginLeft: 4 }}>← {t('common:back')}</Button>
-        <div style={{ flex: 1, textAlign: 'center', fontSize: 12, color: 'var(--text-2)', fontWeight: 500 }}>{t('settings:chrome.title')}</div>
-      </div>
-      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        <nav aria-label={t('settings:nav.label')} style={{ width: 158, background: 'var(--bg-surface)', borderRight: '1px solid var(--border-dim)', padding: '10px 0', overflowY: 'auto', flexShrink: 0 }}>
-          {NAV.map(g => (
-            <div key={g.group}>
-              <div style={{ padding: '8px 14px 4px', fontSize: 9, color: 'var(--text-3)', letterSpacing: 1.5, fontWeight: 700, textTransform: 'uppercase' }}>{g.group}</div>
-              {g.items.map(item => (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-pd-settings-nav
-                  aria-current={active === item.id ? 'page' : undefined}
-                  onClick={() => setActive(item.id)}
-                >
-                  <span aria-hidden>{item.icon}</span> {item.label}
-                </button>
-              ))}
-            </div>
+    <div
+      data-pd-settings
+      onKeyDown={e => {
+        // Not from a dialog over this page: those hear Esc too, as React sees it.
+        const here = e.currentTarget.contains(e.target as Node) && !(e.target instanceof HTMLSelectElement);
+        if (e.key === 'Escape' && here && !e.defaultPrevented) onBack();
+      }}
+    >
+      <header data-pd-settings-top {...drag}>
+        <div {...drag} style={macButtons ? { paddingLeft: MAC_BUTTONS - 12 } : undefined}>
+          <Button variant="icon" onClick={onBack} title={t('common:back')} aria-label={t('common:back')}><Icon name="back" /></Button>
+          <h1 {...drag}>{t('settings:title')}</h1>
+        </div>
+        <nav data-pd-settings-tabs aria-label={t('settings:pages')}>
+          {PAGES.map(([id, icon]) => (
+            <button key={id} type="button" aria-current={active === id ? 'page' : undefined} onClick={() => setActive(id)}>
+              <Icon name={icon} size={19} />{t(`settings:page.${id}`)}
+            </button>
           ))}
         </nav>
-        <div style={{ flex: 1, overflowY: 'auto' }}>{content()}</div>
+      </header>
+      {/* A new page starts at its top. */}
+      <div key={active} data-pd-settings-body>
+        <div data-pd-settings-page>
+          {active === 'general' && <GeneralSettings {...props} />}
+          {active === 'access' && <AccessSettings {...props} onPasswordChanged={refresh} />}
+          {active === 'sessions' && <SessionsSettings {...props} />}
+          {active === 'account' && <AccountSettings onSignIn={onSignIn} />}
+          {active === 'advanced' && <AdvancedSettings {...props} />}
+        </div>
       </div>
     </div>
   );

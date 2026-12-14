@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NotifyProvider } from '@pd/ui';
-import type { Toast } from '@pd/ui';
+import { NotifyProvider, type Toast } from '@pd/ui';
 
 /**
  * Wraps NotifyProvider with a `closeLabel` that tracks the active language.

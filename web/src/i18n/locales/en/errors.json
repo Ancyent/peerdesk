@@ -1,7 +1,7 @@
 {
-  "noSession": "No session",
   "refreshFailed": "Refresh failed",
   "sessionExpired": "Session expired",
+  "accountChanged": "The account was changed in another tab. Nothing was done.",
   "server": {
     "emailInUse": "Email already in use",
     "unsupportedLanguage": "Unsupported language",

@@ -1,105 +1,71 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@pd/ui';
-import type { Theme } from '@pd/ui';
-import type { AppSettings } from '../types';
-import { Toggle } from '../components/Toggle';
-import { SectionTitle } from '../components/SectionTitle';
-import { COMPACT_BUTTON } from '../components/buttonSizes';
+import { Button, ChoiceRow, Group, Row, ROW_BUTTON, SwitchRow, type Theme } from '@pd/ui';
 import i18n from '../i18n';
 import { SUPPORTED_LANGUAGES, LANGUAGE_NAMES } from '../i18n/languages';
+import { canHost } from '../lib/platform';
 import { useUpdate } from '../update/UpdateManager';
 import { chooseAppearance, currentAppearance } from '../theme/appearance';
+import type { PageProps } from './AccessSettings';
 
 const THEMES: readonly Theme[] = ['system', 'light', 'dark'];
 
-interface Props {
-  settings: AppSettings;
-  updateSetting: <K extends keyof AppSettings>(k: K, v: AppSettings[K]) => void;
-}
-
-export function GeneralSettings({ settings, updateSetting }: Props) {
+export function GeneralSettings({ settings, updateSetting }: Omit<PageProps, 'status'>) {
   const { t } = useTranslation('settings');
   const update = useUpdate();
   const [theme, setTheme] = useState<Theme>(currentAppearance);
-  const ITEMS = [
-    { key: 'start_on_boot' as const, label: t('settings:general.startOnBoot.label'), desc: t('settings:general.startOnBoot.desc') },
-    { key: 'minimize_to_tray' as const, label: t('settings:general.minimizeToTray.label'), desc: t('settings:general.minimizeToTray.desc') },
-  ];
+  const checking = update.status === 'checking';
+
   return (
-    <div style={{ padding: '20px 24px' }}>
-      <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 20 }}>{t('settings:general.title')}</div>
-      <SectionTitle>{t('settings:general.sectionStartup')}</SectionTitle>
-      {ITEMS.map((item, i) => (
-        <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: i === 0 ? '1px solid var(--border-dim)' : 'none' }}>
-          <div>
-            <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{item.label}</div>
-            <div style={{ fontSize: 10, color: 'var(--text-2)', marginTop: 2 }}>{item.desc}</div>
-          </div>
-          <Toggle label={item.label} value={settings[item.key]} onChange={v => updateSetting(item.key, v)} />
-        </div>
-      ))}
-      <SectionTitle style={{ marginTop: 24 }}>{t('settings:general.sectionAppearance')}</SectionTitle>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0' }}>
-        <label htmlFor="pd-theme-select" style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:general.theme.label')}</label>
-        <select
-          id="pd-theme-select"
-          value={theme}
-          onChange={e => {
-            const v = e.target.value as Theme;
-            setTheme(v);
-            chooseAppearance(v);
-          }}
-          style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 5, padding: '3px 6px', fontSize: 11, color: 'var(--text-1)' }}
+    <>
+      {canHost && (
+        <Group>
+          <SwitchRow
+            label={t('settings:general.atLogin')} note={t(settings.minimize_to_tray ? 'settings:general.atLoginNote' : 'settings:general.atLoginWindow')}
+            value={settings.start_on_boot} onChange={v => updateSetting('start_on_boot', v)}
+          />
+          <SwitchRow
+            label={t('settings:general.tray')} note={t('settings:general.trayNote')}
+            value={settings.minimize_to_tray} onChange={v => updateSetting('minimize_to_tray', v)}
+          />
+        </Group>
+      )}
+
+      <Group>
+        <ChoiceRow
+          label={t('settings:general.appearance')} value={theme}
+          options={THEMES.map(v => ({ value: v, label: t(`settings:general.${v}`) }))}
+          onChange={v => { setTheme(v); chooseAppearance(v); }}
+        />
+        <ChoiceRow
+          label={t('settings:general.language')} value={settings.language || i18n.language}
+          options={SUPPORTED_LANGUAGES.map(v => ({ value: v as string, label: LANGUAGE_NAMES[v] }))}
+          onChange={v => { updateSetting('language', v); void i18n.changeLanguage(v); }}
+        />
+      </Group>
+
+      <Group>
+        <SwitchRow
+          label={t('settings:general.autoUpdate')} note={t('settings:general.autoUpdateNote')}
+          value={settings.auto_update} onChange={v => updateSetting('auto_update', v)}
+        />
+        <Row
+          label={<span role="status" style={{ color: 'var(--text-2)' }}>
+            {checking ? t('settings:general.checking')
+              : update.available ? t('settings:general.updateReady', { version: update.latest })
+                : update.status === 'error' ? t('settings:general.checkFailed')
+                  : update.checked ? t('settings:general.upToDate', { version: update.current })
+                    : t('settings:general.version', { version: update.current })}
+          </span>}
         >
-          {THEMES.map(opt => <option key={opt} value={opt}>{t(`settings:general.theme.${opt}`)}</option>)}
-        </select>
-      </div>
-      <SectionTitle style={{ marginTop: 24 }}>{t('settings:general.sectionLocalization')}</SectionTitle>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0' }}>
-        <label htmlFor="pd-language-select" style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:general.language')}</label>
-        <select
-          id="pd-language-select"
-          value={settings.language || i18n.language}
-          onChange={e => {
-            const v = e.target.value;
-            updateSetting('language', v);
-            i18n.changeLanguage(v);
-          }}
-          style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-dim)', borderRadius: 5, padding: '3px 6px', fontSize: 11, color: 'var(--text-1)' }}
-        >
-          {SUPPORTED_LANGUAGES.map(lng => (
-            <option key={lng} value={lng}>{LANGUAGE_NAMES[lng]}</option>
-          ))}
-        </select>
-      </div>
-      <SectionTitle style={{ marginTop: 24 }}>{t('settings:general.sectionUpdates')}</SectionTitle>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border-dim)' }}>
-        <div>
-          <div style={{ fontSize: 12, color: 'var(--text-1)' }}>{t('settings:general.autoUpdate.label')}</div>
-          <div style={{ fontSize: 10, color: 'var(--text-2)', marginTop: 2 }}>{t('settings:general.autoUpdate.desc')}</div>
-        </div>
-        <Toggle label={t('settings:general.autoUpdate.label')} value={settings.auto_update} onChange={v => updateSetting('auto_update', v)} />
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0' }}>
-        <div style={{ fontSize: 11, color: 'var(--text-2)' }}>
-          {update.status === 'checking'
-            ? t('settings:general.checking')
-            : update.available
-              ? t('settings:general.updateReady', { version: update.latest })
-              : update.status === 'error'
-                ? t('settings:general.checkFailed')
-                : t('settings:general.upToDateNow')}
-        </div>
-        <Button
-          variant="secondary"
-          onClick={() => update.check(true)}
-          loading={update.status === 'checking'}
-          style={COMPACT_BUTTON}
-        >
-          {t('settings:general.checkNow')}
-        </Button>
-      </div>
-    </div>
+          <Button
+            variant="secondary" loading={checking} style={ROW_BUTTON}
+            onClick={() => { void (update.available && update.isAndroid ? update.openDownloadPage() : update.check(true)); }}
+          >
+            {t(update.available ? 'settings:general.updateDots' : 'settings:general.checkNow')}
+          </Button>
+        </Row>
+      </Group>
+    </>
   );
 }

@@ -487,6 +487,11 @@ pub struct AppSettings {
     pub access_mode: AccessMode,
     #[serde(default = "default_true")]
     pub show_approval_dialog: bool,
+    /// The same question for connections with the owner's own password.
+    /// Absent until someone decides it: then `show_approval_dialog` speaks for
+    /// both, as it did before this existed. See `asks`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_with_own_password: Option<bool>,
     #[serde(default)]
     pub auto_disconnect_minutes: Option<u32>,
     #[serde(default)]
@@ -554,6 +559,19 @@ pub struct AppSettings {
     /// toolbar's position until then.
     #[serde(default = "default_toolbar_position")]
     pub toolbar_position: String,
+    /// The desktop app's small bar on top of everything while someone is
+    /// connected. Desktop-only, like `toolbar_position`.
+    #[serde(default = "default_true")]
+    pub show_host_bar: bool,
+    /// For the sessions opened from this desktop app, like the toolbar position.
+    #[serde(default)]
+    pub open_sessions_full_screen: bool,
+    #[serde(default = "default_true")]
+    pub play_sound: bool,
+    /// Desktop app on a Mac: Command counts as Ctrl on Windows and Linux
+    /// machines.
+    #[serde(default = "default_true")]
+    pub cmd_as_ctrl: bool,
 }
 
 fn default_true() -> bool {
@@ -578,6 +596,7 @@ impl Default for AppSettings {
             settings_version: SETTINGS_VERSION,
             access_mode: AccessMode::Full,
             show_approval_dialog: true,
+            ask_with_own_password: None,
             auto_disconnect_minutes: None,
             lock_screen_after_session: false,
             allow_keyboard_mouse: true,
@@ -598,11 +617,25 @@ impl Default for AppSettings {
             auto_update: true,
             language: String::new(),
             toolbar_position: default_toolbar_position(),
+            show_host_bar: true,
+            open_sessions_full_screen: false,
+            play_sound: true,
+            cmd_as_ctrl: true,
         }
     }
 }
 
 impl AppSettings {
+    /// Whether someone here is asked before a connection of this kind.
+    pub fn asks(&self, profile: PermissionProfile) -> bool {
+        match profile {
+            PermissionProfile::Attended => self.show_approval_dialog,
+            PermissionProfile::Unattended => {
+                self.ask_with_own_password.unwrap_or(self.show_approval_dialog)
+            }
+        }
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         let raw = std::fs::read_to_string(path)?;
         let mut settings: Self = serde_json::from_str(&raw)?;

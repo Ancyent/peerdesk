@@ -3,34 +3,42 @@ import { describe, it, expect, afterEach, beforeEach, vi, onTestFinished } from 
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
+import { invoke } from '@tauri-apps/api/core';
 import { NotifyProvider } from '@pd/ui';
 import '../i18n';
 import { ViewerTab } from './ViewerTab';
+import { DEFAULT_PREFS, type SessionPrefs } from '../sessions/prefs';
+import { PRESETS } from '@pd/viewer';
 import type { Session } from '../types';
 
 // react-dom's act() requires this flag when @testing-library isn't in play.
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// The agent-driven clipboard callback is the second argument useWebRTC is
-// constructed with (see ViewerTab.tsx). Capturing it here lets the test fire
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => []) }));
+
+// The agent-driven clipboard callback is given to usePeerLink. Capturing it here lets the test fire
 // "remote clipboard changed" events directly, without simulating a real
 // RTCDataChannel or RTCPeerConnection (unavailable in happy-dom anyway).
 // A hoisted ref-object is required because vi.mock factories are hoisted
 // above ordinary `let`/`const` declarations.
 const capturedOnClipboard = vi.hoisted(() => ({ current: undefined as ((raw: unknown) => void) | undefined }));
 const sendClipboard = vi.hoisted(() => ({ current: [] as string[] }));
-// Reaching the connected view needs a stream from useWebRTC and a
+// Reaching the session needs the direct connection to come up and a
 // `capabilities` message from signaling, so both ends are captured here too.
 const fakeStream = vi.hoisted(() => ({ current: null as MediaStream | null }));
 const fakeAudioStream = vi.hoisted(() => ({ current: null as MediaStream | null }));
 const sendInput = vi.hoisted(() => ({ current: vi.fn() }));
 const capturedOnSignal = vi.hoisted(() => ({ current: undefined as ((m: unknown) => void) | undefined }));
 
-vi.mock('../hooks/useWebRTC', () => ({
-  useWebRTC: (_send: unknown, onClipboardFromAgent?: (raw: unknown) => void) => {
-    capturedOnClipboard.current = onClipboardFromAgent;
+const relays = vi.hoisted(() => ({ current: (async () => []) as () => Promise<unknown> }));
+const linkEvent = vi.hoisted(() => ({ current: (() => {}) as (e: 'up' | 'lost') => void }));
+vi.mock('../../../shared/viewer/usePeerLink', () => ({
+  usePeerLink: (o: { onLink: (e: 'up' | 'lost') => void; iceServers: () => Promise<unknown>; onClipboard?: (raw: unknown) => void }) => {
+    relays.current = o.iceServers;
+    capturedOnClipboard.current = o.onClipboard;
+    linkEvent.current = o.onLink;
     return {
-      startOffer: vi.fn(),
+      startOffer: async () => {},
       stream: fakeStream.current,
       audioStream: fakeAudioStream.current,
       cursor: null,
@@ -38,10 +46,13 @@ vi.mock('../hooks/useWebRTC', () => ({
       handleIceCandidate: vi.fn(),
       sendInput: sendInput.current,
       sendClipboard: (msgs: string[]) => { sendClipboard.current.push(...msgs); return true; },
-      setQuality: vi.fn(),
+      setQuality,
+      setOwnPointer,
       getPc: () => null,
+      close: vi.fn(),
       disconnect: vi.fn(),
       getFtChannel: () => null,
+      getTerminalChannel: () => null,
     };
   },
 }));
@@ -67,11 +78,20 @@ vi.mock('../lib/desktopClipboard', () => ({
 // Avoid opening a real WebSocket to a fake signaling URL; these tests care
 // about the clipboard-write guard and the capability gate, not negotiation.
 const sentSignals = vi.hoisted(() => ({ current: [] as unknown[] }));
-vi.mock('../hooks/useSignaling', () => ({
+vi.mock('../../../shared/viewer/useSignaling', () => ({
   useSignaling: (_url: string, onMessage: (m: unknown) => void) => {
     capturedOnSignal.current = onMessage;
-    return { send: (m: unknown) => { sentSignals.current.push(m); } };
+    return { send: (m: unknown) => { sentSignals.current.push(m); }, close: () => {}, isOpen: () => true };
   },
+}));
+
+// The account's machines; empty unless a test fills it.
+const machines = vi.hoisted(() => ({
+  list: [] as unknown[],
+  savedPassword: vi.fn(), savePassword: vi.fn(), forgetPassword: vi.fn(), iceServers: vi.fn(),
+}));
+vi.mock('../machines/MachinesContext', () => ({
+  useMachineList: () => ({ ...machines, machines: machines.list }),
 }));
 
 // Controllable auth state; the real AuthProvider is covered by its own tests.
@@ -109,10 +129,55 @@ function flush(ms = 0) {
   return act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 }
 
+/** The auth_response that went out. Its HMAC is computed off the main thread, so
+ *  how long it takes depends on how busy the machine is: wait for the message,
+ *  not for a fixed time, or it lands in the next test. */
+async function sentAuthResponse(): Promise<Record<string, unknown>> {
+  const find = () => sentSignals.current.find(x => (x as { type?: string }).type === 'auth_response');
+  for (let i = 0; i < 200 && !find(); i++) await flush(10);
+  expect(find(), 'an auth_response must be sent').toBeDefined();
+  return find() as Record<string, unknown>;
+}
+
+const onStateChange = vi.fn();
+const onClose = vi.fn();
+const signal = (m: object) => act(async () => { await capturedOnSignal.current!(m); });
+const button = (name: string) => [...document.querySelectorAll('button')]
+  .find(b => (b.getAttribute('aria-label') ?? b.textContent) === name);
+const requests = () => sentSignals.current.filter(m => (m as { type: string }).type === 'request_challenge').length;
+
+/** Types the password and asks to connect. */
+async function askToConnect(password = 'pw', remember = false) {
+  const input = container!.querySelector<HTMLInputElement>('input[type="password"]')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, password);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  if (remember) act(() => { container!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
+  await act(async () => { container!.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+}
+
+/** From the password to the remote screen. */
+async function reachSession(caps: Record<string, boolean> | null = { input: true, file_transfer: true, terminal: true }, toolbarPosition?: string) {
+  mount(toolbarPosition);
+  await askToConnect();
+  await signal({ type: 'joined' });
+  fakeStream.current = new MediaStream();
+  if (caps) await signal({ type: 'capabilities', ...caps });
+  await act(async () => { linkEvent.current('up'); });
+  return container!.querySelector('video')!;
+}
+
+const stageOf = (video: Element) => video.closest<HTMLElement>('[data-testid="viewer-stage"]')!;
+let prefs: Partial<SessionPrefs> = {};
+const coverScreen = vi.fn(async () => {});
+const setQuality = vi.hoisted(() => vi.fn());
+const setOwnPointer = vi.hoisted(() => vi.fn());
+
 function tab(toolbarPosition?: string) {
   return (
     <NotifyProvider>
-      <ViewerTab session={session} signalingUrl="ws://example.invalid" onStateChange={() => {}} onClose={() => {}} toolbarPosition={toolbarPosition} />
+      <ViewerTab session={session} signalingUrl="ws://example.invalid" onStateChange={onStateChange} onClose={onClose} onOtherAccount={() => {}} toolbarPosition={toolbarPosition} prefs={{ ...DEFAULT_PREFS, ...prefs }} coverScreen={coverScreen} />
     </NotifyProvider>
   );
 }
@@ -122,10 +187,6 @@ function mount(toolbarPosition?: string) {
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => { root!.render(tab(toolbarPosition)); });
-}
-
-function toasts() {
-  return document.querySelectorAll('[data-testid="toast"]');
 }
 
 afterEach(() => {
@@ -145,40 +206,238 @@ afterEach(() => {
   fakeLocal.failWrites = false;
   fakeLocal.writes = [];
   authState.current = { user: null, accessToken: null };
+  machines.list = [];
+  prefs = {};
+  coverScreen.mockClear();
+  setQuality.mockClear();
+  [machines.savedPassword, machines.savePassword, machines.forgetPassword, machines.iceServers, onStateChange, onClose].forEach(f => f.mockReset());
   vi.restoreAllMocks();
 });
 
-describe('ViewerTab reaching the connected view', () => {
-  it('shows the remote screen once the stream arrives', async () => {
-    // The <video> only renders when viewState is 'connected', and viewState
-    // only became 'connected' from an effect that required the <video> to
-    // already exist. The two waited on each other, so a session that had
-    // negotiated fine still died on the 15s ICE timeout.
-    mount();
-    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
-    expect(container!.querySelector('video'), 'still negotiating').toBeNull();
+describe('ViewerTab connecting', () => {
+  const MACHINE = { id: 'm1', peer_id: '123456789', name: 'Reception PC', is_online: true, last_seen_at: null, has_saved_password: true };
+  const signedIn = (over: object = {}) => {
+    authState.current = { user: { id: '1' }, accessToken: 'tok' };
+    machines.list = [{ ...MACHINE, ...over }];
+  };
 
-    fakeStream.current = new MediaStream();
-    // Any signaling message re-renders with the new stream, the way a real
-    // ontrack-driven setState would.
-    await act(async () => {
-      await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true });
-    });
-    expect(container!.querySelector('video'), 'the stream arriving IS the connection succeeding').not.toBeNull();
+  it('takes the relay servers from the account, else from this machine\'s own setup', async () => {
+    const invoked = vi.mocked(invoke);
+    invoked.mockImplementation(async cmd => (cmd === 'get_turn_credentials' ? [{ urls: 'turn:own' }] : []));
+    onTestFinished(() => { invoked.mockImplementation(async () => []); });
+    machines.iceServers.mockResolvedValue([{ urls: 'turn:account' }]);
+    mount();
+    expect(await relays.current(), 'signed out').toEqual([{ urls: 'turn:own' }]);
+    signedIn();
+    act(() => { root!.render(tab()); });
+    expect(await relays.current()).toEqual([{ urls: 'turn:account' }]);
+    machines.iceServers.mockRejectedValue(new Error('down'));
+    expect(await relays.current(), 'the server did not answer').toEqual([{ urls: 'turn:own' }]);
+  });
+
+  it('shows the remote screen once the connection is up, not before', async () => {
+    mount();
+    expect(sentSignals.current).toEqual([]);
+    await askToConnect();
+    await signal({ type: 'joined' });
+    expect(container!.querySelector('video'), 'still connecting').toBeNull();
+    await act(async () => { linkEvent.current('up'); });
+    expect(container!.querySelector('video')).not.toBeNull();
+    expect(onStateChange).toHaveBeenLastCalledWith(session.id, 'connected');
+  });
+
+  it('connects at once with the saved password', async () => {
+    signedIn();
+    machines.savedPassword.mockResolvedValue('from-account');
+    mount();
+    expect(container!.textContent).toContain('Using the saved password.');
+    await flush();
+    expect(machines.savedPassword).toHaveBeenCalledWith('m1');
+    expect(requests()).toBe(1);
+  });
+
+  it('connects nothing when it was cancelled, or signed out, while the password was on its way', async () => {
+    for (const leave of [
+      () => button('Cancel')!.click(),
+      () => { authState.current = { user: null, accessToken: null }; root!.render(tab()); },
+    ]) {
+      signedIn();
+      let answer!: (p: string) => void;
+      machines.savedPassword.mockReturnValue(new Promise<string>((r) => { answer = r; }));
+      mount();
+      act(leave);
+      await act(async () => { answer('from-account'); });
+      await flush();
+      expect(requests()).toBe(0);
+      act(() => { root!.unmount(); });
+      root = null;
+      container!.remove();
+    }
+  });
+
+  it('asks for the password when the saved one cannot be had', async () => {
+    signedIn();
+    machines.savedPassword.mockRejectedValue(new Error('offline'));
+    mount();
+    await flush();
+    expect(container!.querySelector('input[type="password"]')).not.toBeNull();
+    expect(requests()).toBe(0);
+  });
+
+  it('forgets a saved password the machine refuses, and says so', async () => {
+    signedIn();
+    machines.savedPassword.mockResolvedValue('old');
+    machines.forgetPassword.mockResolvedValue(undefined);
+    mount();
+    await flush();
+    await signal({ type: 'error', code: 'unauthorized' });
+    expect(machines.forgetPassword).toHaveBeenCalledWith('m1');
+    expect(container!.textContent).toContain('The saved password no longer works');
+  });
+
+  it('never forgets the saved one because a typed one was wrong', async () => {
+    signedIn({ has_saved_password: false });
+    mount();
+    await askToConnect('typo');
+    await signal({ type: 'error', code: 'unauthorized' });
+    expect(machines.forgetPassword).not.toHaveBeenCalled();
+    expect(container!.textContent).toContain('That password is not right');
+  });
+
+  it('saves a password only once the machine accepted it', async () => {
+    signedIn({ has_saved_password: false });
+    machines.savePassword.mockResolvedValue(undefined);
+    mount();
+    await askToConnect('right', true);
+    await signal({ type: 'denied' });
+    expect(container!.textContent).toContain('The connection was not accepted');
+    expect(machines.savePassword).not.toHaveBeenCalled();
+    await act(async () => { button('Ask again')!.click(); });
+    await signal({ type: 'joined' });
+    expect(machines.savePassword).toHaveBeenCalledWith('m1', 'right');
+  });
+
+  it('says so when the password could not be saved, and goes on', async () => {
+    signedIn({ has_saved_password: false });
+    machines.savePassword.mockRejectedValue(new Error('500'));
+    mount();
+    await askToConnect('right', true);
+    await signal({ type: 'joined' });
+    await flush();
+    expect(document.body.textContent).toContain('the password could not be saved');
+  });
+
+  it('offers no remembering to someone who is not signed in', () => {
+    mount();
+    expect(container!.querySelector('input[type="checkbox"]')).toBeNull();
+  });
+
+  it('asks again as the account that signed in after "no access"', async () => {
+    signedIn({ has_saved_password: false });
+    mount();
+    await askToConnect();
+    await signal({ type: 'error', code: 'ticket_required' });
+    expect(button('Use another account')).toBeDefined();
+    const before = requests();
+    authState.current = { user: { id: '2' }, accessToken: 'tok2' };
+    await act(async () => { root!.render(tab()); });
+    expect(requests()).toBe(before + 1);
+  });
+});
+
+describe('ViewerTab when the account changes', () => {
+  const become = (id: string | null) => act(async () => {
+    authState.current = { user: id ? { id } : null, accessToken: id ? `tok${id}` : null };
+    root!.render(tab());
+  });
+  const field = () => container!.querySelector('input[type="password"]');
+  const start = async (has_saved_password: boolean) => {
+    authState.current = { user: { id: '1' }, accessToken: 'tok1' };
+    machines.list = [{ id: 'm1', peer_id: '123456789', name: 'Reception PC', is_online: true, last_seen_at: null, has_saved_password }];
+    machines.savedPassword.mockResolvedValue('from-account');
+    machines.savePassword.mockResolvedValue(undefined);
+    mount();
+    await flush();
+  };
+
+  it('asks for a password instead of trying again with the one of the account that left', async () => {
+    await start(true);
+    await signal({ type: 'error', code: 'agent_not_found' });
+    expect(button('Try again')).toBeDefined();
+    await become(null);
+    expect(field()).not.toBeNull();
+    expect(requests()).toBe(1);
+  });
+
+  it('ends a request that was made with it', async () => {
+    await start(true);
+    await become(null);
+    expect(field()).not.toBeNull();
+    await signal({ type: 'challenge', nonce: 'n' });
+    await flush(50);
+    const answers = sentSignals.current.filter(m => (m as { type: string }).type === 'auth_response');
+    expect(answers).toEqual([]);
+  });
+
+  it('does not connect the next account with it, nor touch that account\'s own', async () => {
+    await start(true);
+    await signal({ type: 'error', code: 'ticket_required' });
+    await become('2');
+    expect(requests()).toBe(1);
+    await askToConnect('typo');
+    await signal({ type: 'error', code: 'auth_failed' });
+    expect(machines.forgetPassword).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing into an account that did not ask for it', async () => {
+    await start(false);
+    await askToConnect('right', true);
+    await become('2');
+    await signal({ type: 'joined' });
+    expect(machines.savePassword).not.toHaveBeenCalled();
+  });
+
+  it('leaves a live session alone, and does not start it again by itself after', async () => {
+    await start(true);
+    await signal({ type: 'joined' });
+    await act(async () => { linkEvent.current('up'); });
+    await become(null);
+    expect(container!.querySelector('video')).not.toBeNull();
+    await signal({ type: 'agent_disconnected' });
+    await act(async () => { linkEvent.current('lost'); });
+    await flush();
+    expect(field()).not.toBeNull();
+    expect(requests()).toBe(1);
+  });
+});
+
+describe('ViewerTab when the connection is lost', () => {
+  it('keeps the picture, says it is trying, and sends no input', async () => {
+    const video = await reachSession();
+    await act(async () => { linkEvent.current('lost'); });
+    expect(container!.querySelector('video')).toBe(video);
+    expect(container!.textContent).toContain('Connection lost');
+    act(() => { video.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    expect(sendInput.current).not.toHaveBeenCalled();
+    expect(onStateChange).toHaveBeenLastCalledWith(session.id, 'connected');
+    await act(async () => { linkEvent.current('up'); });
+    expect(container!.textContent).not.toContain('Connection lost');
+  });
+});
+
+describe('ViewerTab only watching', () => {
+  it('keeps mouse and keyboard here', async () => {
+    const video = await reachSession();
+    act(() => { button('Keys')!.click(); });
+    act(() => { button('Only watch')!.click(); });
+    act(() => { video.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    expect(sendInput.current).not.toHaveBeenCalled();
+    expect(container!.textContent).toContain('Only watching');
   });
 });
 
 describe('ViewerTab input capability gate', () => {
-  /** Drive the component into the connected view the way signaling does. */
-  async function mountConnected(capabilities: { input: boolean; file_transfer: boolean; terminal: boolean }) {
-    mount();
-    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
-    fakeStream.current = new MediaStream();
-    await act(async () => { await capturedOnSignal.current!({ type: 'capabilities', ...capabilities }); });
-    const video = container!.querySelector('video');
-    expect(video, 'the connected view must be rendered').not.toBeNull();
-    return video!;
-  }
+  const mountConnected = reachSession;
 
   it('sends no input when the host denied it', async () => {
     // The agent drops these events anyway; sending them makes the viewer look
@@ -207,24 +466,14 @@ describe('ViewerTab input capability gate', () => {
 
   it('sends input when the host said nothing', async () => {
     // An agent older than this feature announces no capabilities at all.
-    mount();
-    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
-    fakeStream.current = new MediaStream();
-    await act(async () => { await capturedOnSignal.current!({ type: 'display_list', displays: [] }); });
-    const video = container!.querySelector('video')!;
+    const video = await reachSession(null);
     act(() => { video.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
     expect(sendInput.current).toHaveBeenCalled();
   });
 });
 
 describe('ViewerTab video stage', () => {
-  async function mountConnected() {
-    mount();
-    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
-    fakeStream.current = new MediaStream();
-    await act(async () => { await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true }); });
-    return container!.querySelector('video')!;
-  }
+  const mountConnected = () => reachSession();
 
   it('fills the stage instead of sizing itself from the frame', async () => {
     // In the flex row a <video> with width:100% took its minimum height from
@@ -234,7 +483,7 @@ describe('ViewerTab video stage', () => {
     expect(video.style.position).toBe('absolute');
     expect(video.style.width).toBe('100%');
     expect(video.style.height).toBe('100%');
-    expect(video.parentElement!.style.overflow).toBe('hidden');
+    expect(stageOf(video).style.overflow).toBe('hidden');
   });
 
   it('puts the session in fullscreen, toolbar included, not the video element', async () => {
@@ -250,27 +499,21 @@ describe('ViewerTab video stage', () => {
       value: function (this: HTMLElement) { targets.push(this); return Promise.resolve(); },
     });
     onTestFinished(() => { delete (HTMLElement.prototype as { requestFullscreen?: unknown }).requestFullscreen; });
-    const btn = Array.from(container!.querySelectorAll('button')).find(b => b.textContent?.includes('Fullscreen'));
-    expect(btn, 'toolbar fullscreen button').toBeDefined();
+    const btn = container!.querySelector<HTMLButtonElement>('[data-role="fullscreen-button"]');
+    expect(btn, 'fullscreen button').not.toBeNull();
     act(() => { btn!.click(); });
     const sessionEl = container!.querySelector('[data-testid="viewer-session"]');
     expect(targets).toEqual([sessionEl]);
     expect(targets[0]).not.toBe(video);
     expect(sessionEl!.contains(video)).toBe(true);
-    expect(sessionEl!.querySelector('[data-testid="viewer-toolbar"]')).not.toBeNull();
+    expect(sessionEl!.querySelector('[data-testid="session-bar"]')).not.toBeNull();
   });
 });
 
 describe('ViewerTab toolbar position', () => {
-  async function mountConnected(toolbarPosition?: string) {
-    mount(toolbarPosition);
-    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
-    fakeStream.current = new MediaStream();
-    await act(async () => { await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true }); });
-    return container!.querySelector('video')!;
-  }
+  const mountConnected = (toolbarPosition?: string) => reachSession(undefined, toolbarPosition);
   const sessionEl = () => container!.querySelector<HTMLElement>('[data-testid="viewer-session"]')!;
-  const toolbar = () => container!.querySelector<HTMLElement>('[data-testid="viewer-toolbar"]')!;
+  const toolbar = () => container!.querySelector<HTMLElement>('[data-testid="session-bar"]')!;
 
   it.each([
     [undefined, 'top', 'column'],
@@ -287,7 +530,7 @@ describe('ViewerTab toolbar position', () => {
 
   it('keeps the toolbar beside the remote screen, never inside it', async () => {
     const video = await mountConnected('right');
-    const stage = video.parentElement!;
+    const stage = stageOf(video);
     expect(stage.contains(toolbar())).toBe(false);
     expect(toolbar().parentElement).toBe(sessionEl());
     // The stage gives way in both directions, so a side bar does not push it
@@ -315,24 +558,19 @@ describe('ViewerTab toolbar position', () => {
 
   it('draws the stats overlay inside the stage, clear of the toolbar', async () => {
     const video = await mountConnected('top');
-    const statsBtn = container!.querySelector<HTMLButtonElement>('button[title="Connection stats"]')!;
-    act(() => { statsBtn.click(); });
+    act(() => { button('Picture')!.click(); });
+    act(() => { button('Keep the numbers on screen')!.click(); });
     const stats = container!.querySelector('[data-testid="stats-overlay"]');
     expect(stats).not.toBeNull();
-    expect(video.parentElement!.contains(stats)).toBe(true);
+    expect(stageOf(video).contains(stats)).toBe(true);
   });
 });
 
 describe('ViewerTab clipboard sync', () => {
   async function mountConnected(caps: Record<string, boolean>) {
-    mount();
-    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
-    fakeStream.current = new MediaStream();
-    await act(async () => {
-      await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true, ...caps });
-    });
+    const video = await reachSession({ input: true, file_transfer: true, terminal: true, ...caps });
     await flush();
-    return container!.querySelector('video')!;
+    return video;
   }
   const clipboardButton = () => container!.querySelector<HTMLButtonElement>('[data-role="clipboard-button"]');
   const sentTexts = () => sendClipboard.current
@@ -409,11 +647,9 @@ describe('ViewerTab identifies the viewer on the HMAC auth_response', () => {
   /** Mount, answer a challenge, and return the auth_response that went out. */
   async function answerChallenge() {
     mount();
-    await act(async () => { await capturedOnSignal.current!({ type: 'challenge', nonce: 'abcd' }); });
-    await flush(20);
-    const m = sentSignals.current.find(x => (x as { type?: string }).type === 'auth_response');
-    expect(m, 'an auth_response must be sent').toBeDefined();
-    return m as Record<string, unknown>;
+    await askToConnect();
+    await signal({ type: 'challenge', nonce: 'abcd' });
+    return sentAuthResponse();
   }
 
   it('includes the access token when signed in', async () => {
@@ -452,11 +688,9 @@ describe('ViewerTab identifies the viewer on the HMAC auth_response', () => {
 describe('ViewerTab sends a connect ticket on the HMAC auth_response (team access)', () => {
   async function answerChallenge() {
     mount();
-    await act(async () => { await capturedOnSignal.current!({ type: 'challenge', nonce: 'abcd' }); });
-    await flush(20);
-    const m = sentSignals.current.find(x => (x as { type?: string }).type === 'auth_response');
-    expect(m, 'an auth_response must be sent').toBeDefined();
-    return m as Record<string, unknown>;
+    await askToConnect();
+    await signal({ type: 'challenge', nonce: 'abcd' });
+    return sentAuthResponse();
   }
 
   it('asks for a ticket for this peer with the fresh token and sends it', async () => {
@@ -488,36 +722,30 @@ describe('ViewerTab sends a connect ticket on the HMAC auth_response (team acces
 
   it('explains a refusal on the grant rather than calling it a wrong password', async () => {
     mount();
-    await act(async () => { await capturedOnSignal.current!({ type: 'error', code: 'ticket_required' }); });
-    await flush();
+    await askToConnect();
+    await signal({ type: 'error', code: 'ticket_required' });
     expect(container!.textContent).toContain('You do not have access to this machine');
   });
 });
 
 describe('ViewerTab when another viewer takes the session over', () => {
-  async function mountConnected() {
-    mount();
-    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
-    fakeStream.current = new MediaStream();
-    await act(async () => {
-      await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true });
-    });
-    expect(container!.querySelector('video')).not.toBeNull();
-  }
-
-  it('leaves the frozen video and names who took over', async () => {
+  it('covers the frozen picture, names who took over, and can take it back', async () => {
     // The message used to fall through the handler, leaving a dead stream on
     // screen with no explanation.
-    await mountConnected();
-    await act(async () => { await capturedOnSignal.current!({ type: 'session_taken_over', by_name: 'Ana Pop' }); });
-    expect(container!.querySelector('video')).toBeNull();
-    expect(container!.textContent).toContain('This session was taken over by Ana Pop');
+    const video = await reachSession();
+    await signal({ type: 'session_taken_over', by_name: 'Ana Pop' });
+    expect(container!.querySelector('[data-testid="session-notice"]')!.textContent).toContain('Ana Pop took over this session');
+    act(() => { video.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    expect(sendInput.current).not.toHaveBeenCalled();
+    const before = requests();
+    await act(async () => { button('Take it back')!.click(); });
+    expect(requests()).toBe(before + 1);
   });
 
   it('explains it even when the other viewer is anonymous', async () => {
-    await mountConnected();
-    await act(async () => { await capturedOnSignal.current!({ type: 'session_taken_over' }); });
-    expect(container!.textContent).toContain('This session was taken over by another viewer');
+    await reachSession();
+    await signal({ type: 'session_taken_over' });
+    expect(container!.textContent).toContain('Someone else took over this session');
   });
 });
 
@@ -541,13 +769,8 @@ describe('ViewerTab host audio', () => {
   });
 
   async function mountConnected(caps: Record<string, boolean>) {
-    mount();
-    await act(async () => { await capturedOnSignal.current!({ type: 'joined' }); });
-    fakeStream.current = new MediaStream();
     fakeAudioStream.current = new MediaStream();
-    await act(async () => {
-      await capturedOnSignal.current!({ type: 'capabilities', input: true, file_transfer: true, terminal: true, ...caps });
-    });
+    await reachSession({ input: true, file_transfer: true, terminal: true, ...caps });
     await flush();
   }
   const audioButton = () => container!.querySelector<HTMLButtonElement>('[data-role="audio-button"]');
@@ -569,19 +792,19 @@ describe('ViewerTab host audio', () => {
     expect(audioButton()).not.toBeNull();
     expect(audioEl().srcObject).toBe(fakeAudioStream.current);
     expect(audioEl().muted).toBe(false);
-    expect(audioButton()!.getAttribute('aria-pressed')).toBe('false');
+    expect(audioButton()!.getAttribute('aria-pressed')).toBe('true');
     expect(audioButton()!.title).toMatch(/^Mute the remote/);
 
     await act(async () => { audioButton()!.click(); });
     await flush();
     expect(audioEl().muted).toBe(true);
-    expect(audioButton()!.getAttribute('aria-pressed')).toBe('true');
+    expect(audioButton()!.getAttribute('aria-pressed')).toBe('false');
     expect(audioButton()!.title).toMatch(/^Play the remote/);
 
     await act(async () => { audioButton()!.click(); });
     await flush();
     expect(audioEl().muted).toBe(false);
-    expect(audioButton()!.getAttribute('aria-pressed')).toBe('false');
+    expect(audioButton()!.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('shows the sound as held when the webview blocks autoplay, and starts it on the button', async () => {
@@ -596,5 +819,102 @@ describe('ViewerTab host audio', () => {
     await flush();
     expect(audioEl().muted).toBe(false);
     expect(container!.querySelector('[data-role="audio-blocked-dot"]')).toBeNull();
+  });
+});
+
+describe('ViewerTab with the preferences of this device', () => {
+  const BOX = { left: 0, top: 0, right: 1000, bottom: 500, width: 1000, height: 500, x: 0, y: 0, toJSON() {} };
+  const show = async (video: HTMLVideoElement, width: number, height: number) => {
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: width });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: height });
+    video.getBoundingClientRect = () => BOX as DOMRect;
+    await act(async () => { video.dispatchEvent(new Event('resize')); });
+  };
+  const point = (video: HTMLVideoElement, clientX: number, clientY: number) => {
+    act(() => { video.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX, clientY })); });
+    return sendInput.current.mock.calls.filter(c => c[0].type === 'mouse_move').pop()![0];
+  };
+
+  it('starts with the chosen picture', async () => {
+    prefs = { quality: PRESETS.reaction };
+    await reachSession();
+    expect(setQuality).toHaveBeenCalledWith(PRESETS.reaction);
+  });
+
+  it('stretched, the pointer is measured against the whole box', async () => {
+    const video = await reachSession();
+    await show(video, 500, 500);
+    expect(point(video, 250, 250)).toMatchObject({ x: 0, y: 0.5 });
+    prefs = { viewMode: 'stretch' };
+    act(() => { root!.render(tab()); });
+    expect(video.style.objectFit).toBe('fill');
+    expect(point(video, 250, 250)).toMatchObject({ x: 0.25, y: 0.5 });
+  });
+
+  it('with a pointer of its own, says when it is beside the picture', async () => {
+    localStorage.setItem('pd-own-pointer', JSON.stringify([session.id]));
+    onTestFinished(() => localStorage.removeItem('pd-own-pointer'));
+    const video = await reachSession({ input: true, file_transfer: true, terminal: true, own_pointer: true });
+    expect(setOwnPointer).toHaveBeenLastCalledWith(true);
+    expect(video.style.cursor).toBe('default');
+    await show(video, 500, 500);
+    const at = (clientX: number, buttons = 0) => {
+      act(() => { video.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX, clientY: 250, buttons })); });
+      return sendInput.current.mock.lastCall![0];
+    };
+    expect(at(500)).toEqual({ type: 'mouse_move', x: 0.5, y: 0.5 });
+    expect(at(100)).toEqual({ type: 'pointer_left' });
+    expect(at(100, 1).type).toBe('mouse_move');
+  });
+
+  it('in its original size the picture scrolls, and typing does not move it', async () => {
+    prefs = { viewMode: 'original' };
+    const video = await reachSession();
+    await show(video, 2560, 1440);
+    expect(video.parentElement!.style.width).toBe('2560px');
+    expect(container!.querySelector<HTMLElement>('[data-testid="viewer-scroll"]')!.style.overflow).toBe('auto');
+    const focus = vi.spyOn(video, 'focus');
+    act(() => { video.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it('is as large as the other screen, not as the picture that was sent of it', async () => {
+    prefs = { viewMode: 'original' };
+    const video = await reachSession();
+    const screen = { width: 2560, height: 1440, is_primary: true };
+    await signal({ type: 'display_list', displays: [{ index: 0, ...screen }] });
+    await show(video, 1280, 720);
+    expect(video.parentElement!.style.width).toBe('2560px');
+    // Another screen's picture, until the one that was asked for comes.
+    await show(video, 1024, 1280);
+    expect(video.parentElement!.style.width).toBe('1024px');
+  });
+
+  it('opens in full screen through the window when the page may not, and leaves the same way', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', { configurable: true, value: () => Promise.reject(new TypeError('no click')) });
+    onTestFinished(() => { delete (HTMLElement.prototype as { requestFullscreen?: unknown }).requestFullscreen; });
+    prefs = { fullScreen: true };
+    await reachSession();
+    expect(coverScreen).toHaveBeenLastCalledWith(true);
+    expect(container!.querySelector('[data-testid="fullscreen-pill"]')).not.toBeNull();
+    await act(async () => { button('Leave full screen')!.click(); });
+    expect(coverScreen).toHaveBeenLastCalledWith(false);
+    expect(container!.querySelector('[data-testid="fullscreen-pill"]')).toBeNull();
+    // A link that comes back does not bring it along.
+    await act(async () => { linkEvent.current('lost'); });
+    await act(async () => { linkEvent.current('up'); });
+    expect(coverScreen).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays in its window otherwise', async () => {
+    await reachSession();
+    expect(coverScreen).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sound off until it is asked for', async () => {
+    fakeAudioStream.current = new MediaStream();
+    prefs = { sound: false };
+    await reachSession({ input: true, file_transfer: true, terminal: true, audio: true });
+    expect(container!.querySelector('[data-role="audio-button"]')!.getAttribute('aria-pressed')).toBe('false');
   });
 });

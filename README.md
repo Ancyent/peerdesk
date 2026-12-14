@@ -231,7 +231,7 @@ cargo tauri build    # produces .deb / .AppImage
 - Python 3.12
 - Docker + Docker Compose v2
 - Agent build system deps (Linux):
-  `libx11-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libxtst-dev libxdo-dev libasound2-dev libssl-dev clang libwayland-dev libxkbcommon-dev libpipewire-0.3-dev libgbm-dev libegl1-mesa-dev`
+  `libx11-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libxtst-dev libxdo-dev libasound2-dev libssl-dev clang cmake nasm libwayland-dev libxkbcommon-dev libpipewire-0.3-dev libgbm-dev libegl1-mesa-dev`
 
 ### Dev stack — everything in Docker
 
@@ -421,16 +421,20 @@ bash scripts/build-windows-agent.sh
 bash scripts/build-macos.sh
 ```
 
+Add `--this-mac` to build for this Mac's processor only, in half the time.
+
+Runs on macOS 13 and newer. To sign and notarize it, set the variables listed at the
+top of the script. To let others see and control a Mac, allow PeerDesk under
+**Screen Recording** (*Screen & System Audio Recording* since macOS 15) and **Accessibility** in System Settings → Privacy & Security;
+the app asks for both the first time it opens.
+
 ### Android (.apk)
 
 ```bash
 # One-time setup (downloads Android SDK)
 sudo bash scripts/setup-android.sh
 
-# Initialize Android target (first time)
-cd desktop && cargo tauri android init
-
-# Build APK
+# Build APK (generates the Android project the first time)
 bash scripts/build-android.sh
 ```
 
@@ -523,7 +527,7 @@ curl -sSL https://raw.githubusercontent.com/Ancyent/peerdesk/main/scripts/deploy
 Interval format: units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h.
 Allowed range is 5m to 90d. Invalid values are rejected before anything is downloaded.
 Automatic updates need the standard installers; the `scripts/install-agent.sh` install cannot update itself.
-A host installed with `--no-auto-update` / `-NoAutoUpdate` is turned back on from the dashboard (machine card); a plain reinstall keeps it off.
+A host installed with `--no-auto-update` / `-NoAutoUpdate` is turned back on from the dashboard (click the machine's name); a plain reinstall keeps it off.
 On Linux the agent restarts into the new binary in place (same process, so systemd sees no restart); on Windows the service exits and starts itself again about 3 seconds later (the SCM recovery action stays as a fallback).
 
 **Automatic rollback.** After an update the new version must run for 2 minutes

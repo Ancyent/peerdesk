@@ -48,8 +48,8 @@ describe('passwordErrorKey', () => {
       const key = passwordErrorKey(code);
       expect(key).not.toBeNull();
       const leaf = key!.split('.').pop()!;
-      expect((en.access.password.errors as Record<string, string>)[leaf]).toBeTruthy();
-      expect((ro.access.password.errors as Record<string, string>)[leaf]).toBeTruthy();
+      expect((en.password.errors as Record<string, string>)[leaf]).toBeTruthy();
+      expect((ro.password.errors as Record<string, string>)[leaf]).toBeTruthy();
     }
   });
 

@@ -8,17 +8,19 @@
     "dark": "Dark"
   },
   "language": {
-    "title": "Language",
     "label": "Interface language"
   },
   "toolbar": {
-    "title": "Session toolbar",
+    "title": "Remote sessions",
     "label": "Toolbar position during a remote session",
     "top": "Top",
     "left": "Left",
     "bottom": "Bottom",
     "right": "Right",
-    "help": "Saved to your account, so it applies in every browser you sign in from."
+    "help": "Saved to your account, so it applies in every browser you sign in from.",
+    "codec": "Video format",
+    "auto": "Automatic",
+    "codecHelp": "For this browser. Automatic picks AV1 when both computers can keep up with it, for sharper text, and H.264 otherwise."
   },
   "profile": {
     "title": "Profile",

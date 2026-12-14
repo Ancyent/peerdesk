@@ -116,7 +116,7 @@ async def test_the_list_carries_swatches_and_the_builtin(auth_client):
     # Light inherits from :root when the theme has no light block.
     assert body["themes"][0]["swatch"]["light"]["--accent"] == "#1166cc"
     builtin = body["builtin"]
-    assert builtin["theme_key"] == "aurora-glass"
+    assert builtin["theme_key"] == "peerdesk"
     assert builtin["is_active"] is True
     assert builtin["swatch"]["dark"]["--accent"] == "#22c5b0"
     assert builtin["swatch"]["light"]["--accent"] != builtin["swatch"]["dark"]["--accent"]

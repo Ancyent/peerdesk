@@ -15,6 +15,19 @@ pub const AGENT_VERSION: &str = match option_env!("PEERDESK_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
+static APP_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// For an app this library is built into: its version, which is what the
+/// person installed, is the one the server is told. Call before `run_agent`.
+pub fn set_app_version(version: String) {
+    let _ = APP_VERSION.set(version);
+}
+
+/// The version the server shows for this machine.
+pub fn reported_version() -> &'static str {
+    APP_VERSION.get().map_or(AGENT_VERSION, String::as_str)
+}
+
 pub const DEFAULT_INTERVAL: &str = "24h";
 pub const INTERVAL_HELP: &str =
     "units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h";

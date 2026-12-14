@@ -1,7 +1,10 @@
 {
   "tray": {
-    "show": "Afișează {{name}}",
-    "quit": "Ieșire"
+    "show": "Deschide {{name}}",
+    "quit": "Ieșire",
+    "connected": "Conexiune activă: {{name}}",
+    "id": "ID {{id}}",
+    "access": "Permite altora să se conecteze la acest PC"
   },
   "titlebar": {
     "minimize": "Minimizează",
@@ -10,32 +13,46 @@
     "close": "Închide"
   },
   "tabbar": {
-    "home": "Acasă",
-    "closeSession": "Închide sesiunea {{id}}",
-    "sessionsHint": "Sesiunile se deschid doar din Acasă",
     "settings": "Setări"
-  },
-  "statusbar": {
-    "accessDenied": "Acces refuzat: un administrator a respins această mașină",
-    "pendingApproval": "Se așteaptă ca un administrator să aprobe această mașină în panou",
-    "connectedTo": "Conectat la {{host}}",
-    "standalone": "Rulează în mod independent"
   },
   "updateBadge": {
     "updateTooltip": "Actualizare disponibilă: v{{version}} — apasă pentru descărcare",
     "linkCopied": "Link copiat — deschide în browser",
     "updateAvailable": "Actualizare disponibilă · v{{version}}",
-    "upToDate": "la zi",
-    "checking": "se verifică…"
+    "upToDate": "la zi"
   },
   "updateDialog": {
-    "title": "Actualizare disponibilă",
-    "body": "Ești pe v{{current}}. v{{latest}} este disponibilă.",
+    "title": "O versiune nouă e gata",
+    "body": "Ai {{current}}. Instalarea versiunii {{latest}} durează cam un minut: sesiunile deschise se închid, iar aplicația se redeschide singură.",
+    "notes": "Ce s-a schimbat",
     "yes": "Actualizează acum",
-    "no": "Nu acum",
-    "later": "Amintește-mi mai târziu",
-    "skip": "Omite această versiune",
-    "downloading": "Se descarcă actualizarea… {{percent}}%",
-    "installing": "Se instalează — aplicația va reporni"
+    "again": "Încearcă din nou",
+    "later": "Mai târziu",
+    "skip": "Sari peste ea",
+    "failed": "Actualizarea nu s-a putut instala. Nu s-a schimbat nimic.",
+    "downloading": "Se descarcă… {{percent}}%",
+    "installing": "Se instalează. Aplicația se redeschide singură."
+  },
+  "menu": {
+    "about": "Despre {{name}}",
+    "settings": "Setări…",
+    "services": "Servicii",
+    "hide": "Ascunde {{name}}",
+    "hideOthers": "Ascunde celelalte",
+    "showAll": "Arată tot",
+    "quit": "Ieșire din {{name}}",
+    "edit": "Editare",
+    "undo": "Anulează",
+    "redo": "Refă",
+    "cut": "Decupează",
+    "copy": "Copiază",
+    "paste": "Lipește",
+    "selectAll": "Selectează tot",
+    "window": "Fereastră",
+    "open": "Deschide {{name}}",
+    "minimize": "Minimizează",
+    "zoom": "Mărește",
+    "fullScreen": "Ecran complet",
+    "close": "Închide fereastra"
   }
 }

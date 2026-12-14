@@ -1,5 +1,5 @@
 use anyhow::Result;
-use crate::update::{normalize_interval, UpdatePolicy, AGENT_VERSION};
+use crate::update::{normalize_interval, reported_version, UpdatePolicy};
 use serde::{Deserialize, Serialize};
 
 pub const REGISTER_PATH: &str = "/machines/register";
@@ -83,7 +83,7 @@ fn register_body(peer_id: &str, policy: &UpdatePolicy, explicit: bool) -> Machin
         peer_id: peer_id.to_string(),
         name: format!("{} ({})", get_hostname(), os),
         os: Some(os),
-        agent_version: AGENT_VERSION.to_string(),
+        agent_version: reported_version().to_string(),
         auto_update: policy.auto_update,
         update_check_interval: policy.interval.clone(),
         update_policy_explicit: explicit,
@@ -172,7 +172,7 @@ fn heartbeat_request(
     peer_id: &str,
     online: bool,
 ) -> reqwest::RequestBuilder {
-    heartbeat_request_for(client, api_url, api_key, peer_id, online, AGENT_VERSION)
+    heartbeat_request_for(client, api_url, api_key, peer_id, online, reported_version())
 }
 
 fn heartbeat_request_for(

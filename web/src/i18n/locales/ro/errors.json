@@ -1,7 +1,7 @@
 {
-  "noSession": "Nicio sesiune",
   "refreshFailed": "Reînnoirea sesiunii a eșuat",
   "sessionExpired": "Sesiune expirată",
+  "accountChanged": "Contul a fost schimbat în alt tab. Nu s-a făcut nimic.",
   "server": {
     "emailInUse": "Adresa de email este deja folosită",
     "unsupportedLanguage": "Limbă neacceptată",

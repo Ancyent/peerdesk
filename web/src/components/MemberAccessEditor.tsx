@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/useAuth';
 import { api, ApiError, type GrantOut, type GrantIn } from '../api/client';
 import { localizeError } from '../api/errors';
-import { InlineError } from '@pd/ui';
+import { Button, ROW_BUTTON } from '@pd/ui';
+import { ErrorBar } from './ErrorBar';
 import { OrgTree, type OrgNode } from './OrgTree';
 import type { GrantNode } from './orgTreeOps';
 
@@ -94,30 +95,18 @@ export function MemberAccessEditor({ membershipId }: Props) {
     }
   };
 
-  if (loading) return <p style={{ margin: 0, fontSize: 12, color: 'var(--text-3)' }}>{t('team:access.loading')}</p>;
+  if (loading) return <p style={{ color: 'var(--text-2)' }}>{t('team:access.loading')}</p>;
 
   return (
-    <div>
-      <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--text-3)' }}>
-        {t('team:access.explainCheckbox')}
-      </p>
-      <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--text-3)' }}>
+    <div style={{ display: 'grid', gap: 10 }}>
+      <p style={{ color: 'var(--text-2)' }}>{t('team:access.explainCheckbox')}</p>
+      <p style={{ color: 'var(--text-2)' }}>
         {t(enforced ? 'team:access.explainEnforced' : 'team:access.explainVisibility')}
       </p>
 
-      {error && (
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-          marginBottom: 8, padding: '8px 10px', background: 'var(--red-bg)',
-          border: '1px solid var(--red)', borderRadius: 6,
-        }}>
-          <InlineError size={12}>{error}</InlineError>
-          <button onClick={() => setError(null)} title={t('team:close')} aria-label={t('team:close')}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--red)', fontSize: 12 }}>✕</button>
-        </div>
-      )}
+      {error && <ErrorBar onClose={() => setError(null)}>{error}</ErrorBar>}
 
-      <div style={{ height: 260, border: '1px solid var(--border-dim)', borderRadius: 8, overflow: 'hidden', background: 'var(--bg-surface)' }}>
+      <div style={{ height: 280, border: '1px solid var(--border-dim)', borderRadius: 10, overflow: 'hidden' }}>
         <OrgTree
           selected={selected}
           onSelect={setSelected}
@@ -126,19 +115,11 @@ export function MemberAccessEditor({ membershipId }: Props) {
         />
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
-        {dirty && <span style={{ fontSize: 11, color: 'var(--yellow)' }}>{t('team:access.unsaved')}</span>}
-        <button
-          onClick={save}
-          disabled={!dirty || saving}
-          style={{
-            padding: '6px 14px', fontSize: 12, fontWeight: 600, border: 'none', borderRadius: 6,
-            background: 'var(--accent)', color: 'var(--accent-ink)', cursor: dirty && !saving ? 'pointer' : 'default',
-            opacity: dirty && !saving ? 1 : 0.5,
-          }}
-        >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
+        {dirty && <span style={{ color: 'var(--yellow)' }}>{t('team:access.unsaved')}</span>}
+        <Button onClick={save} disabled={!dirty || saving} style={ROW_BUTTON}>
           {saving ? t('team:access.saving') : t('team:access.save')}
-        </button>
+        </Button>
       </div>
     </div>
   );

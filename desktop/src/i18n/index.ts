@@ -1,5 +1,7 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { isMac } from '../lib/platform';
+import { forMac } from './forMac';
 
 const modules = import.meta.glob('./locales/*/*.json', { eager: true }) as Record<
   string,
@@ -10,7 +12,7 @@ for (const path in modules) {
   const m = /\.\/locales\/([^/]+)\/([^/]+)\.json$/.exec(path);
   if (!m) continue;
   const [, lng, ns] = m;
-  (resources[lng] ??= {})[ns] = modules[path].default;
+  (resources[lng] ??= {})[ns] = isMac ? forMac(modules[path].default) : modules[path].default;
 }
 
 export const SUPPORTED_LANGUAGES = ['en', 'ro'] as const;

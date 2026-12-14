@@ -6,16 +6,11 @@
     "deleteMachineAction": "Delete",
     "denyMachineTitle": "Deny this machine?",
     "denyMachineMessage": "{{name}} ({{peerId}}) will be marked as denied and removed from the pending list.",
-    "denyMachineAction": "Deny",
-    "forgetPasswordTitle": "Remove the saved password?",
-    "forgetPasswordMessage": "You will have to type the password again the next time you connect to {{name}}.",
-    "forgetPasswordAction": "Remove"
+    "denyMachineAction": "Deny"
   },
   "machines": {
     "deleted": "Machine deleted",
     "deleteFailed": "Could not delete the machine",
-    "forgotten": "Saved password removed",
-    "forgetFailed": "Could not remove the saved password",
     "approveFailed": "Could not approve the machine",
     "denyFailed": "Could not deny the machine",
     "deletedMany_one": "{{count}} machine deleted",

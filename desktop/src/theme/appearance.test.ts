@@ -27,6 +27,15 @@ describe('desktop appearance', () => {
     expect(localStorage.getItem('pd-theme')).toBeNull();
   });
 
+  it('follows a choice made in another window', () => {
+    mockOs(false);
+    const stop = startAppearance();
+    localStorage.setItem('pd-theme', 'light');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'pd-theme' }));
+    expect(attr()).toBe('light');
+    stop();
+  });
+
   it('follows a light OS once the user picks system', () => {
     mockOs(false);
     chooseAppearance('system');

@@ -1,64 +1,57 @@
 {
-  "page": {
-    "title": "Mașini",
-    "search": "Caută...",
-    "onlineCount": "{{count}} online",
-    "pendingApproval": "{{count}} în așteptarea aprobării",
-    "tabs": {
-      "active": "Active",
-      "pending": "În așteptare",
-      "inactive": "Inactive",
-      "uninstalled": "Dezinstalate"
-    },
-    "loading": "Se încarcă...",
-    "emptySearch": "Nicio mașină găsită.",
-    "emptyNone": "Nicio mașină înregistrată. Folosește secțiunea Download.",
-    "noPending": "Nicio mașină în așteptarea aprobării.",
-    "pendingBadge": "în așteptarea aprobării",
-    "unknownOs": "SO necunoscut",
-    "idLine": "ID: {{peerId}} · {{os}} · {{date}}",
+  "lists": {
+    "pending": "Așteaptă aprobare",
+    "rejected": "Respinse",
+    "inactive": "Inactive",
+    "uninstalled": "Dezinstalate"
+  },
+  "note": {
+    "pending": "Mașini noi care au cerut să intre în acest cont. Aprobă-le doar pe cele pe care le cunoști.",
+    "pendingMember": "Un administrator trebuie să le aprobe înainte ca cineva să se poată conecta la ele.",
+    "rejected": "Au fost respinse, deci nimeni nu se poate conecta la ele. Aprobă una dacă a fost o greșeală.",
+    "inactive_one": "Nu au mai fost văzute de mai mult de {{count}} zi. Apar și la Toate mașinile.",
+    "inactive_few": "Nu au mai fost văzute de mai mult de {{count}} zile. Apar și la Toate mașinile.",
+    "inactive_other": "Nu au mai fost văzute de mai mult de {{count}} de zile. Apar și la Toate mașinile.",
+    "uninstalled": "PeerDesk a fost dezinstalat de pe aceste mașini. Dacă îl instalezi din nou, revin în listă."
+  },
+  "nothing": {
+    "pending": "Nicio mașină nu așteaptă",
+    "rejected": "Nicio mașină respinsă",
+    "inactive": "Nicio mașină inactivă",
+    "uninstalled": "Nicio mașină dezinstalată"
+  },
+  "standing": {
+    "pending": "Așteaptă aprobarea unui administrator.",
+    "rejected": "A fost respinsă, deci nimeni nu se poate conecta la ea.",
+    "inactive": "Nu a mai fost văzută de mult timp.",
+    "uninstalled": "PeerDesk a fost dezinstalat de pe ea."
+  },
+  "actions": {
     "approve": "Aprobă",
     "deny": "Refuză",
-    "deleteConfirm": "Ștergi mașina {{name}} ({{peerId}})? Va trebui reînregistrată.",
-    "deleteAll": "Șterge toate ({{count}})",
-    "deleteAllTitle": "Ștergi aceste mașini?",
-    "deleteAllConfirm_one": "Ștergi {{count}} mașină? Dispare din listă și revine când agentul ei pornește din nou.",
-    "deleteAllConfirm_few": "Ștergi {{count}} mașini? Dispar din listă și revin când agentul lor pornește din nou.",
-    "deleteAllConfirm_other": "Ștergi {{count}} de mașini? Dispar din listă și revin când agentul lor pornește din nou.",
-    "noUninstalled": "Nicio mașină dezinstalată.",
-    "noInactive_one": "Nicio mașină nu e offline de mai mult de {{count}} zi.",
-    "noInactive_few": "Nicio mașină nu e offline de mai mult de {{count}} zile.",
-    "noInactive_other": "Nicio mașină nu e offline de mai mult de {{count}} de zile.",
-    "emptyActive": "Nicio mașină activă. Vezi tab-urile Inactive și Dezinstalate.",
-    "searchLabel": "Caută mașini"
+    "remove": "Elimină"
   },
-  "card": {
-    "online": "Online",
-    "offline": "Offline",
-    "justNow": "acum",
-    "minutesShort": "{{n}}m",
-    "hoursShort": "{{n}}h",
-    "daysShort": "{{n}}z",
-    "offlineSince": "offline {{time}}",
-    "lastActivityNow": "ultima activitate: acum",
-    "defaultOs": "Linux",
-    "connect": "⚡ Conectează",
-    "connectSaved": "⚡ Conectează 🔑",
-    "forgetPassword": "Uită parola salvată",
-    "deleteMachine": "Șterge mașina",
-    "update": {
-      "version": "Agent: {{version}}",
-      "auto": "Actualizări automate",
-      "save": "Salvează",
-      "units": "unități: m (minute), h (ore), d (zile), w (săptămâni); ex. 30m, 24h, 7d, 2w; implicit 24h",
-      "invalid": "Interval invalid (min 5m, max 90d). {{units}}",
-      "saveInterval": "Salvează intervalul de verificare"
-    },
-    "uninstalled": "Dezinstalat · {{time}}",
-    "removeFromList": "Șterge din listă"
+  "search": "Caută în listă",
+  "searchLabel": "Caută mașini",
+  "getPeerDesk": "Descarcă PeerDesk",
+  "details": {
+    "added": "Adăugată",
+    "interval": "Caută actualizări la fiecare",
+    "units": "Un număr și m, h, d sau w (minute, ore, zile, săptămâni): 30m, 24h, 7d, 2w.",
+    "intervalInvalid": "Între 5m și 90d. {{units}}",
+    "save": "Salvează",
+    "delete": "Șterge mașina"
+  },
+  "delete": {
+    "confirm": "Ștergi mașina {{name}} ({{peerId}})? Va trebui reînregistrată.",
+    "all": "Șterge toate ({{count}})",
+    "allTitle": "Ștergi aceste mașini?",
+    "allConfirm_one": "Ștergi {{count}} mașină? Dispare din listă și revine când agentul ei pornește din nou.",
+    "allConfirm_few": "Ștergi {{count}} mașini? Dispar din listă și revin când agentul lor pornește din nou.",
+    "allConfirm_other": "Ștergi {{count}} de mașini? Dispar din listă și revin când agentul lor pornește din nou."
   },
   "keyFilter": {
-    "showing": "Arăt mașinile unei singure chei API",
+    "title": "Mașinile unei chei API",
     "clear": "Arată tot",
     "unknown": "Cheia API nu are mașini aici — le arăt pe toate."
   }

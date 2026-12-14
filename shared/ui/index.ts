@@ -18,7 +18,11 @@ export {
 export { styleOnce } from './styleOnce';
 
 export type { ButtonVariant } from './Button';
-export { Button } from './Button';
+export { Button, LinkButton } from './Button';
+
+export { Toggle } from './Toggle';
+export { Group, Row, SwitchRow, ChoiceRow, ROW_BUTTON } from './Rows';
+export { useSegmentedStyles } from './segmented';
 
 export { Input } from './Input';
 
@@ -29,7 +33,7 @@ export type { NotifyApi, NotifyOptions } from './NotifyProvider';
 export { NotifyProvider, useNotify } from './NotifyProvider';
 export { ToastHost } from './ToastHost';
 
-export { Modal } from './Modal';
+export { Modal, dialogs } from './Modal';
 
 export type { ConfirmOptions } from './ConfirmDialog';
 export { ConfirmDialog } from './ConfirmDialog';

@@ -1,207 +1,177 @@
 {
-  "nav": {
-    "label": "Secțiuni setări",
-    "groups": {
-      "application": "Aplicație",
-      "security": "Securitate",
-      "session": "Sesiune",
-      "account": "Cont"
-    },
-    "items": {
-      "general": "General",
-      "network": "Rețea",
-      "access": "Acces",
-      "permissions": "Permisiuni",
-      "display": "Afișare",
-      "account": "Mașina mea"
-    }
-  },
-  "chrome": {
-    "title": "PeerDesk · Setări"
+  "title": "Setări",
+  "pages": "Pagini de setări",
+  "copy": "Copiază",
+  "page": {
+    "general": "General",
+    "access": "Acces",
+    "sessions": "Sesiuni",
+    "account": "Cont",
+    "advanced": "Avansat"
   },
   "general": {
-    "title": "General",
-    "sectionStartup": "Pornire",
-    "startOnBoot": {
-      "label": "Pornește la pornirea sistemului",
-      "desc": "Lansează PeerDesk automat când pornește calculatorul"
-    },
-    "minimizeToTray": {
-      "label": "Minimizează în tray la închidere",
-      "desc": "Continuă să ruleze în fundal când fereastra este închisă"
-    },
-    "sectionAppearance": "Aspect",
-    "theme": { "label": "Temă", "system": "Sistem", "light": "Luminoasă", "dark": "Întunecată" },
-    "sectionLocalization": "Localizare",
+    "atLogin": "Deschide PeerDesk când intri în cont",
+    "atLoginNote": "Așteaptă lângă ceas, fără să deschidă o fereastră.",
+    "atLoginNote_mac": "Așteaptă în bara de meniu, fără să deschidă o fereastră.",
+    "atLoginWindow": "Se deschide și fereastra, pentru că nu rămâne pornit lângă ceas.",
+    "atLoginWindow_mac": "Se deschide și fereastra, pentru că nu rămâne pornit în bara de meniu.",
+    "tray": "Rămâi pornit lângă ceas",
+    "tray_mac": "Rămâi pornit în bara de meniu",
+    "trayNote": "Acest PC rămâne accesibil și cu fereastra închisă.",
+    "appearance": "Aspect",
+    "system": "Sistem",
+    "light": "Luminos",
+    "dark": "Întunecat",
     "language": "Limbă",
-    "sectionUpdates": "Actualizări",
-    "autoUpdate": { "label": "Actualizări automate", "desc": "Verifică versiuni noi și propune instalarea" },
-    "checkNow": "Verifică actualizări",
+    "autoUpdate": "Caută singur versiuni noi",
+    "autoUpdateNote": "Tu alegi când se instalează.",
+    "checkNow": "Verifică acum",
     "checking": "Se verifică…",
-    "checkFailed": "Verificarea actualizărilor a eșuat",
-    "upToDateNow": "Ești pe cea mai recentă versiune",
-    "updateReady": "v{{version}} este disponibilă"
-  },
-  "network": {
-    "title": "Rețea",
-    "sectionServer": "Server PeerDesk",
-    "serverUrlLabel": "URL server",
-    "apiKeyLabel": "Cheie API",
-    "apiKeyPlaceholderSaved": "••• cheie salvată — introdu o cheie nouă pentru a o înlocui",
-    "showKey": "Arată",
-    "hideKey": "Ascunde",
-    "pasteConfigLink": "Lipește linkul de configurare",
-    "applyReconnect": "Aplică și reconectează",
-    "unsavedChanges": "Modificări nesalvate",
-    "toastApplied": "Configurație aplicată. Se reconectează…",
-    "toastNoConfigLink": "Niciun link de configurare valid în clipboard",
-    "toastError": "{{message}}",
-    "sectionConnectionStatus": "Stare conexiune",
-    "statusLabel": "Stare",
-    "status": {
-      "pending": "În așteptare",
-      "approved": "Aprobat",
-      "denied": "Refuzat",
-      "standalone": "Conectat (independent)"
-    },
-    "peerIdLabel": "ID peer"
+    "checkFailed": "Serverul nu a putut fi întrebat de versiuni noi.",
+    "version": "Versiunea {{version}}",
+    "upToDate": "Versiunea {{version}}, cea mai nouă",
+    "updateReady": "Versiunea {{version}} e gata",
+    "updateDots": "Actualizează…"
   },
   "access": {
-    "title": "Acces",
-    "sectionAccessMode": "Mod de acces",
-    "modes": {
-      "full": {
-        "label": "Acces complet",
-        "desc": "Utilizatorii de la distanță pot controla complet mașina ta"
-      },
-      "viewOnly": {
-        "label": "Doar vizualizare / cast",
-        "desc": "Utilizatorii de la distanță văd ecranul tău, dar nu îl pot controla"
-      },
-      "noIncoming": {
-        "label": "Fără conexiuni primite",
-        "desc": "Respinge toate cererile de sesiune primite"
-      }
-    },
-    "sectionIncomingRequests": "Cereri primite",
-    "showApprovalDialog": {
-      "label": "Afișează dialogul de aprobare",
-      "desc": "Cere confirmare înainte de a accepta fiecare conexiune"
-    },
-    "lockScreenAfterSession": {
-      "label": "Blochează ecranul după încheierea sesiunii"
-    },
-    "autoDisconnect": {
-      "label": "Deconectare automată la inactivitate",
-      "desc": "Închide sesiunea după inactivitate",
-      "minutes": "{{n}} min"
-    },
-    "sectionUnattendedAccess": "Acces neasistat",
-    "permanentPasswordLabel": "Parolă permanentă",
-    "permanentPasswordPlaceholder": "Cel puțin 8 caractere",
-    "password": {
-      "statusSet": "Este setată o parolă permanentă",
-      "statusGenerated": "Se folosește parola generată, afișată pe ecranul principal",
-      "statusNone": "Nu este setată încă nicio parolă",
-      "desc": "Alege-ți propria parolă pentru conectarea la această mașină. Ea înlocuiește parola generată și nu este afișată niciodată. Dacă generezi o parolă nouă pe ecranul principal, aceasta o înlocuiește din nou.",
-      "newLabel": "Parolă nouă",
-      "confirmLabel": "Repetă parola",
-      "set": "Setează parola",
-      "change": "Schimbă parola",
-      "saving": "Se salvează…",
-      "appliesNow": "Se aplică imediat: parola anterioară nu mai funcționează, iar sesiunea deschisă este deconectată.",
-      "saved": "Parola a fost salvată. De acum conectează-te cu parola nouă.",
-      "serviceIntro": "Serviciul PeerDesk găzduiește această mașină, așa că doar un administrator îi poate schimba parola.",
-      "serviceRun": "Deschide PowerShell ca administrator și rulează:",
-      "serviceAfter": "Parola nouă îți este cerută de două ori; nu este afișată și nu este salvată în altă parte. Serviciul repornește pentru a o aplica.",
-      "copyCommand": "Copiază",
-      "replaceConfirm": {
-        "title": "Înlocuiești parola permanentă?",
-        "message": "O parolă nouă generată înlocuiește parola permanentă pe care ai setat-o. Cine se conectează cu parola permanentă, inclusiv pentru acces neasistat, nu se va mai putea conecta.",
-        "confirm": "Generează o parolă nouă"
-      },
-      "errors": {
-        "password_too_short": "Parola trebuie să aibă cel puțin 8 caractere.",
-        "password_too_long": "Parola este prea lungă (cel mult 72 de octeți; literele cu diacritice contează dublu).",
-        "password_edge_whitespace": "Parola nu trebuie să înceapă sau să se termine cu un spațiu.",
-        "password_control_char": "Parola nu trebuie să conțină tab-uri sau rânduri noi.",
-        "password_mismatch": "Cele două parole nu coincid.",
-        "service_managed": "Serviciul PeerDesk găzduiește această mașină; doar un administrator îi poate schimba parola.",
-        "generic": "Parola nu a putut fi salvată: {{message}}"
-      }
-    }
+    "title": "Ce poate face cine se conectează",
+    "note": "Depinde de parola pe care a folosit-o.",
+    "allow": "Permite",
+    "attended": "Parola temporară",
+    "unattended": "Parola ta",
+    "inUse": "Folosită acum",
+    "youApprove": "Aprobi de fiecare dată",
+    "attendedOpen": "Nu e întrebat nimeni",
+    "unattendedOpen": "Nu trebuie să fie nimeni aici",
+    "input": "Mouse și tastatură",
+    "clipboard": "Clipboard comun",
+    "files": "Fișiere",
+    "sound": "Sunetul acestui PC",
+    "onlyWatch": "În meniul din stânga, accesul e pus pe doar privește, deci nimeni nu poate folosi mouse-ul și tastatura.",
+    "off": "În meniul din stânga, accesul e oprit, deci acum nu se poate conecta nimeni.",
+    "managed": "Serviciul PeerDesk partajează acest PC, deci se ajunge la el și fără nimeni autentificat. Ce pot face vizitatorii hotărăște un administrator.",
+    "lock": "Blochează acest PC la sfârșitul sesiunii",
+    "lockNote": "La câteva secunde după plecare sau după un minut dacă s-a pierdut legătura. Îl deblochează cineva de aici.",
+    "idle": "Deconectează pe cine nu face nimic",
+    "idleNote": "Nu și cât timp poate doar să privească.",
+    "idleAfter": "Deconectează după",
+    "minutes": "{{n}} min"
   },
-  "permissions": {
-    "title": "Permisiuni",
-    "intro": "Ce poate face un utilizator de la distanță depinde de parola cu care s-a conectat. Fiecare profil de mai jos are propriile permisiuni.",
-    "sectionTitle": "Ce pot face utilizatorii de la distanță",
-    "inUse": "În uz acum",
-    "profiles": {
-      "attended": {
-        "name": "Asistat",
-        "when": "Se aplică atunci când cineva se conectează cu parola generată, afișată pe ecranul principal, de obicei o persoană căreia i-ai cerut ajutorul. Accepți fiecare dintre aceste conexiuni."
-      },
-      "unattended": {
-        "name": "Neasistat",
-        "when": "Se aplică atunci când cineva se conectează cu parola permanentă setată la Acces sau la serviciul PeerDesk instalat pe acest calculator."
-      }
+  "password": {
+    "title": "Parola ta",
+    "notSet": "Nesetată. Se folosește parola temporară.",
+    "setOpen": "Setată. Cine o știe intră fără să întrebe.",
+    "setAsks": "Setată. Aprobi fiecare conexiune.",
+    "setDots": "Setează parola…",
+    "changeDots": "Schimbă…",
+    "stop": "Folosește una temporară",
+    "temporaryNow": "Noua parolă temporară e în meniul din stânga.",
+    "byAdministrator": "Setată de un administrator.",
+    "howTo": "Cum se schimbă…",
+    "setTitle": "Setează parola ta",
+    "setIntro": "O alegi tu și nu se afișează niciodată. Înlocuiește parola temporară.",
+    "changeTitle": "Schimbă parola ta",
+    "changeIntro": "Cea veche nu mai merge imediat, iar cine e conectat acum este deconectat.",
+    "new": "Parola nouă",
+    "again": "Scrie-o din nou",
+    "atLeast": "Folosește cel puțin 8 caractere.",
+    "toGo": "Folosește cel puțin 8 caractere. Mai lipsesc: {{n}}.",
+    "typeAgain": "Acum scrie-o din nou.",
+    "match": "Sunt la fel.",
+    "letIn": "Lasă-i să intre fără să întrebe",
+    "letInNote": "Ca să te poți conecta și când nu e nimeni aici să aprobe.",
+    "set": "Setează parola",
+    "change": "Schimbă parola",
+    "saved": "De acum se folosește parola ta.",
+    "service": "Serviciul PeerDesk partajează acest PC, deci doar un administrator îi poate schimba parola.",
+    "serviceRun": "Deschide PowerShell ca administrator și rulează:",
+    "serviceAfter": "Cere parola nouă de două ori, fără să o arate. Serviciul repornește ca să o folosească.",
+    "replace": {
+      "title": "Nu mai folosești parola ta?",
+      "message": "În locul ei vine o parolă temporară nouă. Cine se conectează cu parola ta nu va mai putea, nici când nu e nimeni aici.",
+      "confirm": "Folosește una temporară",
+      "messageBoth": "Va merge doar o parolă temporară. Cine se conectează cu parola ta nu va mai putea, nici când nu e nimeni aici."
     },
-    "accessModeNote": "Modul de acces de la Acces se aplică ambelor profiluri: Doar vizualizare / cast dezactivează tastatura și mouse-ul în fiecare.",
-    "items": {
-      "keyboardMouse": { "label": "Control tastatură și mouse", "desc": "Necesită și modul Acces complet" },
-      "clipboard": { "label": "Sincronizare clipboard", "desc": "Textul copiat pe oricare parte poate fi lipit pe cealaltă" },
-      "fileTransfer": { "label": "Transfer de fișiere" },
-      "audio": { "label": "Transmisie audio", "desc": "Sunetul redat de acest calculator, trimis persoanei conectate. Oprit până îl pornești." },
-      "terminal": { "label": "Acces terminal", "desc": "Se aplică gazdelor fără ecran de partajat" },
-      "remoteRestart": { "label": "Repornire la distanță" },
-      "blockUserInput": {
-        "label": "Blochează intrările utilizatorului în timpul sesiunii",
-        "desc": "Gazda nu poate interacționa cât timp este conectată"
-      }
-    }
+    "errors": {
+      "password_too_short": "Folosește cel puțin 8 caractere.",
+      "password_too_long": "Prea lungă: cel mult 72 de octeți, iar literele cu diacritice contează dublu.",
+      "password_edge_whitespace": "Nu poate începe sau se termina cu un spațiu.",
+      "password_control_char": "Nu poate conține tab-uri sau rânduri noi.",
+      "password_mismatch": "Cele două nu sunt la fel.",
+      "service_managed": "Serviciul PeerDesk partajează acest PC; doar un administrator îi poate schimba parola.",
+      "generic": "Parola nu a putut fi salvată: {{message}}"
+    },
+    "stopOwn": "Nu o mai folosi",
+    "setIntroBoth": "O alegi tu și nu se afișează niciodată. Parola temporară merge în continuare, alături de ea."
   },
-  "display": {
-    "title": "Afișare",
-    "imageQuality": {
-      "label": "Calitatea imaginii",
-      "best": "Calitate maximă",
-      "balanced": "Echilibrat",
-      "performance": "Performanță maximă"
-    },
-    "codec": {
-      "label": "Codec implicit",
-      "auto": "Automat",
-      "h264": "H264",
-      "vp9": "VP9",
-      "av1": "AV1"
-    },
-    "viewMode": {
-      "label": "Mod de vizualizare",
-      "fit": "Scalează pentru încadrare",
-      "original": "Dimensiune originală",
-      "stretch": "Întinde"
-    },
-    "toolbarPosition": {
-      "label": "Poziția barei din sesiune",
-      "top": "Sus",
-      "left": "Stânga",
-      "bottom": "Jos",
-      "right": "Dreapta"
-    },
-    "showRemoteCursor": "Arată cursorul meu vizualizatorului",
-    "hardwareAcceleration": "Accelerare hardware"
+  "sessions": {
+    "picture": "Imagine",
+    "pictureNote": "Cu ce începe o sesiune. O poți schimba în timpul ei.",
+    "cmdAsCtrl": "Folosește ⌘ ca Ctrl pe Windows și Linux",
+    "fullScreen": "Deschide sesiunile pe tot ecranul",
+    "sound": "Redă sunetul celeilalte mașini",
+    "soundNote": "Dacă mașina aceea îl trimite.",
+    "clipboard": "Clipboard comun",
+    "clipboardNote": "Ce copiezi pe o mașină se poate lipi pe cealaltă."
   },
   "account": {
-    "title": "Mașina mea",
-    "sectionDeviceInfo": "Informații mașină",
-    "peerIdLabel": "ID peer",
-    "copy": "Copiază",
-    "platformLabel": "Platformă",
-    "platformUnknown": "Necunoscut",
-    "agentVersionLabel": "Versiune agent",
-    "sectionPassword": "Parolă",
-    "generatePassword": "Generează parolă nouă",
-    "newPasswordHint": "Parolă nouă — copiaz-o acum:",
-    "copyAndClose": "Copiază și închide"
+    "signedInTo": "autentificat pe {{host}}",
+    "signOut": "Deconectare",
+    "signedOut": "Neautentificat",
+    "signedOutNote": "Cu un cont îți vezi mașinile după nume.",
+    "signIn": "Autentificare",
+    "server": "Server",
+    "serverNote": "Unde e înregistrat acest PC și unde e contul tău.",
+    "serverManaged": "Pe acesta îl folosește serviciul PeerDesk. Îl setează un administrator.",
+    "address": "Adresă",
+    "apiKey": "Cheie API",
+    "keySaved": "Salvată. Scrie una nouă ca să o înlocuiești",
+    "keyNone": "Niciuna",
+    "showKey": "Arată cheia",
+    "pasteLink": "Lipește linkul de configurare",
+    "save": "Salvează și reconectează",
+    "unsaved": "Încă nesalvat",
+    "applied": "Salvat. Se reconectează…",
+    "applyFailed": "Setările serverului nu au putut fi salvate",
+    "noLink": "În clipboard nu e un link de configurare",
+    "clipboardFailed": "Clipboardul nu a putut fi citit"
+  },
+  "advanced": {
+    "here": "Conexiuni la acest PC",
+    "ask": "Întreabă-mă întâi",
+    "askNote": "Nu intră nimeni până nu aprobă cineva de aici.",
+    "terminal": "Linie de comandă",
+    "terminalNote": "Doar pe mașini fără ecran.",
+    "hostBar": "Arată cine e conectat",
+    "hostBarNote": "O bară mică deasupra, cât timp e cineva aici.",
+    "cursor": "Arată-le mouse-ul acestui PC",
+    "cursorNote": "Contează de la următoarea pornire PeerDesk.",
+    "there": "Sesiunile pe care le deschizi",
+    "size": "Mărimea imaginii",
+    "fit": "Cât fereastra",
+    "original": "Originală",
+    "stretch": "Întinsă",
+    "bar": "Bara sesiunii",
+    "top": "Sus",
+    "left": "Stânga",
+    "bottom": "Jos",
+    "right": "Dreapta",
+    "codec": "Format video",
+    "auto": "Automat",
+    "codecNote": "Automat alege AV1 când ambele calculatoare fac față, pentru text mai clar, altfel H.264.",
+    "hardware": "Accelerare hardware",
+    "notYet": "Nu e disponibilă încă",
+    "machine": "Această mașină",
+    "id": "ID",
+    "onServer": "Pe server",
+    "system": "Sistem",
+    "version": "Versiune",
+    "state": {
+      "pending": "Așteaptă aprobarea",
+      "approved": "Aprobată",
+      "denied": "Respinsă",
+      "standalone": "Conectată fără cont"
+    },
+    "barSideways": "Butoanele sesiunii cu telefonul pe lat"
   }
 }

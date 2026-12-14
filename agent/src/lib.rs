@@ -15,11 +15,14 @@ pub mod input;
 pub mod permissions;
 pub mod logging;
 pub mod machine;
+pub mod macos;
 pub mod mode;
 pub mod password;
 pub mod quality;
 pub mod service;
 pub mod session_gate;
+pub mod session_rules;
+pub mod history;
 pub mod signaling;
 pub mod terminal;
 pub mod update;
@@ -27,6 +30,8 @@ pub mod webrtc_peer;
 pub mod winservice;
 
 use anyhow::Result;
+use permissions::PasswordKind;
+use session_gate::LetIn;
 use tracing::info;
 
 pub use config::Config;
@@ -37,10 +42,27 @@ pub use config::Config;
 pub struct ApprovalRequest {
     pub viewer_id: String,
     pub remote_ip: String,
+    /// The account's name, when the viewer is signed in.
+    pub viewer_name: Option<String>,
     /// The permission profile the session will run under if accepted, so the
     /// host can see what they are agreeing to.
     pub profile: crate::config::PermissionProfile,
-    pub reply: tokio::sync::oneshot::Sender<bool>,
+    pub reply: tokio::sync::oneshot::Sender<Decision>,
+}
+
+/// What this machine answers to a connection request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Allow,
+    /// Let in because nobody is asked on this machine.
+    Automatic,
+    /// Let in with the mouse and keyboard held back, until given.
+    WatchOnly,
+    Decline,
+    /// Nobody here answered in time.
+    Unanswered,
+    /// The settings let nobody in, so nobody was asked.
+    AccessOff,
 }
 
 /// Who is hosting. `ServiceHelper` is the SYSTEM process the Windows service
@@ -53,8 +75,38 @@ pub enum HostMode {
     ServiceHelper,
 }
 
+/// Where this machine stands with the server's administrator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Registration {
+    /// Not answered yet, or the server was unreachable when registering.
+    #[default]
+    Unknown,
+    Approved,
+    /// Registered, and not hosting until an administrator approves it.
+    Pending,
+    /// Rejected; the agent stops.
+    Denied,
+}
+
+fn report_registration(
+    tx: &Option<tokio::sync::watch::Sender<Registration>>,
+    approval_status: &str,
+) {
+    let Some(tx) = tx else { return };
+    tx.send_replace(match approval_status {
+        "approved" => Registration::Approved,
+        "pending" => Registration::Pending,
+        "denied" => Registration::Denied,
+        _ => Registration::Unknown,
+    });
+}
+
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
+    /// Told what the server says about this machine when it registers, and when
+    /// that changes while waiting for approval. The desktop window shows it; an
+    /// agent with no window leaves it `None`.
+    pub registration_tx: Option<tokio::sync::watch::Sender<Registration>>,
     pub password: String,
     /// Single server URL — signaling WS and API REST are derived from this.
     pub server_url: Option<String>,
@@ -62,8 +114,6 @@ pub struct AgentConfig {
     pub display_index: usize,
     /// Where config and settings are stored.
     pub location: crate::config::ConfigLocation,
-    /// If true, input injection disabled (view-only/cast mode).
-    pub cast_only: bool,
     /// When set, each incoming connection is sent here for an attended
     /// accept/reject decision instead of being auto-approved. None (CLI agent)
     /// keeps the legacy auto-approve behavior.
@@ -75,11 +125,16 @@ pub struct AgentConfig {
     /// the next connection without restarting the agent and without cutting
     /// the session in progress.
     pub permissions: tokio::sync::watch::Receiver<crate::permissions::Profiles>,
-    /// The kind of password this run admits viewers with; it selects each
-    /// session's profile (`permissions::select_profile`). Fixed for the run:
-    /// signaling checks viewers against the password the agent registered at
-    /// start, and the desktop restarts the agent whenever the password changes.
+    /// The kind of this run's main password; it selects the profile of whoever
+    /// uses it (`permissions::select_profile`). Fixed for the run: signaling
+    /// checks viewers against what the agent registered at start, and the
+    /// desktop restarts the agent whenever a password changes.
     pub password_kind: crate::permissions::PasswordKind,
+    /// A generated password that works beside the main one. `None`: there is
+    /// only the main one.
+    pub temporary: Option<crate::permissions::Credentials>,
+    /// Told whether the server takes a second password at all.
+    pub temporary_works: Option<tokio::sync::watch::Sender<bool>>,
     /// `ServiceHelper` additionally publishes `status.json` in the machine dir.
     pub host_mode: HostMode,
     /// Run the auto-update loop and restart into the new binary after a swap.
@@ -87,11 +142,15 @@ pub struct AgentConfig {
     /// session helper (the service owns updates) and the desktop app (the
     /// Tauri updater owns it).
     pub self_update: bool,
+    /// The live session: who is on this machine, and what the person at it
+    /// decides about them. Shared with the window that shows it.
+    pub sessions: std::sync::Arc<session_gate::SessionGate>,
 }
 
 impl Default for AgentConfig {
     fn default() -> Self {
         Self {
+            registration_tx: None,
             password: std::env::var("PEERDESK_PASSWORD").unwrap_or_else(|_| "changeme".into()),
             server_url: std::env::var("PEERDESK_SERVER").ok(),
             api_key: std::env::var("API_KEY").ok().filter(|s| !s.is_empty()),
@@ -100,13 +159,15 @@ impl Default for AgentConfig {
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0),
             location: crate::config::ConfigLocation::default(),
-            cast_only: false,
             approval_tx: None,
             show_remote_cursor: true,
             permissions: crate::permissions::fixed(crate::permissions::Profiles::default()),
             password_kind: crate::permissions::PasswordKind::default(),
+            temporary: None,
+            temporary_works: None,
             host_mode: HostMode::User,
             self_update: false,
+            sessions: Default::default(),
         }
     }
 }
@@ -127,6 +188,8 @@ fn session_announcements(
     session_mode: crate::mode::SessionMode,
     permissions: crate::permissions::Permissions,
     profile: crate::config::PermissionProfile,
+    ctrl_alt_del: bool,
+    paused: bool,
 ) -> Vec<signaling::SignalingMessage> {
     vec![
         signaling::SignalingMessage::SessionMode {
@@ -136,22 +199,197 @@ fn session_announcements(
                 "terminal".to_string()
             },
         },
-        signaling::SignalingMessage::Capabilities {
-            input: permissions.input,
-            file_transfer: permissions.file_transfer,
-            terminal: permissions.terminal,
-            profile,
-            clipboard: permissions.clipboard,
-            audio: permissions.audio,
-        },
+        capabilities(permissions, profile, ctrl_alt_del, paused),
     ]
+}
+
+/// `paused`: someone here holds the mouse and keyboard back for now.
+fn capabilities(
+    permissions: crate::permissions::Permissions,
+    profile: crate::config::PermissionProfile,
+    ctrl_alt_del: bool,
+    paused: bool,
+) -> signaling::SignalingMessage {
+    signaling::SignalingMessage::Capabilities {
+        input: permissions.input && !paused,
+        file_transfer: permissions.file_transfer,
+        terminal: permissions.terminal,
+        profile,
+        clipboard: permissions.clipboard,
+        audio: permissions.audio,
+        ctrl_alt_del,
+        own_pointer: permissions.input,
+        os: Some(std::env::consts::OS.to_string()),
+    }
+}
+
+/// How long the goodbye gets to leave before the connection closes.
+const END_FLUSH: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Carries out what the person at this machine decides about one session: end
+/// it, or hold its mouse and keyboard back. On its own, because the main loop
+/// may be waiting for an answer about somebody else.
+async fn follow_host(
+    peer: std::sync::Weak<webrtc_peer::PeerConnection>,
+    gate: std::sync::Arc<session_gate::SessionGate>,
+    input: tokio::sync::mpsc::Sender<input::InputEvent>,
+    mut told_paused: bool,
+    capabilities: impl Fn(bool) -> signaling::SignalingMessage,
+) {
+    let Some(generation) = peer.upgrade().map(|p| p.generation) else { return };
+    let mut visitor = gate.visitor();
+    // Whatever was decided before this task got to run.
+    visitor.mark_changed();
+    let mut end = gate.end_requests();
+    loop {
+        tokio::select! {
+            asked = async { end.wait_for(|g| *g == generation).await.is_ok() } => {
+                if !asked {
+                    return;
+                }
+                let Some(peer) = peer.upgrade() else { return };
+                let idle = gate.ended_for_idleness();
+                info!(idle, "the session was ended at this machine");
+                peer.tell_viewer(signaling::SignalingMessage::SessionEnded { idle }).await;
+                tokio::time::sleep(END_FLUSH).await;
+                if let Err(e) = peer.close().await {
+                    tracing::warn!("closing the ended session: {e:#}");
+                }
+                return;
+            }
+            changed = visitor.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let paused = visitor.borrow_and_update().as_ref().map(|v| v.paused);
+                let Some(peer) = peer.upgrade() else { return };
+                let Some(paused) = paused.filter(|p| *p != told_paused) else { continue };
+                told_paused = paused;
+                info!("mouse and keyboard {}", if paused { "taken back" } else { "given to the viewer" });
+                if paused {
+                    // Twice: an event read just before the pause may still be
+                    // on its way in, and a key it holds would stay held.
+                    let _ = input.send(input::InputEvent::ReleaseAll).await;
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    let _ = input.send(input::InputEvent::ReleaseAll).await;
+                }
+                peer.tell_viewer(capabilities(paused)).await;
+            }
+        }
+    }
+}
+
+/// Whether a viewer's Ctrl+Alt+Delete does anything on this host. Windows
+/// takes it only from the service, and macOS has no such combination.
+fn takes_ctrl_alt_del(host_mode: HostMode) -> bool {
+    if cfg!(windows) {
+        host_mode == HostMode::ServiceHelper
+    } else {
+        !cfg!(target_os = "macos")
+    }
+}
+
+/// The servers that help two machines on different networks find each other,
+/// and carry the session when they cannot reach one another. Without the relay
+/// such a session connects to nothing: an empty window on the other side.
+struct Relay {
+    api: Option<(String, String)>,
+    servers: Vec<webrtc::ice_transport::ice_server::RTCIceServer>,
+    /// When the server last gave them. Its relay password is good for an hour,
+    /// and this program runs for weeks.
+    since: Option<std::time::Instant>,
+}
+
+impl Relay {
+    const GOOD_FOR: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+    /// Someone is waiting for a picture meanwhile.
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
+
+    /// A public STUN server until ours answers, and for a host without an
+    /// account.
+    fn new(url: Option<String>, key: Option<String>) -> Self {
+        Self {
+            api: url.zip(key),
+            servers: vec![webrtc::ice_transport::ice_server::RTCIceServer {
+                urls: vec!["stun:stun.l.google.com:19302".to_owned()],
+                ..Default::default()
+            }],
+            since: None,
+        }
+    }
+
+    fn is_stale(&self) -> bool {
+        self.since.is_none_or(|at| at.elapsed() >= Self::GOOD_FOR)
+    }
+
+    /// Asks again when what we have is missing or about to run out. If the
+    /// server does not answer, what we have stays.
+    async fn refresh(&mut self) {
+        let Some((url, key)) = self.api.as_ref().filter(|_| self.is_stale()) else { return };
+        match tokio::time::timeout(Self::PATIENCE, api_client::fetch_turn_credentials(url, key)).await {
+            Ok(Ok(t)) => {
+                let servers = relay_servers(t.urls, t.username, t.credential);
+                if !servers.is_empty() {
+                    info!("Using TURN/STUN ICE config from server");
+                    self.servers = servers;
+                    self.since = Some(std::time::Instant::now());
+                }
+            }
+            Ok(Err(e)) => tracing::warn!("TURN credentials unavailable: {}", e),
+            Err(_) => tracing::warn!("TURN credentials unavailable: the server did not answer in time"),
+        }
+    }
+}
+
+fn relay_servers(
+    urls: Vec<String>,
+    username: String,
+    credential: String,
+) -> Vec<webrtc::ice_transport::ice_server::RTCIceServer> {
+    use webrtc::ice_transport::{
+        ice_credential_type::RTCIceCredentialType, ice_server::RTCIceServer,
+    };
+    let of = |scheme: &str| urls.iter().filter(|u| u.starts_with(scheme)).cloned().collect::<Vec<_>>();
+    let (stun, turn) = (of("stun:"), of("turn:"));
+    let mut servers = Vec::new();
+    if !stun.is_empty() {
+        servers.push(RTCIceServer { urls: stun, ..Default::default() });
+    }
+    if !turn.is_empty() {
+        // credential_type MUST be Password: webrtc-rs rejects a TURN server
+        // with the default (Unspecified) one as ErrTurnCredentials.
+        servers.push(RTCIceServer {
+            urls: turn,
+            username,
+            credential,
+            credential_type: RTCIceCredentialType::Password,
+        });
+    }
+    servers
+}
+
+/// Which password the viewer the server just linked used. Someone else may
+/// have been let in meanwhile; then, with two passwords, the one that allows
+/// less is assumed.
+fn password_of(
+    admitted: Option<(String, PasswordKind)>,
+    viewer_id: &str,
+    main: PasswordKind,
+    has_temporary: bool,
+) -> PasswordKind {
+    match admitted {
+        Some((id, used)) if id == viewer_id => used,
+        _ if has_temporary => PasswordKind::Generated,
+        _ => main,
+    }
 }
 
 /// The profile one session runs under, and what that profile permits.
 ///
 /// Pure, so the per-session selection is testable without a signaling server:
-/// the Offer handler passes the host's current profiles and this run's
-/// password kind, and everything the session does is gated on the result.
+/// the Offer handler passes the host's current profiles and the kind of the
+/// password its viewer used, and everything the session does is gated on the
+/// result.
 fn session_grant(
     profiles: &crate::permissions::Profiles,
     password: crate::permissions::PasswordKind,
@@ -166,6 +404,7 @@ fn session_grant(
 /// session (headless host, or the headless build) has no display to own one.
 /// Host audio likewise belongs to a GUI session, and only to a build that can
 /// capture it (`audio::SUPPORTED`: Linux and Windows with `gui-capture`).
+/// The mouse and keyboard need macOS to allow them (`macos::can_control`).
 /// Narrowing here — once, before anything is announced or wired — keeps the
 /// announcement, the audio track, the data-channel gate and the workers in
 /// agreement.
@@ -173,20 +412,22 @@ fn session_permissions(
     session_mode: crate::mode::SessionMode,
     host: crate::permissions::Permissions,
 ) -> crate::permissions::Permissions {
-    narrow_permissions(session_mode, host, crate::audio::SUPPORTED)
+    narrow_permissions(session_mode, host, crate::audio::SUPPORTED, crate::macos::can_control())
 }
 
-/// [`session_permissions`] with the build's audio support as a parameter, so
-/// both answers are testable on any build.
+/// [`session_permissions`] with the answers of the build and of the system as
+/// parameters, so all of them are testable on any build.
 fn narrow_permissions(
     session_mode: crate::mode::SessionMode,
     host: crate::permissions::Permissions,
     audio_supported: bool,
+    can_control: bool,
 ) -> crate::permissions::Permissions {
     let gui = session_mode == crate::mode::SessionMode::Gui;
     crate::permissions::Permissions {
         clipboard: host.clipboard && gui,
         audio: host.audio && gui && audio_supported,
+        input: host.input && can_control,
         ..host
     }
 }
@@ -194,8 +435,13 @@ fn narrow_permissions(
 /// Write the public status file and re-open it to Users (the tmp+rename in
 /// `write_status` leaves the new file with the dir's SY/BA-only ACL). Status
 /// is informational: failures are logged, never fatal.
-fn publish_status(dir: &std::path::Path, cfg: &Config, connected: bool, viewer_active: bool) {
-    let status = crate::machine::status_for(cfg, connected, viewer_active);
+fn publish_status(
+    dir: &std::path::Path,
+    cfg: &Config,
+    connected: bool,
+    visitor: Option<session_gate::Visitor>,
+) {
+    let status = crate::machine::status_for(cfg, connected, visitor);
     if let Err(e) = crate::machine::write_status(dir, &status) {
         tracing::warn!("failed to write status.json: {}", e);
         return;
@@ -315,6 +561,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         agent_cfg.api_key.as_deref(),
     )?;
     info!("PeerDesk agent — peer_id={}", cfg.peer_id);
+    macos::log_access();
 
     // Service helper: where status.json lives (the machine dir), published
     // now as "not connected" and updated on every signaling transition.
@@ -324,7 +571,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         (HostMode::User, _) => None,
     };
     if let Some(dir) = &status_dir {
-        publish_status(dir, &cfg, false, false);
+        publish_status(dir, &cfg, false, None);
     }
 
     let signaling_url = cfg.signaling_url();
@@ -406,6 +653,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     machine.id, machine.approval_status
                 );
 
+                report_registration(&agent_cfg.registration_tx, &machine.approval_status);
                 if machine.approval_status == "pending" {
                     info!("Waiting for admin approval (polling every 30s)...");
                     println!("⏳ Pending approval — approve this machine in your dashboard.");
@@ -413,11 +661,13 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                         tokio::time::sleep(tokio::time::Duration::from_secs(30)).await;
                         match api_client::check_approval_status(url, key, &cfg.peer_id).await {
                             Ok(s) if s == "approved" => {
+                                report_registration(&agent_cfg.registration_tx, &s);
                                 info!("Machine approved — starting agent");
                                 println!("✓ Approved!");
                                 break;
                             }
                             Ok(s) if s == "denied" => {
+                                report_registration(&agent_cfg.registration_tx, &s);
                                 return Err(anyhow::anyhow!(
                                     "Machine denied by admin. Contact your administrator."
                                 ));
@@ -499,64 +749,8 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
 
     info!("Waiting for connections...");
 
-    // ICE servers for NAT traversal. Fetch TURN (relay) + STUN config from the
-    // server so peers on different networks can exchange media; without a relay
-    // the connection establishes (signaling/DTLS) but no video flows — a black
-    // screen on the viewer. Fall back to public STUN when running standalone or
-    // if the server has no TURN configured.
-    let ice_servers = {
-        use webrtc::ice_transport::ice_server::RTCIceServer;
-        let mut servers = vec![RTCIceServer {
-            urls: vec!["stun:stun.l.google.com:19302".to_owned()],
-            ..Default::default()
-        }];
-        if let (Some(url), Some(key)) = (api_url.clone(), effective_key.clone()) {
-            match api_client::fetch_turn_credentials(&url, &key).await {
-                Ok(t) => {
-                    let stun: Vec<String> = t
-                        .urls
-                        .iter()
-                        .filter(|u| u.starts_with("stun:"))
-                        .cloned()
-                        .collect();
-                    let turn: Vec<String> = t
-                        .urls
-                        .iter()
-                        .filter(|u| u.starts_with("turn:"))
-                        .cloned()
-                        .collect();
-                    let mut s = Vec::new();
-                    if !stun.is_empty() {
-                        s.push(RTCIceServer {
-                            urls: stun,
-                            ..Default::default()
-                        });
-                    }
-                    if !turn.is_empty() {
-                        // credential_type MUST be Password: webrtc-rs rejects a
-                        // TURN server with the default (Unspecified) credential
-                        // type as ErrTurnCredentials ("invalid turn server
-                        // credentials"), which would stop the agent on startup.
-                        s.push(RTCIceServer {
-                            urls: turn,
-                            username: t.username,
-                            credential: t.credential,
-                            credential_type:
-                                webrtc::ice_transport::ice_credential_type::RTCIceCredentialType::Password,
-                        });
-                    }
-                    if !s.is_empty() {
-                        servers = s;
-                        info!("Using TURN/STUN ICE config from server");
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!("TURN credentials unavailable, using STUN only: {}", e)
-                }
-            }
-        }
-        servers
-    };
+    let mut relay = Relay::new(api_url.clone(), effective_key.clone());
+    relay.refresh().await;
 
     let (quality_tx, quality_rx) =
         tokio::sync::watch::channel(crate::quality::QualitySettings::default());
@@ -628,22 +822,19 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         }
 
         // enigo (input injection) is !Send on macOS, so run on a dedicated OS thread.
-        if agent_cfg.cast_only {
-            drop(input_rx);
-            drop(bounds_rx);
-            tracing::info!("Cast-only mode: input injection disabled");
-        } else {
-            let input_secure = capture_secure_desktop;
-            std::thread::spawn(move || {
-                let rt = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .expect("input runtime");
-                if let Err(e) = rt.block_on(input::run(input_rx, bounds_rx, input_secure)) {
-                    tracing::warn!("Input error: {}", e);
-                }
-            });
-        }
+        // Whether a session may use it is decided per session (`permissions.input`):
+        // the setting can change while this runs.
+        let input_secure = capture_secure_desktop;
+        let input_gate = std::sync::Arc::clone(&agent_cfg.sessions);
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("input runtime");
+            if let Err(e) = rt.block_on(input::run(input_rx, bounds_rx, input_secure, input_gate)) {
+                tracing::warn!("Input error: {}", e);
+            }
+        });
     }
 
     // In terminal mode the agent serves a shell over a data channel instead of
@@ -658,13 +849,29 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
 
     let peer_id = cfg.peer_id.clone();
     let permissions_rx = agent_cfg.permissions.clone();
-    let pw_hash = cfg.password_hash.clone();
-    let hmac_key = cfg.hmac_key.clone().unwrap_or_default();
+    let host = signaling::Host {
+        peer_id,
+        password: crate::permissions::Credentials {
+            password_hash: cfg.password_hash.clone(),
+            hmac_key: cfg.hmac_key.clone().unwrap_or_default(),
+        },
+        temporary: agent_cfg.temporary.clone(),
+        temporary_works: agent_cfg.temporary_works.clone(),
+    };
     let sig_url = signaling_url;
 
     // True while a viewer's peer connection is up (set by every session's
     // PeerConnection). The updater never swaps the binary while it is set.
-    let session_active = std::sync::Arc::new(session_gate::SessionGate::default());
+    let session_active = std::sync::Arc::clone(&agent_cfg.sessions);
+    if let Some(dir) = config_path.parent() {
+        session_active.keep_history(history::History::new(dir, status_dir.is_some()));
+    }
+    // The app of a service-hosted machine is another process: it asks through
+    // Windows events.
+    #[cfg(windows)]
+    if agent_cfg.host_mode == HostMode::ServiceHelper {
+        winservice::host_events::spawn_listener(std::sync::Arc::clone(&session_active));
+    }
     // Whatever way this run ends, no session outlives it.
     let _session_reset = SessionFlagReset(std::sync::Arc::clone(&session_active));
 
@@ -699,13 +906,9 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     let connected_tx = if let Some(dir) = status_dir {
         let (tx, mut rx) = tokio::sync::watch::channel(false);
         let status_cfg = cfg.clone();
-        let viewer_flag = std::sync::Arc::clone(&session_active);
+        let mut visitor = session_active.visitor();
         let h = tokio::spawn(async move {
             let mut up = false;
-            let mut viewer = false;
-            // viewer_active is polled: status.json follows it within ~1 s.
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
-            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     changed = rx.changed() => {
@@ -715,17 +918,13 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                         up = *rx.borrow_and_update();
                         info!("signaling {}", if up { "connected" } else { "disconnected" });
                     }
-                    _ = tick.tick() => {
-                        if viewer_flag.is_active() == viewer {
-                            continue;
-                        }
-                    }
+                    _ = visitor.changed() => {}
                 }
-                viewer = viewer_flag.is_active();
-                publish_status(&dir, &status_cfg, up, viewer);
+                let now = visitor.borrow_and_update().clone();
+                publish_status(&dir, &status_cfg, up, now);
             }
             // Signaling ended (its sender is gone): never leave `connected:true`.
-            publish_status(&dir, &status_cfg, false, false);
+            publish_status(&dir, &status_cfg, false, None);
         });
         task_handles.push(h.abort_handle());
         Some(tx)
@@ -737,9 +936,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     let sig_handle = tokio::spawn(async move {
         if let Err(e) = signaling::run(
             &sig_url,
-            &peer_id,
-            &pw_hash,
-            &hmac_key,
+            host,
             from_sig_tx,
             to_sig_rx,
             connected_tx,
@@ -753,8 +950,13 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
 
     // The current viewer session's peer connection + the task forwarding its
     // outbound Answer/ICE to signaling. Both are replaced on each new Offer.
-    let mut peer: Option<webrtc_peer::PeerConnection> = None;
+    let mut peer: Option<std::sync::Arc<webrtc_peer::PeerConnection>> = None;
     let mut fwd_abort: Option<tokio::task::AbortHandle> = None;
+    let mut host_abort: Option<tokio::task::AbortHandle> = None;
+    // Which password the one let in last used, and the one a connection now
+    // would come from.
+    let mut admitted: Option<(String, PasswordKind)> = None;
+    let mut visitor_password = agent_cfg.password_kind;
     // This session's shell, in terminal mode. Dropping it ends that shell, so it
     // is replaced on each Offer alongside the peer connection.
     let mut terminal_bridge: Option<crate::terminal::TerminalBridge> = None;
@@ -776,15 +978,31 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
             Some(signaling::SignalingMessage::ViewerPending {
                 viewer_id,
                 remote_ip,
+                viewer_name,
+                resumes,
+                password_kind,
             }) => {
+                let used = password_kind.unwrap_or(agent_cfg.password_kind);
+                // The viewer's program did not hear that its session was ended
+                // here, and is bringing it back.
+                if resumes.is_some_and(|id| session_active.was_ended(&id)) {
+                    info!("Viewer {viewer_id} resumes a session that was ended here; refused");
+                    let _ = to_sig_tx.send(signaling::SignalingMessage::Deny { viewer_id }).await;
+                    continue;
+                }
+                let who = session_gate::Who {
+                    remote_ip: remote_ip.clone(),
+                    name: viewer_name.clone().filter(|n| !n.trim().is_empty()),
+                };
                 // Attended approval: ask the host UI to accept/reject. With no
                 // approval channel (CLI agent) fall back to auto-approve.
-                let approved = if let Some(tx) = &approval_tx {
+                let decision = if let Some(tx) = &approval_tx {
                     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
                     let req = ApprovalRequest {
                         viewer_id: viewer_id.clone(),
                         remote_ip: remote_ip.clone(),
-                        profile: crate::permissions::select_profile(agent_cfg.password_kind),
+                        viewer_name: who.name.clone(),
+                        profile: crate::permissions::select_profile(used),
                         reply: reply_tx,
                     };
                     tracing::info!(
@@ -802,21 +1020,35 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                             Ok(Ok(decision)) => decision,
                             _ => {
                                 tracing::info!("No host decision within 60s — rejecting");
-                                false
+                                Decision::Unanswered
                             }
                         }
                     } else {
-                        false
+                        Decision::Unanswered
                     }
                 } else {
                     tracing::info!(viewer_id = %viewer_id, "Auto-approving (no host UI)");
-                    true
+                    Decision::Automatic
                 };
 
-                let msg = if approved {
-                    signaling::SignalingMessage::Approve { viewer_id }
-                } else {
-                    signaling::SignalingMessage::Deny { viewer_id }
+                let answer = match decision {
+                    Decision::Allow => Ok(LetIn::Asked { watch_only: false }),
+                    Decision::WatchOnly => Ok(LetIn::Asked { watch_only: true }),
+                    Decision::Automatic => Ok(LetIn::Automatic),
+                    Decision::Decline => Err(history::Outcome::Declined),
+                    Decision::Unanswered => Err(history::Outcome::Unanswered),
+                    Decision::AccessOff => Err(history::Outcome::AccessOff),
+                };
+                let msg = match answer {
+                    Ok(how) => {
+                        session_active.let_in(viewer_id.clone(), who, how);
+                        admitted = Some((viewer_id.clone(), used));
+                        signaling::SignalingMessage::Approve { viewer_id }
+                    }
+                    Err(outcome) => {
+                        session_active.refused(who, outcome);
+                        signaling::SignalingMessage::Deny { viewer_id }
+                    }
                 };
                 if let Err(e) = to_sig_tx.send(msg).await {
                     tracing::warn!("Failed to send approval decision: {}", e);
@@ -824,6 +1056,10 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
             }
             Some(signaling::SignalingMessage::ViewerJoined { viewer_id }) => {
                 info!("Viewer {} joined — waiting for WebRTC offer", viewer_id);
+                session_active.joined(&viewer_id);
+                visitor_password = password_of(
+                    admitted.take(), &viewer_id, agent_cfg.password_kind, agent_cfg.temporary.is_some(),
+                );
                 if session_mode == crate::mode::SessionMode::Gui {
                     let displays = capture::list_displays();
                     let msg = signaling::SignalingMessage::DisplayList { displays };
@@ -831,15 +1067,20 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                 }
             }
             Some(signaling::SignalingMessage::Offer { sdp }) => {
+                if !session_active.may_begin() {
+                    tracing::warn!("offer for a session that was ended here; ignored");
+                    continue;
+                }
                 info!("Got offer — creating a fresh peer connection for this session");
+                relay.refresh().await;
                 // Read the host's permissions ONCE, before anything is announced,
                 // started or wired, so every part of this session agrees with
                 // itself even if the host flips a toggle while it is being set up.
-                // The profile is the one this run's password selects; every
+                // The profile is the one the password they used selects; every
                 // gate below (data-channel labels, the shell, the announcement)
                 // takes this one value, narrowed to what this session can serve.
                 let (session_profile, granted) =
-                    session_grant(&permissions_rx.borrow(), agent_cfg.password_kind);
+                    session_grant(&permissions_rx.borrow(), visitor_password);
                 let session_permissions = session_permissions(session_mode, granted);
                 info!(
                     profile = ?session_profile,
@@ -850,12 +1091,21 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     audio = session_permissions.audio,
                     "session permissions"
                 );
+                macos::log_access();
                 // Announce the session mode so the viewer renders the right surface
                 // (screen vs terminal), and what this host permits so it never
-                // draws a control the agent will refuse. The attended-approval flow
-                // never delivers a ViewerJoined to the agent, so the Offer (which
-                // always arrives) is the reliable point to publish session metadata.
-                for msg in session_announcements(session_mode, session_permissions, session_profile) {
+                // draws a control the agent will refuse. Every connection starts with
+                // an Offer, a reconnect on the same link included, so this is the
+                // point to publish session metadata.
+                let ctrl_alt_del = takes_ctrl_alt_del(agent_cfg.host_mode);
+                let starts_paused = session_active.starts_paused();
+                for msg in session_announcements(
+                    session_mode,
+                    session_permissions,
+                    session_profile,
+                    ctrl_alt_del,
+                    starts_paused,
+                ) {
                     let _ = to_sig_tx.send(msg).await;
                 }
                 if session_mode == crate::mode::SessionMode::Gui {
@@ -864,11 +1114,17 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                         .send(signaling::SignalingMessage::DisplayList { displays })
                         .await;
                 }
+                // This viewer says for itself whether it has a pointer of its own.
+                if session_mode == crate::mode::SessionMode::Gui {
+                    let _ = input_tx.try_send(input::InputEvent::OwnPointer(false));
+                }
                 // Tear down any previous session so a reconnecting viewer doesn't
                 // land on a stale PeerConnection (whose DTLS can't renegotiate).
+                if let Some(h) = host_abort.take() {
+                    h.abort();
+                }
                 if let Some(old) = peer.take() {
                     let _ = old.close().await;
-                    // A failed close() may never report Closed.
                     session_active.clear();
                 }
                 if let Some(h) = fwd_abort.take() {
@@ -923,7 +1179,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     session_mode,
                     frame_tx.subscribe(),
                     input_tx.clone(),
-                    ice_servers.clone(),
+                    relay.servers.clone(),
                     quality_tx.clone(),
                     cursor_tx.clone(),
                     pty_output,
@@ -952,6 +1208,17 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                         if let Err(e) = p.handle_offer(sdp).await {
                             tracing::error!("handle_offer failed: {}", e);
                         }
+                        let p = std::sync::Arc::new(p);
+                        let h = tokio::spawn(follow_host(
+                            std::sync::Arc::downgrade(&p),
+                            std::sync::Arc::clone(&session_active),
+                            input_tx.clone(),
+                            starts_paused,
+                            move |paused| {
+                                capabilities(session_permissions, session_profile, ctrl_alt_del, paused)
+                            },
+                        ));
+                        host_abort = Some(h.abort_handle());
                         peer = Some(p);
                     }
                     Err(e) => tracing::error!("PeerConnection::new failed: {}", e),
@@ -989,7 +1256,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
     // The status watcher is aborted with the other tasks when this returns, so
     // publish the final state here too.
     if let Some((dir, status_cfg)) = &final_status {
-        publish_status(dir, status_cfg, false, false);
+        publish_status(dir, status_cfg, false, None);
     }
     // The peer (if any) is dropped without close(): clear its session now.
     session_active.clear();
@@ -1052,6 +1319,40 @@ mod announcement_tests {
             .expect("no `capabilities` message")
     }
 
+    #[test]
+    fn a_session_gets_what_the_password_its_viewer_used_allows() {
+        use PasswordKind::{Generated, Permanent};
+        let who = |id: &str, used| Some((id.to_string(), used));
+        assert_eq!(super::password_of(who("a", Generated), "a", Permanent, true), Generated);
+        assert_eq!(super::password_of(who("a", Permanent), "a", Permanent, true), Permanent);
+        // Not the one just let in: never more than the temporary one allows.
+        assert_eq!(super::password_of(who("b", Permanent), "a", Permanent, true), Generated);
+        assert_eq!(super::password_of(None, "a", Permanent, true), Generated);
+        // With one password there is nothing to mix up.
+        assert_eq!(super::password_of(None, "a", Permanent, false), Permanent);
+    }
+
+    #[test]
+    fn relay_credentials_are_asked_for_again_before_they_run_out() {
+        let mut relay = super::Relay::new(None, None);
+        assert!(relay.is_stale());
+        assert_eq!(relay.servers.len(), 1);
+        relay.since = Some(std::time::Instant::now());
+        assert!(!relay.is_stale());
+        relay.since = std::time::Instant::now().checked_sub(super::Relay::GOOD_FOR);
+        assert!(relay.is_stale());
+    }
+
+    #[test]
+    fn the_relay_gets_its_password_and_the_rest_do_not() {
+        let urls = ["stun:desk.example.com:3478", "turn:desk.example.com:3478", "turn:desk.example.com:3478?transport=tcp"];
+        let s = super::relay_servers(urls.map(String::from).to_vec(), "user".into(), "pw".into());
+        assert_eq!(s.len(), 2);
+        assert!(s[0].username.is_empty());
+        assert_eq!((s[1].urls.len(), s[1].credential.as_str()), (2, "pw"));
+        assert!(super::relay_servers(vec![], "user".into(), "pw".into()).is_empty());
+    }
+
     /// A host whose two profiles disagree on every capability, so announcing
     /// the wrong profile's answers is visible on every field.
     fn opposed_profiles() -> crate::permissions::Profiles {
@@ -1075,7 +1376,7 @@ mod announcement_tests {
     /// viewers with `password`.
     fn announce(password: PasswordKind) -> Vec<SignalingMessage> {
         let (profile, permissions) = session_grant(&opposed_profiles(), password);
-        session_announcements(SessionMode::Gui, permissions, profile)
+        session_announcements(SessionMode::Gui, permissions, profile, true, false)
     }
 
     #[test]
@@ -1124,7 +1425,7 @@ mod announcement_tests {
         // Guards the announcement's existence. Without it the viewer has no way
         // to learn what is on offer: it draws the full toolbar and the agent
         // closes the channels behind it, with no badge and no message.
-        let msgs = session_announcements(SessionMode::Gui, Permissions::default(), U);
+        let msgs = session_announcements(SessionMode::Gui, Permissions::default(), U, true, false);
         capabilities_in(&msgs);
     }
 
@@ -1133,7 +1434,7 @@ mod announcement_tests {
         // The viewer decides which surface to render from the mode; a
         // capabilities message that arrived first would be applied to a
         // toolbar that does not exist yet.
-        let msgs = session_announcements(SessionMode::Gui, Permissions::default(), U);
+        let msgs = session_announcements(SessionMode::Gui, Permissions::default(), U, true, false);
         assert!(matches!(msgs[0], SignalingMessage::SessionMode { .. }));
         assert!(matches!(msgs[1], SignalingMessage::Capabilities { .. }));
     }
@@ -1148,12 +1449,12 @@ mod announcement_tests {
         // swap. One-hot per capability can: swapping any two fields moves the
         // single `true` in at least one of these cases.
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(true, false, false, false, false), U)),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(true, false, false, false, false), U, true, false)),
             (true, false, false, false, false),
             "input announced as something else"
         );
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(false, true, false, false, false), U)),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, true, false, false, false), U, true, false)),
             (false, true, false, false, false),
             "file transfer announced as something else"
         );
@@ -1161,18 +1462,20 @@ mod announcement_tests {
             capabilities_in(&session_announcements(
                 SessionMode::Terminal,
                 only(false, false, true, false, false),
-                U
+                U,
+                true,
+                false,
             )),
             (false, false, true, false, false),
             "the terminal announced as something else"
         );
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, true, false), U)),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, true, false), U, true, false)),
             (false, false, false, true, false),
             "the clipboard announced as something else"
         );
         assert_eq!(
-            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, false, true), U)),
+            capabilities_in(&session_announcements(SessionMode::Gui, only(false, false, false, false, true), U, true, false)),
             (false, false, false, false, true),
             "audio announced as something else"
         );
@@ -1193,15 +1496,15 @@ mod announcement_tests {
         let p = super::session_permissions(SessionMode::Terminal, Permissions::default());
         assert!(!p.clipboard);
         assert!(p.input && p.file_transfer && p.terminal, "nothing else is narrowed");
-        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U)).3);
+        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U, true, false)).3);
     }
 
     #[test]
     fn a_gui_session_on_a_capable_build_keeps_the_hosts_audio_permission() {
-        let on = super::narrow_permissions(SessionMode::Gui, all(), true);
+        let on = super::narrow_permissions(SessionMode::Gui, all(), true, true);
         assert!(on.audio);
         assert_eq!(on, all(), "nothing else is narrowed");
-        let off = super::narrow_permissions(SessionMode::Gui, only(true, true, true, true, false), true);
+        let off = super::narrow_permissions(SessionMode::Gui, only(true, true, true, true, false), true, true);
         assert!(!off.audio);
     }
 
@@ -1209,18 +1512,35 @@ mod announcement_tests {
     fn a_terminal_session_never_offers_audio() {
         // No desktop, no speakers to listen to: a terminal host announcing
         // audio would draw a mute button for a track that never comes.
-        let p = super::narrow_permissions(SessionMode::Terminal, all(), true);
+        let p = super::narrow_permissions(SessionMode::Terminal, all(), true, true);
         assert!(!p.audio);
-        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U)).4);
+        assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U, true, false)).4);
     }
 
     #[test]
     fn a_build_that_cannot_capture_audio_never_offers_it() {
         // macOS, or the headless build: the host may have audio switched on,
         // but there is nothing to capture it with.
-        let p = super::narrow_permissions(SessionMode::Gui, all(), false);
+        let p = super::narrow_permissions(SessionMode::Gui, all(), false, true);
         assert!(!p.audio);
         assert!(p.input && p.file_transfer && p.terminal && p.clipboard, "nothing else is narrowed");
+    }
+
+    #[test]
+    fn a_system_that_drops_input_never_offers_it() {
+        // macOS before someone allows Accessibility: the session would look
+        // like full control while nothing typed or clicked arrives.
+        let p = super::narrow_permissions(SessionMode::Gui, all(), true, false);
+        assert!(!p.input);
+        assert!(p.file_transfer && p.terminal && p.clipboard && p.audio, "nothing else is narrowed");
+        assert!(!capabilities_in(&session_announcements(SessionMode::Gui, p, U, true, false)).0);
+    }
+
+    #[test]
+    fn the_viewer_is_told_which_system_this_is() {
+        // It decides which keys a Mac's Command stands for.
+        let msgs = session_announcements(SessionMode::Gui, all(), U, true, false);
+        assert!(matches!(&msgs[1], SignalingMessage::Capabilities { os: Some(os), .. } if os == std::env::consts::OS));
     }
 
     #[test]
@@ -1235,20 +1555,20 @@ mod announcement_tests {
         let profiles = crate::permissions::Profiles::default();
         for password in [PasswordKind::Generated, PasswordKind::Permanent] {
             let (profile, granted) = session_grant(&profiles, password);
-            let narrowed = super::narrow_permissions(SessionMode::Gui, granted, true);
-            let msgs = session_announcements(SessionMode::Gui, narrowed, profile);
+            let narrowed = super::narrow_permissions(SessionMode::Gui, granted, true, true);
+            let msgs = session_announcements(SessionMode::Gui, narrowed, profile, true, false);
             assert!(!capabilities_in(&msgs).4, "{password:?} announced audio by default");
         }
     }
 
     #[test]
     fn the_mode_string_is_the_one_the_viewers_switch_on() {
-        let gui = session_announcements(SessionMode::Gui, Permissions::default(), U);
+        let gui = session_announcements(SessionMode::Gui, Permissions::default(), U, true, false);
         assert!(
             matches!(&gui[0], SignalingMessage::SessionMode { mode } if mode == "gui"),
             "both viewers compare against the literal \"gui\""
         );
-        let term = session_announcements(SessionMode::Terminal, Permissions::default(), U);
+        let term = session_announcements(SessionMode::Terminal, Permissions::default(), U, true, false);
         assert!(
             matches!(&term[0], SignalingMessage::SessionMode { mode } if mode == "terminal"),
             "both viewers compare against the literal \"terminal\""
@@ -1276,6 +1596,20 @@ mod agent_cfg_tests {
         assert!(p.file_transfer);
         assert!(p.terminal);
         assert!(p.clipboard);
+    }
+
+    #[test]
+    fn the_registration_state_reaches_the_window_and_outlives_the_agent() {
+        use crate::Registration;
+        let (tx, rx) = tokio::sync::watch::channel(Registration::default());
+        let tx = Some(tx);
+        crate::report_registration(&tx, "pending");
+        assert_eq!(*rx.borrow(), Registration::Pending);
+        crate::report_registration(&tx, "denied");
+        // A rejected agent stops, dropping its end; the window must still know why.
+        drop(tx);
+        assert_eq!(*rx.borrow(), Registration::Denied);
+        crate::report_registration(&None, "approved");
     }
 
     #[test]
@@ -1417,7 +1751,7 @@ mod session_flag_tests {
         let gate = Arc::new(SessionGate::default());
         {
             let _g = SessionFlagReset(Arc::clone(&gate));
-            let generation = gate.begin();
+            let generation = gate.begin(true);
             gate.connected(generation);
             assert!(gate.is_active());
         }

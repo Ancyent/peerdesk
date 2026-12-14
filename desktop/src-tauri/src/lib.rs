@@ -1,23 +1,25 @@
+#[cfg(desktop)]
+mod autostart;
 mod clipboard;
+mod host;
+mod permissions;
 #[cfg(not(target_os = "android"))]
 mod theme_cache;
 mod update_state;
+mod windows;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::{Emitter, Manager, State};
-
 #[cfg(desktop)]
-use tauri::{
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-};
+use tauri::{Emitter, Manager};
+use tauri::State;
+
 use tokio::sync::Mutex;
 
 #[cfg(not(target_os = "android"))]
 use peerdesk_agent::{
     config::{generate_simple_password, AccessMode, AppSettings, Config},
-    run_agent, AgentConfig, ApprovalRequest,
+    run_agent, AgentConfig, ApprovalRequest, Decision,
 };
 
 /// An incoming connection awaiting the host's decision, held server-side until
@@ -29,7 +31,25 @@ pub struct PendingApproval {
     /// the agent's enum because this struct also builds on Android, which does
     /// not link the agent.
     pub profile: &'static str,
-    pub reply: tokio::sync::oneshot::Sender<bool>,
+    /// The account's name, when they are signed in.
+    pub name: Option<String>,
+    /// What they will be able to do: `input`, `file_transfer`, `clipboard`...
+    pub can: serde_json::Value,
+    #[cfg(not(target_os = "android"))]
+    pub reply: tokio::sync::oneshot::Sender<Decision>,
+}
+
+impl PendingApproval {
+    /// What the prompt is drawn from.
+    fn shown(&self, viewer_id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "viewer_id": viewer_id,
+            "remote_ip": self.remote_ip,
+            "name": self.name,
+            "profile": self.profile,
+            "can": self.can,
+        })
+    }
 }
 
 /// The name the UI and the agent's `capabilities` message use for a profile.
@@ -42,15 +62,18 @@ fn profile_name(p: peerdesk_agent::permissions::PermissionProfile) -> &'static s
 }
 
 /// What the host's own settings decide about an incoming request before
-/// anyone is asked: `Some(false)` refuses it (incoming connections are off),
-/// `Some(true)` admits it (the approval prompt is off), `None` asks the host.
+/// anyone is asked: incoming connections are off, or the approval prompt is.
+/// `None` asks the person here.
 /// Read per request, so a change in Settings applies to the next connection.
 #[cfg(not(target_os = "android"))]
-fn settled_by_settings(settings: &AppSettings) -> Option<bool> {
+fn settled_by_settings(
+    settings: &AppSettings,
+    profile: peerdesk_agent::permissions::PermissionProfile,
+) -> Option<Decision> {
     if settings.access_mode == AccessMode::NoIncoming {
-        Some(false)
-    } else if !settings.show_approval_dialog {
-        Some(true)
+        Some(Decision::AccessOff)
+    } else if !settings.asks(profile) {
+        Some(Decision::Automatic)
     } else {
         None
     }
@@ -68,6 +91,25 @@ fn password_kind_of(
     peerdesk_agent::permissions::classify_password(shown.as_deref(), cfg)
 }
 
+/// The temporary password that works beside the person's own one, made now if
+/// there is none yet. `None` when it is the only one.
+#[cfg(not(target_os = "android"))]
+fn temporary_beside(
+    main: peerdesk_agent::permissions::PasswordKind,
+) -> Option<peerdesk_agent::permissions::Credentials> {
+    if main != peerdesk_agent::permissions::PasswordKind::Permanent {
+        return None;
+    }
+    let shown = read_visible_password().unwrap_or_else(|| {
+        let new = generate_simple_password();
+        write_visible_password(&new);
+        new
+    });
+    peerdesk_agent::permissions::Credentials::of(&shown)
+        .inspect_err(|e| tracing::warn!("no temporary password this time: {e}"))
+        .ok()
+}
+
 #[derive(Default)]
 pub struct AgentState {
     pub running: bool,
@@ -83,6 +125,30 @@ pub struct AgentState {
     /// `None` while no agent is running.
     #[cfg(not(target_os = "android"))]
     pub permissions_tx: Option<tokio::sync::watch::Sender<peerdesk_agent::permissions::Profiles>>,
+    /// What the server said about this machine in the latest run of the
+    /// embedded agent. Kept after that run ends: a rejected agent stops, and
+    /// the window has to say why.
+    #[cfg(not(target_os = "android"))]
+    pub registration: Option<tokio::sync::watch::Receiver<peerdesk_agent::Registration>>,
+    /// Whether the server lets a temporary password work beside the person's
+    /// own one; an older server takes only one.
+    #[cfg(not(target_os = "android"))]
+    pub temporary_works: Option<tokio::sync::watch::Receiver<bool>>,
+}
+
+/// The `approval_status` the window shows.
+#[cfg(not(target_os = "android"))]
+fn approval_status(has_api_key: bool, registration: peerdesk_agent::Registration) -> String {
+    use peerdesk_agent::Registration;
+    match registration {
+        // With no key there is no account, so nobody to approve anything.
+        _ if !has_api_key => "standalone",
+        Registration::Pending => "pending",
+        Registration::Denied => "denied",
+        // Unknown: the server has not answered; the window checks it separately.
+        Registration::Approved | Registration::Unknown => "approved",
+    }
+    .to_string()
 }
 
 /// Plaintext access password, stored 0600 next to config.json so the host can
@@ -103,11 +169,27 @@ fn read_visible_password() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// Whether the person chose their own password, given the generated one that
+/// is kept to be shown. Asked every few seconds, so without bcrypt when the
+/// config has what it takes.
+#[cfg(not(target_os = "android"))]
+fn has_own_password(cfg: &Config, shown: Option<&str>) -> bool {
+    match (shown, &cfg.hmac_key) {
+        _ if cfg.password_hash.is_empty() => false,
+        (None, _) => true,
+        (Some(shown), Some(key)) => peerdesk_agent::config::derive_hmac_key(shown) != *key,
+        (Some(_), None) => {
+            peerdesk_agent::permissions::classify_password(shown, cfg)
+                == peerdesk_agent::permissions::PasswordKind::Permanent
+        }
+    }
+}
+
 /// Set a password the host chose (the "permanent" password) on the embedded
 /// host's config at `config_path`, creating the config if the host never ran.
-/// The generated password shown on the home screen (`visible_path`) no longer
-/// applies, so it is removed: a chosen password is never displayed. Errors
-/// are stable codes (`password_too_short`, ...) the UI translates.
+/// It is never displayed. The generated one (`visible_path`) stays, to work
+/// beside it (`AgentConfig::temporary`). Errors are stable codes
+/// (`password_too_short`, ...) the UI translates.
 #[cfg(not(target_os = "android"))]
 fn apply_chosen_password(
     config_path: &std::path::Path,
@@ -128,14 +210,12 @@ fn apply_chosen_password(
         )
         .map_err(|e| e.to_string())?;
     }
-    match std::fs::remove_file(visible_path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        // The new password is already in force; showing the old generated
-        // one would be wrong, so at least empty it (read as "none").
-        Err(e) => {
-            tracing::warn!("could not remove {}: {e}", visible_path.display());
-            let _ = std::fs::write(visible_path, "");
+    // Choosing the one on the screen would leave the chosen one displayed: the
+    // next start makes another.
+    let shown = std::fs::read_to_string(visible_path).unwrap_or_default();
+    if shown.trim() == password {
+        if let Err(e) = std::fs::write(visible_path, "") {
+            tracing::warn!("could not empty {}: {e}", visible_path.display());
         }
     }
     Ok(())
@@ -327,6 +407,11 @@ pub struct AgentStatusResponse {
     /// `password`, or one the host chose, never shown). Null when unknown:
     /// the service's config is not readable by the app.
     password_set: Option<bool>,
+    /// Whether the host chose its own password, which is never shown. `password`
+    /// beside it is the temporary one, and works too. Null like `password_set`.
+    own_password: Option<bool>,
+    /// The server lets both work at once.
+    both_passwords: bool,
     /// Windows only: "running" | "stopped" when the PeerDesk service is
     /// installed and hosts this machine; the app then never hosts itself.
     managed_by_service: Option<String>,
@@ -371,6 +456,8 @@ fn service_managed_status() -> Option<AgentStatusResponse> {
             access_mode: access_mode_str(&settings.access_mode),
             password: None,
             password_set: None,
+            own_password: None,
+            both_passwords: false,
             managed_by_service: Some(managed.to_string()),
         })
     }
@@ -438,13 +525,15 @@ async fn get_agent_status(
         let cfg = Config::load(&Config::config_path(false)).ok();
         let settings = AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default();
 
-        let approval_status = if cfg.as_ref().and_then(|c| c.api_key.as_deref()).is_some() {
-            "approved".to_string()
-        } else {
-            "standalone".to_string()
-        };
+        let approval_status = approval_status(
+            cfg.as_ref().and_then(|c| c.api_key.as_deref()).is_some(),
+            s.registration.as_ref().map(|r| *r.borrow()).unwrap_or_default(),
+        );
 
         let access_mode = access_mode_str(&settings.access_mode);
+        let both = s.temporary_works.as_ref().is_some_and(|w| *w.borrow());
+        let shown = read_visible_password();
+        let own = cfg.as_ref().map(|c| has_own_password(c, shown.as_deref()));
 
         Ok(AgentStatusResponse {
             running: s.running,
@@ -453,7 +542,10 @@ async fn get_agent_status(
             password_set: cfg.as_ref().map(|c| !c.password_hash.is_empty()),
             server_url: cfg.and_then(|c| c.server_url),
             access_mode,
-            password: read_visible_password(),
+            // Where only one works, the one on disk does not.
+            password: shown.filter(|_| both || own != Some(true)),
+            own_password: own,
+            both_passwords: both,
             managed_by_service: None,
         })
     }
@@ -467,6 +559,8 @@ async fn get_agent_status(
         access_mode: "full".to_string(),
         password: None,
         password_set: None,
+        own_password: None,
+        both_passwords: false,
         managed_by_service: None,
     })
 }
@@ -479,11 +573,11 @@ async fn get_agent_status(
 fn embedded_agent_config(
     server_url: Option<String>,
     api_key: Option<String>,
-    cast_only: bool,
     approval_tx: tokio::sync::mpsc::Sender<ApprovalRequest>,
     show_remote_cursor: bool,
     permissions: tokio::sync::watch::Receiver<peerdesk_agent::permissions::Profiles>,
     password_kind: peerdesk_agent::permissions::PasswordKind,
+    temporary: Option<peerdesk_agent::permissions::Credentials>,
 ) -> AgentConfig {
     AgentConfig {
         password: String::new(),
@@ -491,13 +585,16 @@ fn embedded_agent_config(
         api_key,
         display_index: 0,
         location: peerdesk_agent::config::ConfigLocation::User { portable: false },
-        cast_only,
         approval_tx: Some(approval_tx),
         show_remote_cursor,
         permissions,
         password_kind,
+        temporary,
+        temporary_works: None,
         host_mode: peerdesk_agent::HostMode::User,
         self_update: false,
+        registration_tx: None,
+        sessions: Default::default(),
     }
 }
 
@@ -605,6 +702,7 @@ async fn start_embedded(
                 let ApprovalRequest {
                     viewer_id,
                     remote_ip,
+                    viewer_name,
                     profile,
                     reply,
                 } = req;
@@ -613,66 +711,83 @@ async fn start_embedded(
                 })
                 .await
                 .unwrap_or_default();
-                if let Some(decision) = settled_by_settings(&current) {
+                if let Some(decision) = settled_by_settings(&current, profile) {
                     tracing::info!(
                         viewer_id = %viewer_id,
                         remote_ip = %remote_ip,
-                        admitted = decision,
+                        decision = ?decision,
                         "Connection request decided by the host settings"
                     );
                     let _ = reply.send(decision);
                     continue;
                 }
-                let profile = profile_name(profile);
+                let pending = PendingApproval {
+                    remote_ip,
+                    name: viewer_name,
+                    can: serde_json::to_value(peerdesk_agent::permissions::resolve(&current, profile))
+                        .unwrap_or_default(),
+                    profile: profile_name(profile),
+                    reply,
+                };
+                let shown = pending.shown(&viewer_id);
                 {
                     let mut s = bridge_state.lock().await;
                     s.pending_order.push(viewer_id.clone());
-                    s.pending_approvals.insert(
-                        viewer_id.clone(),
-                        PendingApproval { remote_ip: remote_ip.clone(), profile, reply },
-                    );
+                    s.pending_approvals.insert(viewer_id, pending);
                 }
+                // Someone has to answer within a minute, and the window may be in
+                // the tray or behind what they are working on.
+                #[cfg(desktop)]
+                windows::show_main(&app);
                 // Emit as a fast path; the UI also polls get_pending_approval so
                 // it works even if the event doesn't reach the webview.
-                let _ = app.emit(
-                    "approval-request",
-                    serde_json::json!({
-                        "viewer_id": viewer_id,
-                        "remote_ip": remote_ip,
-                        "profile": profile,
-                    }),
-                );
+                let _ = app.emit("approval-request", shown);
             }
         });
     }
 
     let had_key = cfg.api_key.is_some();
-    let cast_only = settings.access_mode == AccessMode::ViewOnly;
     let (permissions_tx, permissions_rx) =
         tokio::sync::watch::channel(peerdesk_agent::permissions::resolve_profiles(&settings));
+    let (registration_tx, registration_rx) =
+        tokio::sync::watch::channel(peerdesk_agent::Registration::default());
+    let temporary_tx;
     {
         let mut s = state.lock().await;
         s.permissions_tx = Some(permissions_tx);
+        s.registration = Some(registration_rx);
+        // What the server said last holds until it answers again: a new
+        // password restarts this, and the one on screen must not blink.
+        let known = s.temporary_works.as_ref().is_some_and(|w| *w.borrow());
+        let (tx, rx) = tokio::sync::watch::channel(known);
+        s.temporary_works = Some(rx);
+        temporary_tx = tx;
     }
-    // Every password change restarts this host (`restart_embedded`), so the
-    // kind read here holds for the whole run. bcrypt may run: off the runtime.
-    let password_kind = {
+    // Every password change restarts this host (`restart_embedded`), so what is
+    // read here holds for the whole run. bcrypt may run: off the runtime.
+    let (password_kind, temporary) = {
         let cfg = cfg.clone();
-        tokio::task::spawn_blocking(move || password_kind_of(&cfg, &password_file_path()))
-            .await
-            // A panicked check falls back to the restricted profile.
-            .unwrap_or(peerdesk_agent::permissions::PasswordKind::Generated)
+        tokio::task::spawn_blocking(move || {
+            let kind = password_kind_of(&cfg, &password_file_path());
+            (kind, temporary_beside(kind))
+        })
+        .await
+        // A panicked check falls back to the restricted profile.
+        .unwrap_or((peerdesk_agent::permissions::PasswordKind::Generated, None))
     };
     tracing::info!(?password_kind, "embedded host password kind");
-    let agent_cfg = embedded_agent_config(
+    let mut agent_cfg = embedded_agent_config(
         cfg.server_url,
         cfg.api_key,
-        cast_only,
         approval_tx,
         settings.show_remote_cursor,
         permissions_rx,
         password_kind,
+        temporary,
     );
+    agent_cfg.registration_tx = Some(registration_tx);
+    agent_cfg.temporary_works = Some(temporary_tx);
+    agent_cfg.sessions = Arc::clone(&app.state::<host::Sessions>().0);
 
     let state_arc = Arc::clone(&state);
     let handle = tokio::spawn(async move {
@@ -692,15 +807,19 @@ async fn start_embedded(
     watch_for_service_takeover(Arc::clone(&state), handle.abort_handle());
 
     let access_mode = access_mode_str(&settings.access_mode);
+    let both = state.lock().await.temporary_works.as_ref().is_some_and(|w| *w.borrow());
+    let own = password_kind == peerdesk_agent::permissions::PasswordKind::Permanent;
 
     Ok(AgentStatusResponse {
         running: true,
         peer_id,
-        approval_status: if had_key { "approved" } else { "standalone" }.to_string(),
+        approval_status: approval_status(had_key, peerdesk_agent::Registration::Unknown),
         server_url,
         access_mode,
-        password: read_visible_password(),
+        password: read_visible_password().filter(|_| both || !own),
         password_set: Some(!cfg.password_hash.is_empty()),
+        own_password: Some(own),
+        both_passwords: both,
         managed_by_service: None,
     })
 }
@@ -725,30 +844,6 @@ async fn stop_agent(state: State<'_, SharedAgentState>) -> Result<(), String> {
         s.permissions_tx = None;
     }
     Ok(())
-}
-
-// ── main window / tray ───────────────────────────────────────────────────────
-
-#[cfg(desktop)]
-fn show_main_window(app: &tauri::AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
-}
-
-/// Whether closing the main window should only hide it. Read on every close
-/// so the Settings toggle applies at once; an unreadable settings file falls
-/// back to the default (hide), the same reading the rest of the app uses.
-#[cfg(desktop)]
-fn hide_on_close() -> bool {
-    hide_on_close_at(&AppSettings::settings_path(false))
-}
-
-#[cfg(desktop)]
-fn hide_on_close_at(path: &std::path::Path) -> bool {
-    AppSettings::load(path).unwrap_or_default().minimize_to_tray
 }
 
 // ── theme ────────────────────────────────────────────────────────────────────
@@ -788,35 +883,6 @@ async fn theme_css_cached(app: tauri::AppHandle) -> Result<Option<String>, Strin
 /// Fetch the theme CSS from the server, cache it, and return it. None when no
 /// server is configured; an error when the server could not be reached, in
 /// which case the page keeps what it already applied.
-/// The tray menu's items, kept so their text can follow the app language.
-#[cfg(desktop)]
-struct TrayMenu {
-    show: MenuItem<tauri::Wry>,
-    quit: MenuItem<tauri::Wry>,
-}
-
-/// Retitles the tray menu in the UI language. The frontend owns the strings
-/// (they live in its i18n catalogs) and calls this at start and on every
-/// language change; until then the menu shows the English it was built with.
-/// `show` may contain `{name}`, replaced by the compiled product name so a
-/// branded build names itself.
-#[tauri::command]
-fn set_tray_labels(app: tauri::AppHandle, show: String, quit: String) -> Result<(), String> {
-    #[cfg(desktop)]
-    {
-        if let Some(menu) = app.try_state::<TrayMenu>() {
-            let name = app.package_info().name.clone();
-            menu.show
-                .set_text(show.replace("{name}", &name))
-                .map_err(|e| e.to_string())?;
-            menu.quit.set_text(quit).map_err(|e| e.to_string())?;
-        }
-    }
-    #[cfg(not(desktop))]
-    let _ = (app, show, quit);
-    Ok(())
-}
-
 #[tauri::command]
 async fn theme_css_refresh(app: tauri::AppHandle) -> Result<Option<String>, String> {
     #[cfg(not(target_os = "android"))]
@@ -856,27 +922,46 @@ async fn get_settings() -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 async fn save_settings(
+    app: tauri::AppHandle,
     settings: serde_json::Value,
     state: State<'_, SharedAgentState>,
 ) -> Result<(), String> {
     #[cfg(not(target_os = "android"))]
     {
         let s: AppSettings = serde_json::from_value(settings).map_err(|e| e.to_string())?;
-        s.save(&AppSettings::settings_path(false))
-            .map_err(|e| e.to_string())?;
+        let path = AppSettings::settings_path(false);
+        #[cfg(desktop)]
+        let started_itself = AppSettings::load(&path).is_ok_and(|old| old.start_on_boot);
+        s.save(&path).map_err(|e| e.to_string())?;
+        // After the save: the rest of the settings count even if the system
+        // refuses this one.
+        #[cfg(desktop)]
+        let autostart = if s.start_on_boot == started_itself {
+            Ok(())
+        } else {
+            autostart::set(s.start_on_boot, &app.package_info().name)
+        };
 
         // A running agent reads this when the next session starts, so the
         // change lands without a restart and without cutting the session in
         // progress. No agent running means nothing to tell.
-        let tx = { state.lock().await.permissions_tx.clone() };
+        let tx = state.lock().await.permissions_tx.clone();
         if let Some(tx) = tx {
             let _ = tx.send(peerdesk_agent::permissions::resolve_profiles(&s));
         }
+        #[cfg(desktop)]
+        if let Some(rules) = app.try_state::<host::Rules>() {
+            rules.0.send_replace((&s).into());
+        }
+        // The other windows show some of these too.
+        let _ = app.emit("settings-changed", &s);
+        #[cfg(desktop)]
+        autostart.map_err(|e| format!("start at login: {e}"))?;
         Ok(())
     }
     #[cfg(target_os = "android")]
     {
-        let _ = (settings, state);
+        let _ = (app, settings, state);
         Ok(())
     }
 }
@@ -911,6 +996,18 @@ async fn save_update_state(state: serde_json::Value) -> Result<(), String> {
 
 // ── apply_config_link ─────────────────────────────────────────────────────────
 
+/// People type `desk.example.com`. Without a scheme nothing can be sent there,
+/// and the window, which would look for it inside the app, says it is fine.
+#[cfg(not(target_os = "android"))]
+fn full_address(typed: &str) -> String {
+    let typed = typed.trim();
+    if typed.is_empty() || typed.contains("://") {
+        typed.to_string()
+    } else {
+        format!("https://{typed}")
+    }
+}
+
 #[tauri::command]
 async fn apply_config_link(
     state: State<'_, SharedAgentState>,
@@ -934,7 +1031,7 @@ async fn apply_config_link(
                     .replace("%40", "@")
                     .replace("%3D", "=");
                 match k {
-                    "server" => server = Some(decoded),
+                    "server" => server = Some(full_address(&decoded)),
                     "api_key" | "api_token" => api_key = Some(decoded),
                     "password" => password = Some(decoded),
                     _ => {}
@@ -969,10 +1066,14 @@ async fn apply_config_link(
 
 // ── reset_password ────────────────────────────────────────────────────────────
 
+/// Make a new temporary password and apply it at once. `keep_own`: the
+/// person's own password, if they set one, stays; otherwise this takes its
+/// place.
 #[tauri::command]
 async fn reset_password(
     app: tauri::AppHandle,
     state: State<'_, SharedAgentState>,
+    keep_own: bool,
 ) -> Result<String, String> {
     #[cfg(not(target_os = "android"))]
     {
@@ -984,9 +1085,14 @@ async fn reset_password(
         }
         let new_pw = generate_simple_password();
         let config_path = Config::config_path(false);
-        // Locked read-modify-write: the embedded agent may be saving its
-        // update policy to the same file right now.
-        Config::set_password(&config_path, &new_pw).map_err(|e| e.to_string())?;
+        let own = keep_own
+            && Config::load(&config_path)
+                .is_ok_and(|c| has_own_password(&c, read_visible_password().as_deref()));
+        if !own {
+            // Locked read-modify-write: the embedded agent may be saving its
+            // update policy to the same file right now.
+            Config::set_password(&config_path, &new_pw).map_err(|e| e.to_string())?;
+        }
         write_visible_password(&new_pw);
 
         // The signaling server holds the hmac_key the agent registered with at
@@ -996,23 +1102,25 @@ async fn reset_password(
     }
     #[cfg(target_os = "android")]
     {
-        let _ = (&app, &state);
+        let _ = (&app, &state, keep_own);
         Err("Not supported on Android".into())
     }
 }
 
 // ── set_password ──────────────────────────────────────────────────────────────
 
-/// Set a password the host chose (the "permanent" password), replacing the
-/// generated one, and apply it at once. Errors are codes the UI translates:
+/// Set a password the host chose (the "permanent" password), to work beside the
+/// temporary one, and apply it at once. Errors are codes the UI translates:
 /// `service_managed` when the installed service owns this machine's config
 /// (the app may not write it; see `service_password_command`), or a
-/// `peerdesk_agent::password::PasswordError` code.
+/// `peerdesk_agent::password::PasswordError` code. `ask`: whether someone here
+/// still has to let in whoever uses it.
 #[tauri::command]
 async fn set_password(
     app: tauri::AppHandle,
     state: State<'_, SharedAgentState>,
     password: String,
+    ask: bool,
 ) -> Result<(), String> {
     #[cfg(not(target_os = "android"))]
     {
@@ -1021,15 +1129,32 @@ async fn set_password(
         }
         // bcrypt is slow on purpose: keep it off the async runtime's threads.
         tokio::task::spawn_blocking(move || {
-            apply_chosen_password(&Config::config_path(false), &password_file_path(), &password)
+            // The answer first: the password must never work for a moment
+            // under the one given for the password it replaces.
+            let path = AppSettings::settings_path(false);
+            let mut settings = AppSettings::load(&path).unwrap_or_default();
+            let before = settings.ask_with_own_password.replace(ask);
+            settings.save(&path).map_err(|e| e.to_string())?;
+            let applied =
+                apply_chosen_password(&Config::config_path(false), &password_file_path(), &password);
+            if applied.is_err() {
+                settings.ask_with_own_password = before;
+                let _ = settings.save(&path);
+            }
+            applied
         })
         .await
         .map_err(|e| e.to_string())??;
-        restart_embedded(app, Arc::clone(state.inner())).await
+        // The password is saved by now. A host that does not start again says
+        // so where its status is shown.
+        if let Err(e) = restart_embedded(app, Arc::clone(state.inner())).await {
+            tracing::error!("host did not start again with the new password: {e}");
+        }
+        Ok(())
     }
     #[cfg(target_os = "android")]
     {
-        let _ = (&app, &state, password);
+        let _ = (&app, &state, password, ask);
         Err("Not supported on Android".into())
     }
 }
@@ -1055,44 +1180,42 @@ async fn service_password_command() -> Option<String> {
 
 // ── approval polling ──────────────────────────────────────────────────────────
 
-#[derive(serde::Serialize)]
-pub struct PendingApprovalOut {
-    viewer_id: String,
-    remote_ip: String,
-    /// "attended" or "unattended": the profile the session will run under.
-    profile: &'static str,
-}
-
 /// The UI polls this for the oldest pending connection request. Returning it via
 /// a command (rather than relying only on an event) makes the prompt reliable.
 #[tauri::command]
 async fn get_pending_approval(
     state: State<'_, SharedAgentState>,
-) -> Result<Option<PendingApprovalOut>, String> {
+) -> Result<Option<serde_json::Value>, String> {
     let s = state.lock().await;
     for viewer_id in &s.pending_order {
         if let Some(p) = s.pending_approvals.get(viewer_id) {
-            return Ok(Some(PendingApprovalOut {
-                viewer_id: viewer_id.clone(),
-                remote_ip: p.remote_ip.clone(),
-                profile: p.profile,
-            }));
+            return Ok(Some(p.shown(viewer_id)));
         }
     }
     Ok(None)
 }
 
-/// Called by the UI when the host accepts/rejects an incoming connection.
+/// Called by the UI with the answer to an incoming connection: "allow",
+/// "watch" (let in, mouse and keyboard held back) or "unanswered" (the time
+/// ran out). Anything else declines.
 #[tauri::command]
 async fn respond_approval(
     state: State<'_, SharedAgentState>,
     viewer_id: String,
-    approved: bool,
+    answer: String,
 ) -> Result<(), String> {
     let mut s = state.lock().await;
     s.pending_order.retain(|v| v != &viewer_id);
     if let Some(p) = s.pending_approvals.remove(&viewer_id) {
-        let _ = p.reply.send(approved);
+        #[cfg(not(target_os = "android"))]
+        let _ = p.reply.send(match answer.as_str() {
+            "allow" => Decision::Allow,
+            "watch" => Decision::WatchOnly,
+            "unanswered" => Decision::Unanswered,
+            _ => Decision::Decline,
+        });
+        #[cfg(target_os = "android")]
+        let _ = (p, &answer);
     }
     Ok(())
 }
@@ -1121,8 +1244,11 @@ struct UpdateInfo {
 /// so a client bound to server X updates from X. None if no server configured.
 #[cfg(not(target_os = "android"))]
 fn updater_endpoint() -> Option<String> {
-    let cfg = Config::load(&Config::config_path(false)).ok()?;
-    let api = cfg.api_url()?; // "<server>/api"
+    let api = match service_managed_status() {
+        // The service owns the setup; this app may have none of its own.
+        Some(managed) => format!("{}/api", managed.server_url?.trim_end_matches('/')),
+        None => Config::load(&Config::config_path(false)).ok()?.api_url()?,
+    };
     // Doubled braces so format! emits Tauri's literal {{target}} placeholders.
     Some(format!(
         "{api}/releases/update/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}"
@@ -1182,7 +1308,11 @@ async fn download_and_install_update(app: tauri::AppHandle) -> Result<(), String
         let mut downloaded: u64 = 0;
         let app_for_progress = app.clone();
         let app_for_finish = app.clone();
-        update
+        // The new version is started in place of this one: with its window, and
+        // knowing whom it cut off. The Windows installers end this process.
+        #[cfg(desktop)]
+        host::before_update(&app);
+        let installed = update
             .download_and_install(
                 move |chunk, total| {
                     downloaded += chunk as u64;
@@ -1195,8 +1325,12 @@ async fn download_and_install_update(app: tauri::AppHandle) -> Result<(), String
                     let _ = app_for_finish.emit("update://finished", ());
                 },
             )
-            .await
-            .map_err(|e| e.to_string())?;
+            .await;
+        if let Err(e) = installed {
+            #[cfg(desktop)]
+            host::update_failed();
+            return Err(e.to_string());
+        }
 
         app.restart();
     }
@@ -1226,17 +1360,13 @@ pub fn run() {
         // which may be sitting hidden in the tray.
         builder = builder
             .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-                show_main_window(app);
+                windows::show_main(app);
             }))
             .plugin(tauri_plugin_updater::Builder::new().build())
-            .on_window_event(|window, event| {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    if window.label() == "main" && hide_on_close() {
-                        api.prevent_close();
-                        let _ = window.hide();
-                    }
-                }
-            });
+            .manage(host::Sessions::default())
+            .manage(host::BarPlace::default())
+            .manage(windows::LeaveAfterSessions::default())
+            .on_window_event(windows::on_event);
     }
 
     builder
@@ -1264,59 +1394,73 @@ pub fn run() {
             clipboard::clipboard_write_text,
             theme_css_cached,
             theme_css_refresh,
-            set_tray_labels,
+            windows::set_tray_menu,
+            windows::set_app_menu,
+            windows::open_session_window,
+            windows::focus_main_window,
+            host::get_visitor,
+            host::end_visitor_session,
+            host::set_visitor_paused,
+            host::fold_host_bar,
+            host::connection_history,
+            permissions::mac_permissions,
+            permissions::mac_allow,
+            permissions::reopen_app,
         ])
         .setup(|app| {
             #[cfg(desktop)]
             {
-                // Not a literal: this label is on screen at all times, and a
-                // branded build that says "Show PeerDesk" in the tray of an
-                // app called something else is the one place branding is
-                // permanently visible. package_info().name is the productName
-                // tauri-build compiled in, so it already carries the brand.
-                let show_label = format!("Show {}", app.package_info().name);
-                let show_item =
-                    MenuItem::with_id(app, "show", &show_label, true, None::<&str>)?;
-                let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-                let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-                app.manage(TrayMenu {
-                    show: show_item.clone(),
-                    quit: quit_item.clone(),
-                });
-                let _tray = TrayIconBuilder::new()
-                    .menu(&menu)
-                    .on_menu_event(|app, event| match event.id.as_ref() {
-                        "show" => show_main_window(app),
-                        "quit" => app.exit(0),
-                        _ => {}
-                    })
-                    .on_tray_icon_event(|tray, event| {
-                        if let TrayIconEvent::Click {
-                            button: MouseButton::Left,
-                            button_state: MouseButtonState::Up,
-                            ..
-                        } = event
-                        {
-                            show_main_window(tray.app_handle());
-                        }
-                    })
-                    .build(app)?;
+                peerdesk_agent::update::set_app_version(app.package_info().version.to_string());
+                windows::set_up_tray(app.handle())?;
+                host::watch(app.handle().clone());
+                host::follow_pointer(app.handle().clone());
+                let settings = AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default();
+                autostart::refresh(&settings, &app.package_info().name);
+                let updated = host::after_update();
+                host::follow_rules(app.handle(), &settings, updated.is_some_and(|u| u.cut_off));
+                // The window is made hidden (tauri.conf.json). Started with the
+                // session it stays so, unless closing it means leaving the app.
+                // An update hands on how the old version was started.
+                if updated.is_some() || !(autostart::started_in_background() && settings.minimize_to_tray) {
+                    windows::show_main(app.handle());
+                }
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running PeerDesk");
+        .build(tauri::generate_context!())
+        .expect("error while running PeerDesk")
+        .run(|_app, _event| {
+            #[cfg(desktop)]
+            match _event {
+                tauri::RunEvent::Exit => host::lock_before_leaving(_app),
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Reopen { .. } => windows::reopened(_app),
+                _ => {}
+            }
+        });
 }
 
 #[cfg(all(test, desktop))]
 mod tests {
     use super::*;
+    use peerdesk_agent::permissions::PermissionProfile;
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("pd-hide-on-close-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join("settings.json")
+    #[test]
+    fn a_server_typed_without_https_is_still_an_address() {
+        assert_eq!(full_address(" desk.example.com "), "https://desk.example.com");
+        assert_eq!(full_address("192.0.2.7:8080"), "https://192.0.2.7:8080");
+        assert_eq!(full_address("http://desk.example.com"), "http://desk.example.com");
+        assert_eq!(full_address(""), "");
+    }
+
+    #[test]
+    fn the_window_learns_that_the_machine_waits_or_was_rejected() {
+        use peerdesk_agent::Registration::*;
+        assert_eq!(approval_status(true, Unknown), "approved");
+        assert_eq!(approval_status(true, Approved), "approved");
+        assert_eq!(approval_status(true, Pending), "pending");
+        assert_eq!(approval_status(true, Denied), "denied");
+        assert_eq!(approval_status(false, Denied), "standalone");
     }
 
     #[test]
@@ -1326,11 +1470,11 @@ mod tests {
         let cfg = embedded_agent_config(
             None,
             None,
-            false,
             approval_tx,
             true,
             peerdesk_agent::permissions::fixed(peerdesk_agent::permissions::Profiles::default()),
             peerdesk_agent::permissions::PasswordKind::Generated,
+            None,
         );
         assert!(!cfg.self_update);
     }
@@ -1341,11 +1485,11 @@ mod tests {
         let cfg = embedded_agent_config(
             None,
             None,
-            false,
             approval_tx,
             true,
             peerdesk_agent::permissions::fixed(peerdesk_agent::permissions::Profiles::default()),
             peerdesk_agent::permissions::PasswordKind::Generated,
+            None,
         );
         assert_eq!(cfg.password_kind, peerdesk_agent::permissions::PasswordKind::Generated);
     }
@@ -1366,9 +1510,9 @@ mod tests {
     fn incoming_off_refuses_even_when_the_prompt_is_off() {
         let mut s = AppSettings::default();
         s.access_mode = AccessMode::NoIncoming;
-        assert_eq!(settled_by_settings(&s), Some(false));
+        assert_eq!(settled_by_settings(&s, PermissionProfile::Attended), Some(Decision::AccessOff));
         s.show_approval_dialog = false;
-        assert_eq!(settled_by_settings(&s), Some(false));
+        assert_eq!(settled_by_settings(&s, PermissionProfile::Attended), Some(Decision::AccessOff));
     }
 
     #[test]
@@ -1377,13 +1521,31 @@ mod tests {
             let mut s = AppSettings::default();
             s.access_mode = mode;
             s.show_approval_dialog = false;
-            assert_eq!(settled_by_settings(&s), Some(true));
+            assert_eq!(settled_by_settings(&s, PermissionProfile::Attended), Some(Decision::Automatic));
         }
     }
 
     #[test]
+    fn each_password_has_its_own_answer_to_asking_first() {
+        use PermissionProfile::{Attended, Unattended};
+        // A file from before this existed: one switch for both.
+        let mut s = AppSettings::default();
+        assert_eq!(settled_by_settings(&s, Unattended), None);
+        s.show_approval_dialog = false;
+        assert_eq!(settled_by_settings(&s, Unattended), Some(Decision::Automatic));
+        s.ask_with_own_password = Some(true);
+        assert_eq!(settled_by_settings(&s, Unattended), None);
+        s.show_approval_dialog = true;
+        s.ask_with_own_password = Some(false);
+        assert_eq!(settled_by_settings(&s, Attended), None);
+        assert_eq!(settled_by_settings(&s, Unattended), Some(Decision::Automatic));
+        s.access_mode = AccessMode::NoIncoming;
+        assert_eq!(settled_by_settings(&s, Unattended), Some(Decision::AccessOff));
+    }
+
+    #[test]
     fn defaults_ask_the_host() {
-        assert_eq!(settled_by_settings(&AppSettings::default()), None);
+        assert_eq!(settled_by_settings(&AppSettings::default(), PermissionProfile::Attended), None);
     }
 
     // ── which password a run admits viewers with ──────────────────────────
@@ -1431,7 +1593,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chosen_password_replaces_the_generated_one_and_is_never_shown() {
+    fn a_chosen_password_works_beside_the_generated_one_and_is_never_shown() {
         let (config, visible) = pw_scratch("replace");
         Config::load_or_create(&config, "gen23456", None, None).unwrap();
         std::fs::write(&visible, "gen23456").unwrap();
@@ -1445,9 +1607,33 @@ mod tests {
             cfg.hmac_key,
             Some(peerdesk_agent::config::derive_hmac_key("my permanent pw"))
         );
-        // The generated password no longer applies and the chosen one is
-        // never written in clear.
-        assert!(!visible.exists());
+        // The generated one stays, to be shown and to work beside it; the
+        // chosen one is never written in clear.
+        assert_eq!(std::fs::read_to_string(&visible).unwrap(), "gen23456");
+        assert!(has_own_password(&cfg, Some("gen23456")));
+    }
+
+    #[test]
+    fn choosing_the_password_on_the_screen_takes_it_off_the_screen() {
+        let (config, visible) = pw_scratch("same");
+        Config::load_or_create(&config, "gen23456", None, None).unwrap();
+        std::fs::write(&visible, "gen23456").unwrap();
+        apply_chosen_password(&config, &visible, "gen23456").unwrap();
+        assert_eq!(std::fs::read_to_string(&visible).unwrap(), "");
+    }
+
+    #[test]
+    fn only_a_chosen_password_counts_as_ones_own() {
+        let (config, _) = pw_scratch("own");
+        let mut cfg = Config::load_or_create(&config, "gen23456", None, None).unwrap();
+        assert!(!has_own_password(&cfg, Some("gen23456")));
+        assert!(has_own_password(&cfg, Some("other234")));
+        assert!(has_own_password(&cfg, None));
+        cfg.hmac_key = None;
+        assert!(!has_own_password(&cfg, Some("gen23456")));
+        assert!(has_own_password(&cfg, Some("other234")));
+        cfg.password_hash = String::new();
+        assert!(!has_own_password(&cfg, None));
     }
 
     #[test]
@@ -1478,18 +1664,5 @@ mod tests {
         assert!(bcrypt::verify("my permanent pw", &cfg.password_hash).unwrap());
         assert_eq!(cfg.peer_id.len(), 9);
         assert!(!visible.exists());
-    }
-
-    #[test]
-    fn close_hides_by_default_when_no_settings_were_saved() {
-        assert!(hide_on_close_at(&scratch("missing")));
-    }
-
-    #[test]
-    fn close_quits_when_the_host_turned_the_toggle_off() {
-        let path = scratch("off");
-        let s = AppSettings { minimize_to_tray: false, ..Default::default() };
-        s.save(&path).unwrap();
-        assert!(!hide_on_close_at(&path));
     }
 }

@@ -1,5 +1,5 @@
 import { getConfig } from '../config';
-import { createRefresher, getTokens, setTokens as storeSetTokens, clear as clearStore, getStorageKind } from '@pd/auth';
+import { createRefresher, sameIdentity, getTokens, setTokens as storeSetTokens, clear as clearStore, getStorageKind } from '@pd/auth';
 import i18n from '../i18n';
 
 export { storeSetTokens as setTokens };
@@ -30,6 +30,12 @@ export function detailMessage(detail: unknown): string {
 
 let onAuthFailure: (() => void) | null = null;
 export function setOnAuthFailure(cb: () => void) { onAuthFailure = cb; }
+let onRefreshed: (() => void) | null = null;
+/** Called when a request renewed the stored tokens on its way. */
+export function setOnRefreshed(cb: () => void) { onRefreshed = cb; }
+
+/** A renewal left hanging would hold up every request waiting for it. */
+const REFRESH_TIMEOUT_MS = 10_000;
 
 export const refreshAccessToken = createRefresher({
   getTokens,
@@ -44,14 +50,41 @@ export const refreshAccessToken = createRefresher({
   // clears on any failure it cannot recover from.
   shouldClear: (e) => e instanceof ApiError && (e.status === 401 || e.status === 403),
   post: async (refreshToken) => {
-    const res = await fetch(`${getConfig().apiUrl}/auth/refresh`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
-    if (!res.ok) throw new ApiError(res.status, i18n.t('errors:refreshFailed'));
-    return res.json();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REFRESH_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${getConfig().apiUrl}/auth/refresh`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }), signal: abort.signal,
+      });
+      if (!res.ok) throw new ApiError(res.status, i18n.t('errors:refreshFailed'));
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
   },
 });
+
+/** A token to ask again with, after `sent` was refused.
+ *
+ *  Tabs share what is stored: by now it may be another person's, or another
+ *  account's. Asking again with that would show, or change, their machines
+ *  under this tab's name, so the request ends here instead. */
+async function renewed(sent: string): Promise<string> {
+  try {
+    await refreshAccessToken();
+  } catch (e) {
+    // Still stored: the server was out of reach, it did not end the session.
+    if (getTokens()) throw e;
+    onAuthFailure?.();
+    throw new ApiError(401, i18n.t('errors:sessionExpired'));
+  }
+  const fresh = getTokens()?.access;
+  onRefreshed?.();
+  if (!fresh) throw new ApiError(401, i18n.t('errors:sessionExpired'));
+  if (!sameIdentity(sent, fresh)) throw new ApiError(401, i18n.t('errors:accountChanged'));
+  return fresh;
+}
 
 async function request<T>(path: string, options: RequestInit = {}, retried = false): Promise<T> {
   const res = await fetch(`${getConfig().apiUrl}${path}`, {
@@ -59,17 +92,12 @@ async function request<T>(path: string, options: RequestInit = {}, retried = fal
     headers: { 'Content-Type': 'application/json', ...options.headers },
   });
   if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
-    try {
-      await refreshAccessToken();
-    } catch {
-      clearStore();
-      onAuthFailure?.();
-      throw new ApiError(401, i18n.t('errors:sessionExpired'));
-    }
-    const fresh = getTokens();
     const headers = { ...options.headers } as Record<string, string>;
-    if (fresh && headers.Authorization) headers.Authorization = `Bearer ${fresh.access}`;
-    return request<T>(path, { ...options, headers }, true);
+    const sent = headers.Authorization?.replace(/^Bearer /, '');
+    if (sent) {
+      headers.Authorization = `Bearer ${await renewed(sent)}`;
+      return request<T>(path, { ...options, headers }, true);
+    }
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({ detail: res.statusText }));
@@ -89,15 +117,7 @@ async function requestRaw(path: string, token: string, init: RequestInit = {}, r
     headers: { ...init.headers, Authorization: `Bearer ${token}` },
   });
   if (res.status === 401 && !retried) {
-    try {
-      await refreshAccessToken();
-    } catch {
-      clearStore();
-      onAuthFailure?.();
-      throw new ApiError(401, i18n.t('errors:sessionExpired'));
-    }
-    const fresh = getTokens();
-    return requestRaw(path, fresh?.access ?? token, init, true);
+    return requestRaw(path, await renewed(token), init, true);
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({ detail: res.statusText }));
@@ -114,6 +134,10 @@ export interface TokenResponse {
   access_token: string;
   refresh_token: string;
   token_type: string;
+  /** The password was right and the account also wants a code: the tokens here
+   *  are empty, and `temp_token` goes with the code (loginCode). */
+  requires_2fa?: boolean;
+  temp_token?: string | null;
 }
 
 export interface UserOut {
@@ -134,6 +158,8 @@ export interface MachineOut {
   id: string; peer_id: string; name: string; os: string | null;
   is_online: boolean; last_seen_at: string | null; created_at: string;
   company_id: string | null; location_id: string | null; group_id: string | null;
+  /** Absent from servers older than the web page. */
+  group_name?: string | null;
   approval_status: string;   // "pending" | "approved" | "denied"
   api_key_id: string | null;
   has_saved_password: boolean;
@@ -365,6 +391,12 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ email, password, remember_me }),
       }),
+    /** `code` is the one from an authenticator app. */
+    loginCode: (temp_token: string, code: string, remember_me = false) =>
+      request<TokenResponse>('/auth/login/2fa', {
+        method: 'POST',
+        body: JSON.stringify({ temp_token, code, remember_me }),
+      }),
     logout: (refresh_token: string) =>
       request<void>('/auth/logout', { method: 'POST', body: JSON.stringify({ refresh_token }) }),
     listAccounts: (token: string) =>
@@ -445,6 +477,8 @@ export const api = {
         headers: authHeaders(token),
         body: JSON.stringify({ category, ids }),
       }),
+    rename: (token: string, machineId: string, name: string) =>
+      request<MachineOut>(`/machines/${machineId}`, { method: 'PATCH', headers: authHeaders(token), body: JSON.stringify({ name }) }),
     setUpdatePolicy: (token: string, machineId: string, body: { auto_update?: boolean; update_check_interval?: string }) =>
       request<MachineOut>(`/machines/${machineId}/update-policy`, {
         method: 'PATCH',

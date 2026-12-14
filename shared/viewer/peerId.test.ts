@@ -3,7 +3,7 @@ import { formatPeerId } from './peerId';
 
 describe('formatPeerId', () => {
   it('groups a nine-digit ID in threes', () => {
-    expect(formatPeerId('123456789')).toBe('123·456·789');
+    expect(formatPeerId('123456789')).toBe('123 456 789');
   });
 
   it('leaves anything else alone', () => {

@@ -8,17 +8,19 @@
     "dark": "Întunecată"
   },
   "language": {
-    "title": "Limbă",
     "label": "Limba interfeței"
   },
   "toolbar": {
-    "title": "Bara din sesiune",
+    "title": "Sesiuni la distanță",
     "label": "Poziția barei în timpul unei sesiuni la distanță",
     "top": "Sus",
     "left": "Stânga",
     "bottom": "Jos",
     "right": "Dreapta",
-    "help": "Se salvează în contul tău, deci se aplică în orice browser în care te conectezi."
+    "help": "Se salvează în contul tău, deci se aplică în orice browser în care te conectezi.",
+    "codec": "Format video",
+    "auto": "Automat",
+    "codecHelp": "Pentru acest browser. Automat alege AV1 când ambele calculatoare fac față, pentru text mai clar, altfel H.264."
   },
   "profile": {
     "title": "Profil",

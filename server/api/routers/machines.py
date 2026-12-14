@@ -9,7 +9,7 @@ from deps import get_db, get_current_user, get_api_key, get_current_membership
 from models import Account, User, Machine, ApiKey, Company, Location, Group, Membership, SavedConnectPassword, utcnow
 from schemas import (
     MachineRegister, MachineOut, MachinePlacement, MachineRegisterViaKey,
-    MachineApprovalStatus, SavedPasswordIn, SavedPasswordOut, MachineUpdatePolicy,
+    MachineApprovalStatus, SavedPasswordIn, SavedPasswordOut, MachineRename, MachineUpdatePolicy,
     AGENT_VERSION_MAX, MachineCleanupIn, MachineCleanupOut,
 )
 from crypto_box import encrypt_secret, decrypt_secret
@@ -57,6 +57,14 @@ async def _saved_password_machine_ids(db: AsyncSession, membership: Membership) 
     return set(result.scalars().all())
 
 
+async def _group_names(db: AsyncSession, membership: Membership, machines) -> dict[str, str]:
+    ids = {m.group_id for m in machines if m.group_id}
+    if not ids:
+        return {}
+    groups = await db.execute(access.visible_groups(membership).where(Group.id.in_(ids)))
+    return {g.id: g.name for g in groups.scalars()}
+
+
 @router.get("", response_model=list[MachineOut])
 async def list_machines(
     status: str | None = None,
@@ -69,10 +77,12 @@ async def list_machines(
     result = await db.execute(query)
     machines = _apply_online(result.scalars().all())
     saved = await _saved_password_machine_ids(db, membership)
+    groups = await _group_names(db, membership, machines)
     out = []
     for m in machines:
         item = MachineOut.model_validate(m)
         item.has_saved_password = m.id in saved
+        item.group_name = groups.get(m.group_id)
         out.append(item)
     return out
 
@@ -192,7 +202,8 @@ async def register_machine_via_key(
             raise HTTPException(409, "peer_id already registered")
 
         existing.api_key_id = api_key.id
-        existing.name = body.name
+        if not existing.name_given:
+            existing.name = body.name
         existing.uninstalled_at = None   # reinstalled
         existing.last_seen_at = datetime.now(timezone.utc)   # the agent is running
         _apply_register_policy(existing, body)
@@ -344,13 +355,14 @@ async def _saved_password_row(
 
 async def _to_machine_out(db: AsyncSession, membership: Membership, machine: Machine) -> MachineOut:
     """Build a MachineOut for a single already-fetched Machine, filling in
-    has_saved_password for the CALLER. Every route that hands back an existing
+    has_saved_password (and the group's name) for the CALLER. Every route that hands back an existing
     ORM Machine under response_model=MachineOut must go through this (or
     list_machines' own per-caller batch lookup) — the field is not on the ORM
     object any more, so returning `machine` directly silently reports False
     for everyone, regardless of what the caller actually has stored."""
     item = MachineOut.model_validate(machine)
     item.has_saved_password = (await _saved_password_row(db, membership, machine.id)) is not None
+    item.group_name = (await _group_names(db, membership, [machine])).get(machine.group_id)
     return item
 
 
@@ -481,6 +493,23 @@ async def machine_heartbeat(
                 "update_check_interval": machine.update_check_interval or "24h",
             })
     return Response(status_code=204)
+
+
+@router.patch("/{machine_id}", response_model=MachineOut)
+async def rename_machine(
+    machine_id: str,
+    body: MachineRename,
+    db: AsyncSession = Depends(get_db),
+    membership: Membership = Depends(get_current_membership),
+):
+    """Name a machine. The name stays when its agent registers again."""
+    assert_admin(membership)
+    machine = await _owned_machine(machine_id, db, membership)
+    machine.name = body.name
+    machine.name_given = True
+    await db.commit()
+    await db.refresh(machine)
+    return await _to_machine_out(db, membership, machine)
 
 
 @router.patch("/{machine_id}/update-policy", response_model=MachineOut)

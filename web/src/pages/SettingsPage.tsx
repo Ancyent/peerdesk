@@ -1,39 +1,21 @@
 import { useId, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, InlineError, Input, applyTheme, getStoredTheme, setStoredTheme, useNotify } from '@pd/ui';
+import { Button, Group, InlineError, Input, Row, applyTheme, getStoredTheme, setStoredTheme, useNotify } from '@pd/ui';
 import type { Theme } from '@pd/ui';
 import { useAuth } from '../auth/useAuth';
 import { api } from '../api/client';
 import { localizeError } from '../api/errors';
 import { LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from '../i18n/languages';
-import { TOOLBAR_POSITIONS, toToolbarPosition, type ToolbarPosition } from '../lib/toolbarPosition';
+import { TOOLBAR_POSITIONS, VIDEO_FORMATS, VIDEO_FORMAT_KEY, toToolbarPosition, toVideoFormat, type ToolbarPosition, type VideoFormat } from '@pd/viewer';
 import { PageHeader } from '../components/PageHeader';
 
-// Defined at module level — NOT inside SettingsPage — to avoid focus loss on re-render
-const inp: CSSProperties = {
-  padding: '8px 12px', fontSize: 13, border: '1px solid var(--border-dim)',
-  borderRadius: 6, width: '100%', boxSizing: 'border-box',
-  background: 'var(--bg-hover)', color: 'var(--text-1)',
-};
-const fieldLabel: CSSProperties = { fontSize: 12, color: 'var(--text-2)', display: 'block', marginBottom: 8 };
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div style={{ border: '1px solid var(--border-dim)', borderRadius: 10, padding: 20, marginBottom: 16, background: 'var(--bg-surface)' }}>
-      <h3 style={{ margin: '0 0 14px', fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{title}</h3>
-      {children}
-    </div>
-  );
-}
-
-/** A row of buttons that behaves as one radio group: each option is a
- *  role="radio" with aria-checked, only the chosen one is a tab stop, and the
- *  arrow keys move the choice, as they do in a native radio group. The kit's
- *  Button takes no role or aria-checked, so the options are drawn here in its
- *  primary and secondary skins. */
-function SegmentedRadio<T extends string>({ label, options, value, onChange, optionLabel, testId }: {
+/** One of a few, in a row of its own, that behaves as one radio group: only
+ *  the chosen one is a tab stop, and the arrow keys move the choice, as they do
+ *  in a native radio group. */
+function RadioRow<T extends string>({ label, note, options, value, onChange, optionLabel, testId }: {
   label: string;
+  note?: ReactNode;
   options: readonly T[];
   value: T;
   onChange: (next: T) => void;
@@ -54,36 +36,34 @@ function SegmentedRadio<T extends string>({ label, options, value, onChange, opt
   };
 
   return (
-    <>
-      <span id={labelId} style={fieldLabel}>{label}</span>
-      <div role="radiogroup" aria-labelledby={labelId} data-testid={testId} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {options.map((opt, i) => {
-          const checked = value === opt;
-          return (
-            <button
-              key={opt}
-              ref={el => { refs.current[i] = el; }}
-              type="button"
-              role="radio"
-              aria-checked={checked}
-              tabIndex={checked ? 0 : -1}
-              onClick={() => onChange(opt)}
-              onKeyDown={e => onKeyDown(e, i)}
-              style={{
-                font: 'inherit', fontSize: 13, fontWeight: 550, lineHeight: 1,
-                padding: '8px 14px', borderRadius: 9, cursor: 'pointer',
-                border: '1px solid', borderColor: checked ? 'transparent' : 'var(--border-dim)',
-                background: checked ? 'var(--accent)' : 'var(--bg-hover)',
-                color: checked ? 'var(--accent-ink)' : 'var(--text-1)',
-                transition: 'background-color 140ms ease-out, border-color 140ms ease-out',
-              }}
-            >
-              {optionLabel(opt)}
-            </button>
-          );
-        })}
+    <Row label={<span id={labelId}>{label}</span>} note={note}>
+      <div role="radiogroup" data-pd-seg aria-labelledby={labelId} data-testid={testId} style={{ flexWrap: 'wrap' }}>
+        {options.map((opt, i) => (
+          <button
+            key={opt} ref={el => { refs.current[i] = el; }} type="button"
+            role="radio" aria-checked={value === opt} tabIndex={value === opt ? 0 : -1}
+            onClick={() => onChange(opt)} onKeyDown={e => onKeyDown(e, i)}
+          >
+            {optionLabel(opt)}
+          </button>
+        ))}
       </div>
-    </>
+    </Row>
+  );
+}
+
+/** A few fields and the button that saves them together. */
+function FormCard({ title, error, action, onSubmit, children }: {
+  title: string; error: string; action: string; onSubmit: () => void; children: ReactNode;
+}) {
+  return (
+    <Group title={title}>
+      <form onSubmit={e => { e.preventDefault(); onSubmit(); }} style={{ display: 'grid', justifyItems: 'start', gap: 14, padding: 16 }}>
+        <div style={{ display: 'grid', gap: 12, width: 'min(400px, 100%)' }}>{children}</div>
+        <InlineError size={13}>{error}</InlineError>
+        <Button type="submit">{action}</Button>
+      </form>
+    </Group>
   );
 }
 
@@ -101,6 +81,7 @@ export function SettingsPage() {
   const [profileErr, setProfileErr] = useState('');
   const [pwErr, setPwErr] = useState('');
   const [theme, setTheme] = useState<Theme>(() => getStoredTheme());
+  const [videoFormat, setVideoFormat] = useState<VideoFormat>(() => toVideoFormat(localStorage.getItem(VIDEO_FORMAT_KEY)));
   const [toolbarErr, setToolbarErr] = useState('');
   const toolbarPosition = toToolbarPosition(user?.toolbar_position);
   const languageField = useId();
@@ -151,10 +132,10 @@ export function SettingsPage() {
   };
 
   return (
-    <div style={{ padding: '20px 24px', maxWidth: 500, minHeight: '100%' }}>
+    <div data-pd-page>
       <PageHeader title={t('settings:title')} />
-      <Section title={t('settings:theme.title')}>
-        <SegmentedRadio
+      <Group title={t('settings:theme.title')}>
+        <RadioRow
           label={t('settings:theme.label')}
           options={THEMES}
           value={theme}
@@ -162,60 +143,56 @@ export function SettingsPage() {
           optionLabel={opt => t(`settings:theme.${opt}`)}
           testId="theme-choice"
         />
-      </Section>
-      <Section title={t('settings:language.title')}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div>
-            <label htmlFor={languageField} style={{ ...fieldLabel, marginBottom: 4 }}>{t('settings:language.label')}</label>
-            <select
-              id={languageField}
-              style={inp}
-              value={i18n.language.split('-')[0]}
-              onChange={e => {
-                const value = e.target.value;
-                i18n.changeLanguage(value);
-                // Best-effort server sync: the UI has already switched language
-                // (visible immediately), so a failure here only means the
-                // preference won't be remembered on the next login elsewhere.
-                if (accessToken) api.users.update(accessToken, { language: value }).catch(() => {});
-              }}
-            >
-              {SUPPORTED_LANGUAGES.map(lng => (
-                <option key={lng} value={lng}>{LANGUAGE_NAMES[lng]}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </Section>
-      <Section title={t('settings:toolbar.title')}>
-        <SegmentedRadio
+        <Row label={<label htmlFor={languageField}>{t('settings:language.label')}</label>}>
+          <select
+            id={languageField}
+            data-pd-select
+            value={i18n.language.split('-')[0]}
+            onChange={e => {
+              const value = e.target.value;
+              i18n.changeLanguage(value);
+              // Best-effort server sync: the UI has already switched language
+              // (visible immediately), so a failure here only means the
+              // preference won't be remembered on the next login elsewhere.
+              if (accessToken) api.users.update(accessToken, { language: value }).catch(() => {});
+            }}
+          >
+            {SUPPORTED_LANGUAGES.map(lng => (
+              <option key={lng} value={lng}>{LANGUAGE_NAMES[lng]}</option>
+            ))}
+          </select>
+        </Row>
+      </Group>
+      <Group title={t('settings:toolbar.title')}>
+        <RadioRow
           label={t('settings:toolbar.label')}
+          note={t('settings:toolbar.help')}
           options={TOOLBAR_POSITIONS}
           value={toolbarPosition}
           onChange={next => { void chooseToolbarPosition(next); }}
           optionLabel={opt => t(`settings:toolbar.${opt}`)}
           testId="toolbar-position"
         />
-        <p style={{ fontSize: 11, color: 'var(--text-3)', margin: '8px 0 0' }}>{t('settings:toolbar.help')}</p>
-        {toolbarErr && <div style={{ marginTop: 8 }}><InlineError size={12}>{toolbarErr}</InlineError></div>}
-      </Section>
-      <Section title={t('settings:profile.title')}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <Input label={t('settings:profile.name')} value={name} onChange={setName} autoComplete="name" />
-          <Input label={t('settings:profile.email')} type="email" value={email} onChange={setEmail} autoComplete="email" />
-          <InlineError size={12}>{profileErr}</InlineError>
-          <Button onClick={saveProfile} style={{ fontSize: 13 }}>{t('common:save')}</Button>
-        </div>
-      </Section>
-      <Section title={t('settings:password.title')}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <Input label={t('settings:password.current')} type="password" value={curPw} onChange={setCurPw} autoComplete="current-password" />
-          <Input label={t('settings:password.new')} type="password" value={newPw} onChange={setNewPw} autoComplete="new-password" />
-          <Input label={t('settings:password.confirm')} type="password" value={confPw} onChange={setConfPw} autoComplete="new-password" />
-          <InlineError size={12}>{pwErr}</InlineError>
-          <Button onClick={changePw} style={{ fontSize: 13 }}>{t('settings:password.submit')}</Button>
-        </div>
-      </Section>
+        {toolbarErr && <div style={{ padding: '10px 16px' }}><InlineError size={13}>{toolbarErr}</InlineError></div>}
+        <RadioRow
+          label={t('settings:toolbar.codec')}
+          note={t('settings:toolbar.codecHelp')}
+          options={VIDEO_FORMATS}
+          value={videoFormat}
+          onChange={(next) => { setVideoFormat(next); localStorage.setItem(VIDEO_FORMAT_KEY, next); }}
+          optionLabel={opt => (opt === 'h264' ? 'H.264' : t('settings:toolbar.auto'))}
+          testId="video-format"
+        />
+      </Group>
+      <FormCard title={t('settings:profile.title')} error={profileErr} action={t('common:save')} onSubmit={() => void saveProfile()}>
+        <Input label={t('settings:profile.name')} value={name} onChange={setName} autoComplete="name" />
+        <Input label={t('settings:profile.email')} type="email" value={email} onChange={setEmail} autoComplete="email" />
+      </FormCard>
+      <FormCard title={t('settings:password.title')} error={pwErr} action={t('settings:password.submit')} onSubmit={() => void changePw()}>
+        <Input label={t('settings:password.current')} type="password" value={curPw} onChange={setCurPw} autoComplete="current-password" />
+        <Input label={t('settings:password.new')} type="password" value={newPw} onChange={setNewPw} autoComplete="new-password" />
+        <Input label={t('settings:password.confirm')} type="password" value={confPw} onChange={setConfPw} autoComplete="new-password" />
+      </FormCard>
     </div>
   );
 }

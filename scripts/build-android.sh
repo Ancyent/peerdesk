@@ -21,6 +21,8 @@ cd desktop
 npm ci --silent
 npm run build
 
+[[ -d src-tauri/gen/android ]] || cargo tauri android init
+../scripts/android-shell.sh
 cargo tauri android build --apk
 
 echo ""

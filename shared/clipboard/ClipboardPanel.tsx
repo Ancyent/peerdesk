@@ -34,7 +34,7 @@ const C = {
   bg: 'var(--bg-surface)',
   border: 'var(--border-dim)',
   text: 'var(--text-1)',
-  dim: 'var(--text-3)',
+  dim: 'var(--text-2)',
   accent: 'var(--accent)',
   accentInk: 'var(--accent-ink)',
   field: 'var(--bg-hover)',
@@ -49,12 +49,12 @@ export function ClipboardPanel({ sync, t, onClose, canReadOnRequest, style }: Cl
   const [sendState, setSendState] = useState<'idle' | 'sent' | 'failed'>('idle');
 
   const btn = (primary?: boolean): CSSProperties => ({
-    padding: '5px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer',
+    padding: '6px 12px', borderRadius: 8, font: 'inherit', fontSize: 13, cursor: 'pointer',
     border: primary ? 'none' : `1px solid ${C.border}`,
     background: primary ? C.accent : 'transparent',
     color: primary ? C.accentInk : C.text, fontWeight: primary ? 600 : 400,
   });
-  const label: CSSProperties = { fontSize: 10, letterSpacing: 1, textTransform: 'uppercase', color: C.dim, fontWeight: 600 };
+  const label: CSSProperties = { color: C.dim, fontWeight: 600 };
 
   const status = (() => {
     switch (sync.access) {
@@ -96,17 +96,19 @@ export function ClipboardPanel({ sync, t, onClose, canReadOnRequest, style }: Cl
       aria-label={t('viewer:clipboard.title')}
       style={{
         width: 320, maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box',
-        background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 10,
-        boxShadow: '0 8px 24px rgba(0,0,0,0.5)', padding: 12,
-        display: 'flex', flexDirection: 'column', gap: 10,
-        fontFamily: 'system-ui, sans-serif', fontSize: 12, zIndex: 30,
+        background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 14,
+        boxShadow: '0 18px 50px -8px rgb(0 0 0 / 0.55)', padding: 14,
+        display: 'flex', flexDirection: 'column', gap: 12,
+        fontSize: 13, lineHeight: 1.45, zIndex: 30,
         ...style,
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center' }}>
-        <div style={{ flex: 1, fontWeight: 600, fontSize: 13 }}>📋 {t('viewer:clipboard.title')}</div>
+        <div style={{ flex: 1, fontWeight: 600 }}>{t('viewer:clipboard.title')}</div>
         <button aria-label={t('viewer:clipboard.close')} title={t('viewer:clipboard.close')} onClick={onClose}
-          style={{ ...btn(), padding: '2px 8px' }}>✕</button>
+          style={{ ...btn(), display: 'flex', padding: 6, borderColor: 'transparent' }}>
+          <svg aria-hidden width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
       </div>
 
       {status}
@@ -120,8 +122,8 @@ export function ClipboardPanel({ sync, t, onClose, canReadOnRequest, style }: Cl
           <>
             <pre data-role="clipboard-remote" style={{
               margin: 0, maxHeight: 120, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-              background: C.field, border: `1px solid ${C.border}`, borderRadius: 6, padding: 8,
-              fontSize: 11, fontFamily: 'ui-monospace, monospace',
+              background: C.field, border: `1px solid ${C.border}`, borderRadius: 8, padding: 8,
+              fontSize: 12, fontFamily: 'ui-monospace, monospace',
             }}>
               {remote.length > PREVIEW_CHARS ? `${remote.slice(0, PREVIEW_CHARS)}…` : remote}
             </pre>
@@ -149,7 +151,7 @@ export function ClipboardPanel({ sync, t, onClose, canReadOnRequest, style }: Cl
           rows={3}
           style={{
             resize: 'vertical', background: C.field, color: C.text,
-            border: `1px solid ${C.border}`, borderRadius: 6, padding: 8, fontSize: 12,
+            border: `1px solid ${C.border}`, borderRadius: 8, padding: 8, fontSize: 12,
             fontFamily: 'ui-monospace, monospace', outline: 'none', boxSizing: 'border-box', width: '100%',
           }}
         />

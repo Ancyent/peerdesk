@@ -2,8 +2,7 @@
   "page": {
     "allMachines": "Toate mașinile",
     "machinesCount": "Mașini ({{count}})",
-    "empty": "Nicio mașină în această secțiune.",
-    "loading": "Se încarcă..."
+    "empty": "Nicio mașină în această secțiune."
   },
   "tree": {
     "title": "Organizare",
@@ -14,7 +13,6 @@
     "rename": "Redenumește",
     "delete": "Șterge",
     "confirm": "Confirmă",
-    "accessTo": "Acces la {{name}}",
     "via": "prin {{name}}",
     "companyNamePlaceholder": "Nume companie",
     "locationNamePlaceholder": "Nume locație",
@@ -28,7 +26,7 @@
   },
   "picker": {
     "noPlacement": "Fără organizare",
-    "search": "🔍 Caută...",
+    "search": "Caută…",
     "loading": "Se încarcă...",
     "noOrganizations": "Nicio organizație.",
     "noResults": "Niciun rezultat.",

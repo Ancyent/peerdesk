@@ -24,6 +24,8 @@
       "@pd/audio/*": ["../shared/audio/*"],
       "@pd/viewer": ["../shared/viewer/index.ts"],
       "@pd/viewer/*": ["../shared/viewer/*"],
+      "@pd/machines": ["../shared/machines/index.ts"],
+      "@pd/machines/*": ["../shared/machines/*"],
       "react": ["./node_modules/@types/react"],
       "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
       "react/jsx-dev-runtime": ["./node_modules/@types/react/jsx-dev-runtime"],

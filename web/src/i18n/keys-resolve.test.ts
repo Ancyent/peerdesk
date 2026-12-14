@@ -12,7 +12,7 @@ const KNOWN_NS = new Set(
 );
 
 // Raw source of every component/page/hook — not i18n infra, not test files.
-// The shared viewer pieces render their strings through this app's catalogs,
+// The shared viewer and machine list render their strings through this app's catalogs,
 // so their keys must resolve here too.
 const sources = {
   ...import.meta.glob('../**/*.{ts,tsx}', {
@@ -20,7 +20,7 @@ const sources = {
     query: '?raw',
     import: 'default',
   }),
-  ...import.meta.glob('../../../shared/viewer/**/*.{ts,tsx}', {
+  ...import.meta.glob('../../../shared/{viewer,machines}/**/*.{ts,tsx}', {
     eager: true,
     query: '?raw',
     import: 'default',
@@ -34,8 +34,9 @@ const scannable = Object.entries(sources).filter(
 const resolves = (key: string) => i18n.t(key) !== key;
 
 describe('i18n keys resolve', () => {
-  it('scans the shared viewer sources too', () => {
+  it('scans the shared sources too', () => {
     expect(scannable.some(([p]) => p.includes('/shared/viewer/StatsOverlay.tsx'))).toBe(true);
+    expect(scannable.some(([p]) => p.includes('/shared/machines/MachineTable.tsx'))).toBe(true);
   });
 
   it('every direct t() key is ns:key colon form and resolves', () => {

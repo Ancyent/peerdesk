@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "hostbar",
+  "description": "The bar shown on top while someone is connected to this machine",
+  "platforms": ["windows", "linux", "macOS"],
+  "windows": ["hostbar"],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging"
+  ]
+}

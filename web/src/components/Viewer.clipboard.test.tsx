@@ -32,7 +32,7 @@ const key = (type: string, init: KeyboardEventInit) =>
 
 function base() {
   return {
-    stream: null,
+    stream: null, connected: true,
     onMouseMove: () => {}, onMouseDown: () => {}, onMouseUp: () => {}, onScroll: () => {},
   };
 }
@@ -71,5 +71,14 @@ describe('Viewer paste with clipboard sync', () => {
     act(() => { surface().dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
     key('keydown', { key: 'a', code: 'KeyA' });
     expect(onUserGesture).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Viewer mouse', () => {
+  it('tells the other machine that a button was let go, also over the black bars', () => {
+    const up = vi.fn();
+    render(<Viewer {...base()} onMouseUp={up} onKeyDown={() => {}} onKeyUp={() => {}} />);
+    act(() => { surface().dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: -50, clientY: -50 })); });
+    expect(up).toHaveBeenCalledWith(0);
   });
 });

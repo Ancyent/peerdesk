@@ -7,5 +7,9 @@
   "approvalFailed": "Could not send the response to the agent",
   "settingsLoadFailed": "Could not load your settings — showing defaults for now",
   "settingsSaveFailed": "Could not save your settings",
-  "passwordResetFailed": "Could not generate a new password"
+  "passwordResetFailed": "Could not generate a new password",
+  "endSessionFailed": "That could not be sent to the connection",
+  "sessionWindowFailed": "The session window could not be opened",
+  "macSettingsFailed": "System Settings could not be opened",
+  "macReopenFailed": "PeerDesk could not open itself again. Quit it and open it."
 }

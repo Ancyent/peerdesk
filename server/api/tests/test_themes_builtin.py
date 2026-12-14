@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from themes.builtin import BUILTIN_DIR, builtin_theme_id, pack_builtin
+from themes.builtin import AURORA_DIR, BUILTIN_DIR, builtin_theme_id, pack_builtin
 from themes.validate import validate_archive
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -12,6 +12,17 @@ def test_the_builtin_theme_passes_the_public_validator(tmp_path):
     result = validate_archive(pack_builtin(tmp_path))
     assert result.manifest.id == builtin_theme_id()
     assert "css/tokens.css" in result.files
+
+
+def test_aurora_is_still_a_complete_uploadable_theme(tmp_path):
+    # It used to be the default. A token it did not set would fall back to the
+    # new default and give a mix of the two looks.
+    result = validate_archive(pack_builtin(tmp_path, AURORA_DIR))
+    assert result.manifest.id == "aurora-glass"
+    aurora = (AURORA_DIR / "css" / "tokens.css").read_text()
+    default = (BUILTIN_DIR / "css" / "tokens.css").read_text()
+    for block in (":root", ":root[data-theme='light']"):
+        assert set(_tokens(aurora, block)) == set(_tokens(default, block))
 
 
 def test_the_builtin_theme_declares_every_target(tmp_path):
@@ -96,13 +107,9 @@ def test_builtin_tokens_match_the_web_stylesheet():
 def test_builtin_tokens_match_the_desktop_stylesheet():
     """The built-in theme and desktop/src/styles.css must not drift.
 
-    Desktop used to ship the surface recipe (--surface-* and --chrome-*) opaque,
-    pending a probe of whether WebKitGTK - the engine behind the Tauri window -
-    composites backdrop-filter at all. The probe (2026-08-01, against
-    libwebkit2gtk-4.1) confirmed it does, so desktop now carries the same glass
-    recipe as web and there is no longer a divergence to skip: every settable
-    token is compared exactly, the same way test_builtin_tokens_match_the_web_stylesheet
-    compares against web/src/branding.css.
+    Every settable token is compared exactly, the same way
+    test_builtin_tokens_match_the_web_stylesheet compares against
+    web/src/branding.css.
     """
     builtin = (BUILTIN_DIR / "css" / "tokens.css").read_text()
     desktop = (REPO_ROOT / "desktop" / "src" / "styles.css").read_text()

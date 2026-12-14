@@ -1,7 +1,10 @@
 {
   "tray": {
-    "show": "Show {{name}}",
-    "quit": "Quit"
+    "show": "Open {{name}}",
+    "quit": "Quit",
+    "connected": "{{name}} is connected",
+    "id": "ID {{id}}",
+    "access": "Let others connect to this PC"
   },
   "titlebar": {
     "minimize": "Minimize",
@@ -10,32 +13,46 @@
     "close": "Close"
   },
   "tabbar": {
-    "home": "Home",
-    "closeSession": "Close session {{id}}",
-    "sessionsHint": "Sessions open from Home only",
     "settings": "Settings"
-  },
-  "statusbar": {
-    "accessDenied": "Access denied: an administrator rejected this machine",
-    "pendingApproval": "Waiting for an administrator to approve this machine in the dashboard",
-    "connectedTo": "Connected to {{host}}",
-    "standalone": "Running in standalone mode"
   },
   "updateBadge": {
     "updateTooltip": "Update available: v{{version}} — click to update",
     "linkCopied": "Link copied — open in browser",
     "updateAvailable": "Update available · v{{version}}",
-    "upToDate": "up to date",
-    "checking": "checking…"
+    "upToDate": "up to date"
   },
   "updateDialog": {
-    "title": "Update available",
-    "body": "You are on v{{current}}. v{{latest}} is available.",
+    "title": "A new version is ready",
+    "body": "You have {{current}}. Installing {{latest}} takes about a minute: open sessions close, and the app opens again by itself.",
+    "notes": "What changed",
     "yes": "Update now",
-    "no": "Not now",
-    "later": "Remind me later",
+    "again": "Try again",
+    "later": "Later",
     "skip": "Skip this version",
-    "downloading": "Downloading update… {{percent}}%",
-    "installing": "Installing — the app will restart"
+    "failed": "The update could not be installed. Nothing changed.",
+    "downloading": "Downloading… {{percent}}%",
+    "installing": "Installing. The app opens again by itself."
+  },
+  "menu": {
+    "about": "About {{name}}",
+    "settings": "Settings…",
+    "services": "Services",
+    "hide": "Hide {{name}}",
+    "hideOthers": "Hide Others",
+    "showAll": "Show All",
+    "quit": "Quit {{name}}",
+    "edit": "Edit",
+    "undo": "Undo",
+    "redo": "Redo",
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "selectAll": "Select All",
+    "window": "Window",
+    "open": "Open {{name}}",
+    "minimize": "Minimize",
+    "zoom": "Zoom",
+    "fullScreen": "Full Screen",
+    "close": "Close Window"
   }
 }

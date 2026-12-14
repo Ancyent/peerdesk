@@ -41,7 +41,7 @@ describe('useConnectGate', () => {
     const openSession = vi.fn();
     const gate = mount({ id: '1' }, async () => {}, openSession);
     act(() => { gate().requestConnect('123456789'); });
-    expect(openSession).toHaveBeenCalledWith('123456789');
+    expect(openSession).toHaveBeenCalledWith('123456789', undefined);
     expect(gate().pendingConnect).toBeNull();
   });
 

@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { styleOnce } from './styleOnce';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'icon';
@@ -163,5 +163,30 @@ export function Button({
         {success ? <Check /> : null}
       </span>
     </button>
+  );
+}
+
+interface LinkProps extends Pick<Props, 'variant' | 'aria-label' | 'children' | 'style'> {
+  href: string;
+  /** A plain click. One meant for the browser (a new tab, a download) is left
+   *  to it. */
+  onClick: () => void;
+}
+
+/** A button that has an address, so it can also be opened in another tab. */
+export function LinkButton({ variant = 'primary', href, children, style, onClick, ...rest }: LinkProps) {
+  styleOnce('pd-button', CSS);
+  const click = (e: MouseEvent) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onClick();
+  };
+  return (
+    <a
+      data-pd-btn href={href} aria-label={rest['aria-label']} onClick={click}
+      style={{ textDecoration: 'none', ...SIZING[variant], ...SKIN[variant], ...style }}
+    >
+      {children}
+    </a>
   );
 }

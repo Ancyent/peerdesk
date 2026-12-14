@@ -1,12 +1,13 @@
 import { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { api, setOnAuthFailure, refreshAccessToken } from '../api/client';
+import { api, ApiError, setOnAuthFailure, setOnRefreshed, refreshAccessToken } from '../api/client';
 import type { UserOut, AccountMembershipOut } from '../api/client';
 import { getTokens, setTokens as storeSetTokens, clear as clearStore, getStorageKind } from '@pd/auth';
 import { isIdleExpired, IDLE_THRESHOLD_MS } from '@pd/auth';
-import { tokenExpiringSoon, accountIdFromToken } from '@pd/auth';
+import { tokenExpiringSoon, accountIdFromToken, userIdFromToken, sameIdentity } from '@pd/auth';
 import { useActivityTracker } from '../hooks/useActivityTracker';
 import i18n from '../i18n';
+import { TwoFactorRequiredError, WrongCodeError } from './twoFactor';
 
 // DB wins on load: once a user record with a supported, different language
 // is available, it overrides the local/browser default P1 set via
@@ -28,7 +29,9 @@ export interface AuthContextValue extends AuthState {
   accounts: AccountMembershipOut[];
   activeAccountId: string | null;
   role: string | null;
-  login: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
+  /** `code` is the one from an authenticator app, for an account that wants it
+   *  (see TwoFactorRequiredError). */
+  login: (email: string, password: string, rememberMe?: boolean, code?: string) => Promise<void>;
   register: (email: string, name: string, password: string, rememberMe?: boolean) => Promise<void>;
   logout: () => void;
   setSessionActive: (active: boolean) => void;
@@ -97,6 +100,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // What is stored is shared with the other tabs, and the account can also be
+  // changed on another computer. This tab goes along, name and machines
+  // together, but never under a running session: that one stays whose it is.
+  const mine = useRef(state.accessToken);
+  useEffect(() => { mine.current = state.accessToken; }, [state.accessToken]);
+  const followStored = useCallback(() => {
+    const stored = getTokens()?.access;
+    const now = mine.current;
+    if (!stored || !now || stored === now) return;
+    if (!sameIdentity(now, stored)) {
+      if (sessionActive.current) return;
+      if (userIdFromToken(now) !== userIdFromToken(stored)) {
+        api.users.me(stored).then(user => {
+          const latest = getTokens()?.access;
+          if (!latest || !sameIdentity(latest, stored)) return;
+          applyUserLanguage(user);
+          setState({ user, accessToken: latest, loading: false });
+        }).catch(() => { /* the next look tries again */ });
+        return;
+      }
+    }
+    setState(s => ({ ...s, accessToken: stored }));
+  }, []);
+  useEffect(() => {
+    setOnRefreshed(followStored);
+    window.addEventListener('storage', followStored);
+    return () => window.removeEventListener('storage', followStored);
+  }, [followStored]);
+
   const setSessionActive = useCallback((active: boolean) => {
     sessionActive.current = active;
     if (active) lastActivity.current = Date.now();
@@ -104,8 +136,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pendingLogout.current = false;
       clearStore();
       setState({ accessToken: null, user: null, loading: false });
+    } else if (!active) {
+      followStored();
     }
-  }, []);
+  }, [followStored]);
 
   useActivityTracker(useCallback(() => { lastActivity.current = Date.now(); }, []));
 
@@ -132,12 +166,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const recentlyActive = now - lastActivity.current < IDLE_THRESHOLD_MS;
       if (recentlyActive && tokenExpiringSoon(getTokens()?.access, now, 2 * 60 * 1000)) {
         refreshAccessToken()
-          .then(() => setState(s => ({ ...s, accessToken: getTokens()?.access ?? s.accessToken })))
+          .then(followStored)
           .catch(() => {}); // a real failure surfaces via the next API call's interceptor
+      } else {
+        followStored();
       }
     }, 60_000);
     return () => clearInterval(id);
-  }, [state.user, doLogout]);
+  }, [state.user, doLogout, followStored]);
 
   const finishAuth = async (access: string) => {
     const user = await api.users.me(access);
@@ -151,8 +187,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await finishAuth(access);
   }, []);
 
-  const login = useCallback(async (email: string, password: string, rememberMe = false) => {
-    const tokens = await api.auth.login(email, password, rememberMe);
+  const login = useCallback(async (email: string, password: string, rememberMe = false, code = '') => {
+    let tokens = await api.auth.login(email, password, rememberMe);
+    // These tokens are empty strings, not a session. Both steps run each time,
+    // so the short-lived token between them never has to outlive someone
+    // looking for their phone.
+    if (tokens.requires_2fa) {
+      if (!code || !tokens.temp_token) throw new TwoFactorRequiredError();
+      try {
+        tokens = await api.auth.loginCode(tokens.temp_token, code, rememberMe);
+      } catch (e) {
+        throw e instanceof ApiError && e.status === 401 ? new WrongCodeError() : e;
+      }
+    }
     await applyTokens(tokens.access_token, tokens.refresh_token, rememberMe);
   }, [applyTokens]);
 

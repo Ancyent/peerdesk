@@ -16,7 +16,7 @@ html, body, #root {
 }
 
 /* Only html and body carry the base colour. #root deliberately does not: it
-   sits above the aurora layer below, and an opaque fill there would hide it. */
+   sits above the --page-image layer below, and an opaque fill there would hide it. */
 html, body {
   /* Was hardcoded #182030, which duplicated --bg-base and would have kept the
      page dark in the light theme. */
@@ -26,8 +26,8 @@ html, body {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
-/* The aurora wash. Static gradients, so this costs nothing to composite - but
-   it is what gives backdrop-filter something to refract. Over a flat base,
+/* The page backdrop: nothing by default, a theme's gradient or image when it
+   sets one. It is what gives backdrop-filter something to refract; over a flat base,
    glass is indistinguishable from a plain opaque panel. */
 body::before {
   content: '';
@@ -55,24 +55,24 @@ body::before {
 :root {
   color-scheme: dark;
 
-  --bg-base:    #0b111c;
-  --bg-surface: #172131;
-  --bg-sidebar: #080d16;
-  --bg-hover:   #24334a;
-  --bg-active:  #2b3d59;
-  --bg-raised:  #1e2a3d;
+  --bg-base:    #1c2126;
+  --bg-surface: #282f36;
+  --bg-sidebar: #14181c;
+  --bg-hover:   #343c44;
+  --bg-active:  #414b54;
+  --bg-raised:  #2f373f;
 
-  --border:     rgba(34, 197, 176, 0.24);
-  --border-dim: rgba(148, 176, 200, 0.14);
+  --border:     rgba(225, 235, 245, 0.24);
+  --border-dim: rgba(225, 235, 245, 0.14);
 
-  --text-1: #f2f6fa;
-  --text-2: #b9c7d8;
-  --text-3: #8595aa;
+  --text-1: #eef2f4;
+  --text-2: #bcc6cf;
+  --text-3: #a3afb9;
 
   /* Splits the difference between the old web teal #00c896 and the desktop
      cyan #26c6da, so both apps can land on one accent. */
   --accent:       #22c5b0;
-  --accent-2:     #3ba7f0;
+  --accent-2:     #5fb0ee;
   --accent-hover: #3ad9c4;
 
   /* Text drawn ON a filled accent or danger button. The app hardcoded '#fff'
@@ -85,27 +85,24 @@ body::before {
   --green:      #34d8a4;
   --green-bg:   rgba(52, 216, 164, 0.14);
   --green-glow: rgba(52, 216, 164, 0.28);
-  --red:        #f87171;
-  --red-bg:     rgba(248, 113, 113, 0.14);
-  --yellow:     #fbbf24;
+  --red:        #ff8f85;
+  --red-bg:     rgba(255, 143, 133, 0.14);
+  --yellow:     #ffc973;
 
   --radius: 12px;
 
-  --page-image:
-    radial-gradient(1000px 700px at 15% 12%, rgba(34, 197, 176, 0.30), transparent 62%),
-    radial-gradient(880px 620px at 85% 4%,  rgba(59, 167, 240, 0.27), transparent 62%),
-    radial-gradient(900px 720px at 62% 78%, rgba(126, 87, 224, 0.25), transparent 65%);
+  --page-image: none;
 
   /* The surface recipe as tokens, so a panel can move between glass and solid
      without touching a component. Desktop ships this exact set too - a probe
      (2026-08-01) confirmed WebKitGTK, the engine behind the Tauri window,
      composites backdrop-filter, so the two stylesheets no longer diverge. */
-  --surface-bg:     rgb(255 255 255 / 0.07);
-  --surface-border: 1px solid rgb(255 255 255 / 0.13);
-  --surface-blur:   blur(14px) saturate(160%);
-  --surface-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.15), 0 10px 30px -8px rgb(0 0 0 / 0.5);
-  --chrome-bg:      rgb(255 255 255 / 0.04);
-  --chrome-blur:    blur(18px) saturate(150%);
+  --surface-bg:     #282f36;
+  --surface-border: 1px solid rgba(225, 235, 245, 0.12);
+  --surface-blur:   none;
+  --surface-shadow: 0 1px 3px rgb(0 0 0 / 0.28);
+  --chrome-bg:      #14181c;
+  --chrome-blur:    none;
 
   /* --- reserved: security-critical UI ---------------------------------- *
    * The confirm dialog, the modal shell and the session-approval prompt
@@ -121,21 +118,21 @@ body::before {
    *
    * They still follow light and dark, because they are declared in both
    * blocks. They stop following the *theme*, not the appearance. */
-  --pd-sys-surface-bg:     rgb(255 255 255 / 0.07);
-  --pd-sys-surface-border: 1px solid rgb(255 255 255 / 0.13);
-  --pd-sys-surface-blur:   blur(14px) saturate(160%);
-  --pd-sys-surface-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.15), 0 10px 30px -8px rgb(0 0 0 / 0.5);
+  --pd-sys-surface-bg:     #282f36;
+  --pd-sys-surface-border: 1px solid rgba(225, 235, 245, 0.12);
+  --pd-sys-surface-blur:   none;
+  --pd-sys-surface-shadow: 0 14px 40px -10px rgb(0 0 0 / 0.60);
   --pd-sys-radius:      12px;
-  --pd-sys-overlay:     rgba(5, 8, 13, 0.72);
-  --pd-sys-border:      rgba(34, 197, 176, 0.24);
-  --pd-sys-border-dim:  rgba(148, 176, 200, 0.14);
-  --pd-sys-text-1:      #f2f6fa;
-  --pd-sys-text-2:      #b9c7d8;
-  --pd-sys-text-3:      #8595aa;
+  --pd-sys-overlay:     rgba(8, 10, 12, 0.66);
+  --pd-sys-border:      rgba(225, 235, 245, 0.24);
+  --pd-sys-border-dim:  rgba(225, 235, 245, 0.14);
+  --pd-sys-text-1:      #eef2f4;
+  --pd-sys-text-2:      #bcc6cf;
+  --pd-sys-text-3:      #a3afb9;
   --pd-sys-accent:      #22c5b0;
   --pd-sys-accent-bg:   rgba(34, 197, 176, 0.14);
   --pd-sys-accent-ink:  #04201d;
-  --pd-sys-danger:      #f87171;
+  --pd-sys-danger:      #ff8f85;
   --pd-sys-danger-ink:  #2a0b0d;
 }
 
@@ -143,81 +140,69 @@ body::before {
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --bg-base:    #eef2f7;
+  --bg-base:    #fbfcfc;
   --bg-surface: #ffffff;
-  --bg-sidebar: #e7ecf3;
-  --bg-hover:   #e2e8f0;
-  --bg-active:  #d3dce8;
+  --bg-sidebar: #e8ecef;
+  --bg-hover:   #dfe5e9;
+  --bg-active:  #ced7dd;
   --bg-raised:  #ffffff;
 
-  --border:     rgba(13, 139, 125, 0.30);
-  --border-dim: rgba(15, 30, 50, 0.13);
+  --border:     rgba(20, 30, 40, 0.26);
+  --border-dim: rgba(20, 30, 40, 0.14);
 
-  --text-1: #0d1420;
-  --text-2: #3d4b5c;
-  --text-3: #64748b;
+  --text-1: #141a1f;
+  --text-2: #44505b;
+  --text-3: #55616c;
 
   /* Darker than the dark-theme accent so white ink clears 4.5:1 on the filled
      button. Same hue, so the brand does not shift between themes. */
-  --accent:       #0d8b7d;
+  --accent:       #0a6f63;
   --accent-2:     #1f6feb;
-  --accent-hover: #0b7568;
+  --accent-hover: #095e54;
 
   --accent-ink: #ffffff;
   --danger-ink: #ffffff;
 
-  --green:      #0f9d63;
-  --green-bg:   rgba(15, 157, 99, 0.12);
-  --green-glow: rgba(15, 157, 99, 0.22);
-  --red:        #d64550;
-  --red-bg:     rgba(214, 69, 80, 0.12);
-  --yellow:     #b45309;
+  --green:      #0d7046;
+  --green-bg:   rgba(13, 112, 70, 0.11);
+  --green-glow: rgba(13, 112, 70, 0.20);
+  --red:        #b3261e;
+  --red-bg:     rgba(179, 38, 30, 0.09);
+  --yellow:     #8a4b00;
 
   --radius: 12px;
 
-  --page-image:
-    radial-gradient(1000px 700px at 15% 12%, rgba(13, 139, 125, 0.22), transparent 62%),
-    radial-gradient(880px 620px at 85% 4%,  rgba(31, 111, 235, 0.20), transparent 62%),
-    radial-gradient(900px 720px at 62% 78%, rgba(150, 110, 220, 0.18), transparent 65%);
+  --page-image: none;
 
-  /* Light glass is a different trick: a heavy white wash, a DARK outline, and a
-     real drop shadow. A white edge on a white panel over a pale backdrop is
-     invisible - blur cannot do the separating work here the way it does on dark.
-     The inset highlight stays white; it is a specular effect, not an edge. */
-  --surface-bg:     rgb(255 255 255 / 0.62);
-  --surface-border: 1px solid rgb(15 30 50 / 0.12);
-  --surface-blur:   blur(16px) saturate(180%);
-  --surface-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.7), 0 10px 30px -10px rgb(15 30 50 / 0.18);
-  --chrome-bg:      rgb(255 255 255 / 0.6);
-  --chrome-blur:    blur(18px) saturate(150%);
+  --surface-bg:     #ffffff;
+  --surface-border: 1px solid rgba(20, 30, 40, 0.13);
+  --surface-blur:   none;
+  --surface-shadow: 0 1px 2px rgb(20 30 40 / 0.08);
+  --chrome-bg:      #e8ecef;
+  --chrome-blur:    none;
 
   /* Reserved: see the dark block above for why these are literals. */
-  --pd-sys-surface-bg:     rgb(255 255 255 / 0.62);
-  --pd-sys-surface-border: 1px solid rgb(15 30 50 / 0.12);
-  --pd-sys-surface-blur:   blur(16px) saturate(180%);
-  --pd-sys-surface-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.7), 0 10px 30px -10px rgb(15 30 50 / 0.18);
+  --pd-sys-surface-bg:     #ffffff;
+  --pd-sys-surface-border: 1px solid rgba(20, 30, 40, 0.13);
+  --pd-sys-surface-blur:   none;
+  --pd-sys-surface-shadow: 0 14px 40px -10px rgb(20 30 40 / 0.30);
   --pd-sys-radius:      12px;
-  --pd-sys-overlay:     rgba(15, 30, 50, 0.45);
-  --pd-sys-border:      rgba(13, 139, 125, 0.30);
-  --pd-sys-border-dim:  rgba(15, 30, 50, 0.13);
-  --pd-sys-text-1:      #0d1420;
-  --pd-sys-text-2:      #3d4b5c;
-  --pd-sys-text-3:      #64748b;
-  --pd-sys-accent:      #0d8b7d;
-  --pd-sys-accent-bg:   rgba(13, 139, 125, 0.12);
+  --pd-sys-overlay:     rgba(20, 26, 31, 0.42);
+  --pd-sys-border:      rgba(20, 30, 40, 0.26);
+  --pd-sys-border-dim:  rgba(20, 30, 40, 0.14);
+  --pd-sys-text-1:      #141a1f;
+  --pd-sys-text-2:      #44505b;
+  --pd-sys-text-3:      #55616c;
+  --pd-sys-accent:      #0a6f63;
+  --pd-sys-accent-bg:   rgba(10, 111, 99, 0.12);
   --pd-sys-accent-ink:  #ffffff;
-  --pd-sys-danger:      #d64550;
+  --pd-sys-danger:      #b3261e;
   --pd-sys-danger-ink:  #ffffff;
 }
 
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; transform: scale(1); }
   50%       { opacity: 0.4; transform: scale(0.85); }
-}
-
-@keyframes scan-line {
-  0%   { top: 0; }
-  100% { top: 110px; }
 }
 
 @keyframes slide-in {
@@ -271,13 +256,6 @@ body::before {
 /* PageHeader: the actions slot sits on the right of the title row. */
 .pd-page-header-actions { margin-left: auto; }
 
-/* The Machines search keeps its 200px on wide screens. */
-.pd-search { width: 200px; }
-
-/* A form row (invite bar, API key bar) whose controls wrap under the field
-   rather than squeezing it to nothing. */
-.pd-form-row-field { flex: 1 1 220px; min-width: 0; }
-
 /* Org tree row actions (add, rename, delete). Shown on hover, and also while
    the row or one of its buttons has keyboard focus, so they are reachable
    without a mouse. A touch screen has no hover at all, so there they are
@@ -300,5 +278,4 @@ body::before {
    which turns the AppShell sidebar into an off-canvas drawer. */
 @media (max-width: 720px) {
   .pd-page-header-actions { margin-left: 0; flex-basis: 100%; }
-  .pd-search { width: 100%; }
 }

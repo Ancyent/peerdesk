@@ -1,11 +1,9 @@
 {
   "subtitle": "Ai fost invitat într-un cont PeerDesk",
-  "acceptError": "Invitația nu a putut fi acceptată",
   "signedInAsPrefix": "Ești autentificat ca",
   "signedInAsSuffix": ". Acceptă invitația pentru a te alătura contului.",
   "accept": {
-    "submit": "Acceptă invitația",
-    "submitting": "Se acceptă…"
+    "submit": "Acceptă invitația"
   },
   "fields": {
     "fullName": "Nume complet",
@@ -13,8 +11,7 @@
     "passwordMin": "Parolă (minim 8 caractere)"
   },
   "form": {
-    "submit": "Creează cont și acceptă",
-    "submitting": "Se creează contul…"
+    "submit": "Creează cont și acceptă"
   },
   "haveAccountPrefix": "Ai deja un cont PeerDesk cu acest email?",
   "signInLink": "Autentifică-te",

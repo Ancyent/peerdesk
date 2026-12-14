@@ -1,28 +1,112 @@
 {
+  "sheet": {
+    "title": "Conectare la {{name}}",
+    "note": "Folosește parola afișată pe acea mașină sau pe cea permanentă.",
+    "password": "Parolă",
+    "passwordHint": "Afișată pe celălalt ecran",
+    "remember": "Ține minte parola",
+    "rememberNote": "Se păstrează în contul tău, ca să te conectezi fără s-o scrii.",
+    "connect": "Conectează",
+    "cancel": "Anulează",
+    "close": "Închide",
+    "tryAgain": "Încearcă din nou",
+    "askAgain": "Cere din nou",
+    "connecting": "Se conectează la {{name}}",
+    "usingSaved": "Se folosește parola salvată.",
+    "checking": "Se verifică parola.",
+    "waiting": "Se așteaptă ca cineva de acolo să accepte. Are la dispoziție 60 de secunde.",
+    "opening": "Acceptat. Se deschide imaginea.",
+    "wrong": "Parola nu este corectă. Uită-te din nou pe celălalt ecran, parolele temporare se schimbă.",
+    "savedRefused": "Parola salvată nu mai este valabilă, așa că a fost ștearsă. Scrie-o pe cea nouă.",
+    "declined": "Conexiunea nu a fost acceptată",
+    "declinedNote": "Cineva de la {{name}} a refuzat sau nimeni nu a răspuns la timp.",
+    "notAnswering": "{{name}} nu răspunde",
+    "notAnsweringNote": "Verifică dacă este pornită și conectată la internet.",
+    "notAnsweringSeen": "A fost online ultima dată {{when}}. Verifică dacă este pornită și conectată la internet.",
+    "noAccess": "Nu ai acces la această mașină",
+    "noAccessNote": "Cere-i administratorului să te adauge sau autentifică-te cu alt cont.",
+    "noAccessAsk": "Cere-i administratorului să te adauge.",
+    "otherAccount": "Folosește alt cont",
+    "failed": "Nu s-a putut face conexiunea la {{name}}",
+    "saveFailed": "Ești conectat, dar parola nu a putut fi salvată.",
+    "thatMachine": "acel calculator"
+  },
+  "notice": {
+    "lost": "Conexiune pierdută",
+    "lostNote": "Se încearcă din nou. Sesiunea continuă de unde ai rămas.",
+    "gaveUp": "Nu s-a putut reface conexiunea la {{name}}",
+    "takenBy": "{{name}} a preluat sesiunea",
+    "taken": "Altcineva a preluat sesiunea",
+    "takenNote": "O singură persoană poate controla {{name}} la un moment dat.",
+    "takeBack": "Preia înapoi",
+    "ended": "Sesiunea a fost încheiată de la {{name}}",
+    "endedNote": "Cineva de la acel calculator a închis conexiunea.",
+    "idle": "Deconectat pentru că nu se întâmpla nimic",
+    "idleNote": "{{name}} încheie sesiunile nefolosite o vreme.",
+    "connectAgain": "Conectează-te din nou"
+  },
+  "bar": {
+    "label": "Sesiune cu {{name}}",
+    "state": {
+      "direct": "Conexiune directă",
+      "relay": "Conectat prin server",
+      "connected": "Conectat",
+      "trying": "Se încearcă din nou",
+      "ended": "Încheiată"
+    },
+    "screens": "Ecrane",
+    "screen": "Ecran",
+    "screenTitle": "Ecran {{n}} ({{width}}×{{height}})",
+    "picture": "Imagine",
+    "keys": "Taste",
+    "files": "Fișiere",
+    "sound": "Sunet",
+    "keyboard": "Arată sau ascunde tastatura",
+    "watching": "Doar privești",
+    "watchingHost": "Calculatorul acela te lasă doar să privești deocamdată.",
+    "watchingOwn": "Ai ales doar să privești. Se schimbă din Taste.",
+    "fullscreen": "Ecran complet",
+    "leaveFullscreen": "Ieși din ecran complet",
+    "showBar": "Arată sau ascunde bara sesiunii",
+    "disconnect": "Deconectează",
+    "screensHeld": "Legătura cu serverul s-a pierdut. Conectează-te din nou ca să schimbi ecranul."
+  },
+  "picture": {
+    "sharp": "Clară",
+    "sharpNote": "Rezoluție completă. Cea mai bună pentru text mic.",
+    "balanced": "Echilibrată",
+    "balancedNote": "Până la 1080p. Bună pentru cele mai multe lucruri.",
+    "fast": "Rapidă",
+    "fastNote": "Până la 720p. Pentru rețele lente.",
+    "custom": "Proprie",
+    "customNote": "Rezoluție completă, cu limitele tale.",
+    "fps": "cadre/s",
+    "kbps": "kbit/s",
+    "delay": "întârziere",
+    "rate": "Mbit/s",
+    "pointer": "Arată cursorul lor",
+    "keepNumbers": "Păstrează cifrele pe ecran",
+    "save": "Salvează ce se vede pe ecran"
+  },
+  "keys": {
+    "ctrlAltDel": "Trimite Ctrl + Alt + Delete",
+    "ctrlAltDelNote": "Acea mașină primește Ctrl + Alt + Delete doar dacă PeerDesk e instalat ca serviciu.",
+    "windows": "Trimite tasta Windows",
+    "altTab": "Trimite Alt + Tab",
+    "cmdSpace": "Trimite ⌘ + Space",
+    "cmdTab": "Trimite ⌘ + Tab",
+    "forceQuit": "Trimite ⌥ + ⌘ + Esc",
+    "cmdAsCtrl": "Folosește ⌘ ca Ctrl",
+    "cmdAsCtrlNote": "⌘C și ⌘V copiază și lipesc și acolo.",
+    "ownPointer": "Cursoare separate",
+    "ownPointerNote": "Al lor rămâne pe loc. Vine la al tău doar pentru clic, tras sau derulare, ori când stai pe loc două secunde.",
+    "watchOnly": "Doar privește",
+    "watchOnlyNote": "Mouse-ul și tastatura rămân pe acest computer."
+  },
   "audio": {
-    "mute": "Dezactivează sunetul",
-    "unmute": "Activează sunetul",
     "muteTitle": "Oprește sunetul mașinii la distanță",
     "unmuteTitle": "Redă sunetul mașinii la distanță",
     "blockedTitle": "Sunetul e în pauză până dai un clic: apasă aici sau oriunde în sesiune"
-  },
-  "controls": {
-    "dragToMove": "Trage pentru a muta",
-    "open": "Deschide comenzile",
-    "collapse": "Restrânge",
-    "fullscreen": "Ecran complet",
-    "exitFullscreen": "Ieși din ecran complet",
-    "disconnect": "Deconectare",
-    "stats": "Statistici",
-    "cursor": "Cursor",
-    "quality": "Calitate",
-    "viewOnly": "Doar vizualizare",
-    "viewOnlyOn": "Doar vizualizare (activă)",
-    "files": "Fișiere",
-    "screenshot": "Captură de ecran",
-    "ctrlAltDel": "Ctrl+Alt+Del",
-    "inputDisabled": "Control dezactivat de gazdă",
-    "inputDisabledHint": "Gazda a dezactivat controlul tastaturii și al mouse-ului pentru această sesiune. Poți vedea în continuare ecranul."
   },
   "stats": {
     "speed": "Viteză",
@@ -31,28 +115,17 @@
     "res": "Rez.",
     "loss": "Pierderi"
   },
-  "display": {
-    "monitorLabel": "Monitor {{n}} ({{width}}×{{height}})",
-    "default": "Implicit"
-  },
   "fileTransfer": {
     "empty": "Fișierul este gol, nu este nimic de trimis.",
-    "sendFile": "Trimite fișier",
+    "choose": "Alege un fișier…",
+    "note": "Ajunge în Descărcări pe {{name}}.",
     "sent": "Trimis",
-    "failed": "Eșuat"
+    "failed": "Nu s-a trimis",
+    "close": "Închide"
   },
   "codeBlock": {
     "copy": "Copiază comanda",
     "copied": "Copiat"
-  },
-  "quality": {
-    "presets": {
-      "good": "Calitate bună a imaginii",
-      "balanced": "Echilibrat",
-      "reaction": "Optimizează timpul de reacție",
-      "custom": "Personalizat"
-    },
-    "bitrateLabel": "Rată de biți (kbps)"
   },
   "terminal": {
     "disabledTitle": "Accesul la terminal este dezactivat",
@@ -86,13 +159,17 @@
     "localTooLarge": "Textul este prea mare pentru a fi trimis ({{size}}; limita este {{limit}})."
   },
   "errors": {
-    "wrongPassword": "ID sau parolă greșită",
-    "machineNotFound": "Mașina nu a fost găsită",
+    "wrongPassword": "Parolă greșită",
+    "machineNotFound": "Acea mașină nu răspunde.",
     "hmacNotConfigured": "Această mașină nu poate verifica încă parolele. Repornește PeerDesk pe ea sau actualizeaz-o.",
     "challengeExpired": "Cererea de conectare a expirat. Încearcă din nou.",
     "accessRequired": "Nu ai acces la această mașină. Autentifică-te cu un cont căruia i s-a acordat acces la ea sau cere-l administratorului ei.",
     "accessNotConfirmed": "Accesul tău la această mașină nu a putut fi confirmat. Încearcă din nou.",
     "accessCheckFailed": "Serverul nu a putut verifica accesul tău acum. Încearcă din nou peste câteva momente.",
-    "generic": "Nu s-a putut conecta ({{code}})."
+    "generic": "Nu s-a putut conecta ({{code}}).",
+    "crypto": "Parola nu a putut fi pregătită pe acest computer.",
+    "connectionDenied": "Conexiunea nu a fost acceptată.",
+    "signalingUnreachable": "Serverul PeerDesk nu răspunde. Verifică conexiunea la internet.",
+    "remoteUnreachable": "Mașina a acceptat, dar imaginea nu a putut ajunge până aici. Poate fi oprită de un firewall."
   }
 }

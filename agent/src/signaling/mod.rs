@@ -1,3 +1,4 @@
+use crate::permissions::Credentials;
 use anyhow::Result;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -11,9 +12,17 @@ pub enum SignalingMessage {
         peer_id: String,
         password_hash: String,
         hmac_key: String,
+        /// A second password that works too, shown on the host's screen.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        temporary_password_hash: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        temporary_hmac_key: Option<String>,
     },
     Registered {
         peer_id: String,
+        /// Whether the server checks the temporary password as well.
+        #[serde(default)]
+        takes_temporary: bool,
     },
     ViewerJoined {
         viewer_id: String,
@@ -21,6 +30,17 @@ pub enum SignalingMessage {
     ViewerPending {
         viewer_id: String,
         remote_ip: String,
+        /// The account's name. Absent when the viewer is not signed in, and
+        /// from a server older than this field.
+        #[serde(default)]
+        viewer_name: Option<String>,
+        /// The session this viewer had and lost, when its program comes back
+        /// by itself.
+        #[serde(default)]
+        resumes: Option<String>,
+        /// Which password they used, when this host has two.
+        #[serde(default)]
+        password_kind: Option<crate::permissions::PasswordKind>,
     },
     Approve {
         viewer_id: String,
@@ -72,6 +92,10 @@ pub enum SignalingMessage {
     ///
     /// `audio` reads the same way: agents older than host audio send no audio
     /// track, so absent means "no audio" and the viewer draws no mute control.
+    ///
+    /// `ctrl_alt_del` says whether that combination does anything here: on
+    /// Windows only the service can bring up the security screen. Absent means
+    /// an older agent, which never said.
     Capabilities {
         input: bool,
         file_transfer: bool,
@@ -81,18 +105,43 @@ pub enum SignalingMessage {
         clipboard: bool,
         #[serde(default)]
         audio: bool,
+        #[serde(default)]
+        ctrl_alt_del: bool,
+        /// The viewer may ask for a pointer of its own. Absent: an older agent.
+        #[serde(default)]
+        own_pointer: bool,
+        /// The system here, as `std::env::consts::OS` names it. A viewer on a
+        /// Mac sends other keys to another Mac. Absent: an older agent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        os: Option<String>,
     },
+    /// Someone at this machine ended the session, or (`idle`) the machine did
+    /// because nothing was done in it. The viewer must not come back by
+    /// itself, as it would after a lost connection.
+    SessionEnded {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        idle: bool,
+    },
+}
+
+/// What this host registers as.
+pub struct Host {
+    pub peer_id: String,
+    pub password: Credentials,
+    /// Works beside `password`, where the server knows how.
+    pub temporary: Option<Credentials>,
+    /// Told whether the server does.
+    pub temporary_works: Option<tokio::sync::watch::Sender<bool>>,
 }
 
 pub async fn run(
     signaling_url: &str,
-    peer_id: &str,
-    password_hash: &str,
-    hmac_key: &str,
+    host: Host,
     to_webrtc: Sender<SignalingMessage>,
     mut from_webrtc: Receiver<SignalingMessage>,
     connected: Option<tokio::sync::watch::Sender<bool>>,
 ) -> Result<()> {
+    let peer_id = host.peer_id.as_str();
     // Reports registration state to whoever asked (the service helper's
     // status file). Only real transitions are published.
     let set_connected = |up: bool| {
@@ -132,8 +181,10 @@ pub async fn run(
 
         let register = SignalingMessage::Register {
             peer_id: peer_id.to_string(),
-            password_hash: password_hash.to_string(),
-            hmac_key: hmac_key.to_string(),
+            password_hash: host.password.password_hash.clone(),
+            hmac_key: host.password.hmac_key.clone(),
+            temporary_password_hash: host.temporary.as_ref().map(|t| t.password_hash.clone()),
+            temporary_hmac_key: host.temporary.as_ref().map(|t| t.hmac_key.clone()),
         };
         if let Err(e) = write
             .send(Message::Text(serde_json::to_string(&register)?))
@@ -165,10 +216,13 @@ pub async fn run(
                 msg = read.next() => match msg {
                     Some(Ok(Message::Text(text))) => {
                         match serde_json::from_str::<SignalingMessage>(&text) {
-                            Ok(SignalingMessage::Registered { peer_id: acked }) => {
+                            Ok(SignalingMessage::Registered { peer_id: acked, takes_temporary }) => {
                                 tracing::info!("Registered with signaling server, peer_id={}", acked);
                                 backoff_secs = 1; // confirmed — reset after a good registration
                                 set_connected(true);
+                                if let Some(tx) = &host.temporary_works {
+                                    tx.send_replace(takes_temporary);
+                                }
                             }
                             Ok(SignalingMessage::Error { code }) if code == "peer_id_in_use" => {
                                 // The server still holds a registration for this
@@ -232,10 +286,14 @@ mod tests {
             peer_id: "123456789".into(),
             password_hash: "hash".into(),
             hmac_key: "deadbeef".into(),
+            temporary_password_hash: None,
+            temporary_hmac_key: None,
         };
         let json = serde_json::to_string(&msg).unwrap();
         assert!(json.contains("\"type\":\"register\""));
         assert!(json.contains("\"peer_id\":\"123456789\""));
+        // A host with one password says nothing of another.
+        assert!(!json.contains("temporary"));
     }
 
     #[test]
@@ -250,6 +308,27 @@ mod tests {
         let json = r#"{"type":"viewer_pending","viewer_id":"abc","remote_ip":"1.2.3.4"}"#;
         let msg: SignalingMessage = serde_json::from_str(json).unwrap();
         assert!(matches!(msg, SignalingMessage::ViewerPending { .. }));
+    }
+
+    #[test]
+    fn says_which_password_was_used_only_when_the_server_does() {
+        use crate::permissions::PasswordKind;
+        let kind = |extra: &str| {
+            let json = format!(r#"{{"type":"viewer_pending","viewer_id":"a","remote_ip":"192.0.2.4"{extra}}}"#);
+            match serde_json::from_str(&json).unwrap() {
+                SignalingMessage::ViewerPending { password_kind, .. } => password_kind,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(kind(""), None);
+        assert_eq!(kind(r#","password_kind":"generated""#), Some(PasswordKind::Generated));
+        assert_eq!(kind(r#","password_kind":"permanent""#), Some(PasswordKind::Permanent));
+    }
+
+    #[test]
+    fn an_older_server_does_not_take_the_temporary_password() {
+        let old: SignalingMessage = serde_json::from_str(r#"{"type":"registered","peer_id":"1"}"#).unwrap();
+        assert!(matches!(old, SignalingMessage::Registered { takes_temporary: false, .. }));
     }
 
     #[test]
@@ -292,6 +371,9 @@ mod tests {
             profile: crate::config::PermissionProfile::Attended,
             clipboard: false,
             audio: false,
+            ctrl_alt_del: true,
+            own_pointer: true,
+            os: None,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["type"], "capabilities");
@@ -301,6 +383,9 @@ mod tests {
         assert_eq!(v["profile"], "attended");
         assert_eq!(v["clipboard"], false);
         assert_eq!(v["audio"], false);
+        assert_eq!(v["ctrl_alt_del"], true);
+        assert_eq!(v["own_pointer"], true);
+        assert!(v.get("os").is_none(), "unknown is left out, not null");
     }
 
     #[test]
@@ -312,6 +397,9 @@ mod tests {
             profile: crate::config::PermissionProfile::Unattended,
             clipboard: false,
             audio: true,
+            ctrl_alt_del: true,
+            own_pointer: true,
+            os: None,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["audio"], true);
@@ -334,6 +422,9 @@ mod tests {
             profile: crate::config::PermissionProfile::Unattended,
             clipboard: true,
             audio: false,
+            ctrl_alt_del: true,
+            own_pointer: true,
+            os: None,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["profile"], "unattended");

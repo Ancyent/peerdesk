@@ -21,11 +21,18 @@ export function isRefused(e: unknown): boolean {
 }
 
 /** The account has two-factor authentication on. The server answers the
- *  password step with 200, empty tokens and `requires_2fa: true`; the desktop
- *  has no second step yet, so this is a sign-in it cannot complete. */
+ *  password step with 200, empty tokens and `requires_2fa: true`, and no code
+ *  was given. The password was right. */
 export class TwoFactorRequiredError extends Error {
   constructor() {
     super('two-factor authentication required');
+  }
+}
+
+/** The password was right, the code was not. */
+export class WrongCodeError extends Error {
+  constructor() {
+    super('wrong two-factor code');
   }
 }
 
@@ -33,6 +40,7 @@ interface LoginResponse {
   access_token: string;
   refresh_token: string;
   requires_2fa?: boolean;
+  temp_token?: string | null;
 }
 
 /** The desktop's server URL is not a build constant: it comes from the agent's
@@ -52,13 +60,31 @@ export function makeAuthApi(serverUrl: string) {
   }
 
   return {
-    async login(email: string, password: string): Promise<{ access_token: string; refresh_token: string }> {
+    /** `code` is the one from an authenticator app, empty when none was given.
+     *  Both steps run here each time, so the short-lived token between them
+     *  never has to outlive someone looking for their phone. */
+    async login(email: string, password: string, code = ''): Promise<{ access_token: string; refresh_token: string }> {
       const res = await post<LoginResponse>('/auth/login', { email, password });
       // Checked before anyone stores anything: the tokens here are empty
       // strings, and treating them as a session ends in a misleading
       // "check your email and password".
-      if (res.requires_2fa) throw new TwoFactorRequiredError();
-      return res;
+      if (!res.requires_2fa) return res;
+      if (!code || !res.temp_token) throw new TwoFactorRequiredError();
+      try {
+        return await post<LoginResponse>('/auth/login/2fa', { temp_token: res.temp_token, code });
+      } catch (e) {
+        throw e instanceof AuthHttpError && e.status === 401 ? new WrongCodeError() : e;
+      }
+    },
+    /** Ends the session on the server too, so its refresh token is worth
+     *  nothing afterwards. Answers 204, with no body. */
+    async logout(refreshToken: string): Promise<void> {
+      const res = await fetch(`${base}/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      if (!res.ok) throw new AuthHttpError(res.status, `logout failed: ${res.status}`);
     },
     refresh: (refreshToken: string) =>
       post<{ access_token: string; refresh_token: string }>('/auth/refresh', { refresh_token: refreshToken }),

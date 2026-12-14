@@ -1,17 +1,24 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
-import { WheelSteps, normToPx } from '@pd/viewer';
-import { KeyGate, isPasteShortcut } from '@pd/clipboard';
+import { RemotePointer, normToPx, useLastPicture, useRemoteKeys, useWheel } from '@pd/viewer';
 
 interface Props {
   stream: MediaStream | null;
+  connected: boolean;
   isViewOnly?: boolean;
   onMouseMove: (x: number, y: number) => void;
   onMouseDown: (button: number) => void;
   onMouseUp: (button: number) => void;
   onKeyDown: (key: string, code: string) => void;
   onKeyUp: (key: string, code: string) => void;
+  /** The machine is a Mac, or else whether a Mac's Command is its Ctrl. */
+  toMac?: boolean;
+  cmdAsCtrl?: boolean;
   onScroll: (dx: number, dy: number) => void;
   cursor?: { x: number; y: number } | null;
+  /** This computer's pointer does not move the remote one. */
+  ownPointer?: boolean;
+  /** It went off the picture. */
+  onMouseAway?: () => void;
   /** Clipboard sync: run before a paste shortcut is forwarded, so the local
    *  clipboard reaches the host before the keystroke that pastes it. */
   onBeforePaste?: () => Promise<void>;
@@ -22,18 +29,31 @@ interface Props {
 
 export interface ViewerHandle {
   videoElement: HTMLVideoElement | null;
+  /** Sends the keyboard to the remote screen. */
+  focus: () => void;
+  /** Keeps the picture that is there now; see useLastPicture. */
+  holdPicture: () => void;
 }
 
 export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
-  { stream, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, onScroll, cursor, onBeforePaste, onUserGesture },
+  { stream, connected, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, toMac = false, cmdAsCtrl = true, onScroll, cursor, ownPointer = false, onMouseAway, onBeforePaste, onUserGesture },
   ref
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const keyGate = useRef(new KeyGate()).current;
-  const wheel = useRef(new WheelSteps()).current;
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const keys = useRemoteKeys({
+    enabled: !isViewOnly, toMac, cmdAsCtrl, beforePaste: onBeforePaste,
+    send: ({ type, key, code }) => (type === 'key_down' ? onKeyDown : onKeyUp)(key, code),
+  });
+  useWheel(() => surfaceRef.current, !isViewOnly, onScroll);
+  const last = useLastPicture(() => videoRef.current, connected);
 
-  useImperativeHandle(ref, () => ({ get videoElement() { return videoRef.current; } }));
+  useImperativeHandle(ref, () => ({
+    get videoElement() { return videoRef.current; },
+    focus: () => surfaceRef.current?.focus(),
+    holdPicture: last.hold,
+  }));
 
   useEffect(() => {
     const video = videoRef.current;
@@ -69,20 +89,18 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
     <div style={{ width: '100%', height: '100%', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div ref={wrapRef} style={{ position: 'relative', width: '100%', height: '100%' }}>
         <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', display: 'block', objectFit: 'contain', background: '#000' }} />
-        <div tabIndex={0} style={{ position: 'absolute', inset: 0, outline: 'none', cursor: isViewOnly ? 'default' : 'none' }}
-          onMouseMove={e => { if (isViewOnly) return; const p = relPos(e); if (p.inBounds) onMouseMove(p.x, p.y); }}
-          onMouseDown={e => { onUserGesture?.(); if (isViewOnly) return; e.preventDefault(); const p = relPos(e); if (p.inBounds) onMouseDown(e.button); }}
-          onMouseUp={e => { if (isViewOnly) return; e.preventDefault(); const p = relPos(e); if (p.inBounds) onMouseUp(e.button); }}
-          onKeyDown={e => {
-            onUserGesture?.();
-            if (isViewOnly) return;
-            e.preventDefault();
-            const { key, code } = e;
-            if (onBeforePaste && isPasteShortcut(e)) keyGate.hold(onBeforePaste(), () => onKeyDown(key, code));
-            else keyGate.run(() => onKeyDown(key, code));
-          }}
-          onKeyUp={e => { if (isViewOnly) return; e.preventDefault(); const { key, code } = e; keyGate.run(() => onKeyUp(key, code)); }}
-          onWheel={e => { if (isViewOnly) return; e.preventDefault(); const s = wheel.push(e.deltaX, e.deltaY, e.deltaMode); if (s) onScroll(s.dx, s.dy); }}
+        {last.picture}
+        {/* This computer's pointer hides only when the remote one is drawn
+            in its place. */}
+        <div ref={surfaceRef} tabIndex={0} style={{ position: 'absolute', inset: 0, outline: 'none', cursor: isViewOnly || ownPointer || !cursor ? 'default' : 'none' }}
+          onMouseMove={e => { if (isViewOnly) return; const p = relPos(e); if (p.inBounds) onMouseMove(p.x, p.y); else onMouseAway?.(); }}
+          onMouseLeave={() => { if (!isViewOnly) onMouseAway?.(); }}
+          onMouseDown={e => { onUserGesture?.(); if (isViewOnly) return; e.preventDefault(); e.currentTarget.focus(); const p = relPos(e); if (p.inBounds) onMouseDown(e.button); }}
+          // Letting go counts wherever it happens, or the button stays held there.
+          onPointerDown={e => { if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture?.(e.pointerId); }}
+          onMouseUp={e => { if (isViewOnly) return; e.preventDefault(); onMouseUp(e.button); }}
+          {...keys}
+          onKeyDown={e => { onUserGesture?.(); keys.onKeyDown(e); }}
           onMouseEnter={e => { if (!isViewOnly) (e.currentTarget as HTMLDivElement).focus(); }}
           onContextMenu={e => e.preventDefault()}
         />
@@ -92,13 +110,7 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
           const p = normToPx(cursor.x, cursor.y, { width: r.width, height: r.height },
             videoRef.current.videoWidth, videoRef.current.videoHeight);
           if (!p) return null;
-          return (
-            <svg width="20" height="20" viewBox="0 0 24 24" style={{ position: 'absolute',
-              left: p.left, top: p.top, pointerEvents: 'none', zIndex: 6,
-              filter: 'drop-shadow(0 1px 1px rgba(0,0,0,0.7))' }}>
-              <path d="M3 2 L3 20 L8 15 L11 21 L14 20 L11 14 L18 14 Z" fill="#fff" stroke="#000" strokeWidth="1.5" />
-            </svg>
-          );
+          return <RemotePointer left={p.left} top={p.top} theirs={ownPointer && !isViewOnly} />;
         })()}
       </div>
     </div>

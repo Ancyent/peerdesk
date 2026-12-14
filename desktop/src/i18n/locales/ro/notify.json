@@ -7,5 +7,9 @@
   "approvalFailed": "Răspunsul nu a putut fi trimis către agent",
   "settingsLoadFailed": "Setările nu au putut fi încărcate — se afișează valorile implicite",
   "settingsSaveFailed": "Setările nu au putut fi salvate",
-  "passwordResetFailed": "Nu s-a putut genera o parolă nouă"
+  "passwordResetFailed": "Nu s-a putut genera o parolă nouă",
+  "endSessionFailed": "Comanda nu a ajuns la conexiune",
+  "sessionWindowFailed": "Fereastra sesiunii nu a putut fi deschisă",
+  "macSettingsFailed": "Configurări sistem nu a putut fi deschis",
+  "macReopenFailed": "PeerDesk nu s-a putut deschide singur din nou. Închide-l și deschide-l."
 }

@@ -1,7 +1,6 @@
 {
   "save": "Save",
-  "cancel": "Cancel",
-  "delete": "Delete",
   "loading": "Loading…",
-  "error": "Error"
+  "error": "Error",
+  "close": "Close"
 }

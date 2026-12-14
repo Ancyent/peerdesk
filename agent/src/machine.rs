@@ -2,6 +2,7 @@
 //! per-user config, and the public (secret-free) status file.
 
 use crate::config::Config;
+use crate::session_gate::Visitor;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -110,6 +111,9 @@ pub struct Status {
     /// A viewer session is connected right now (an update waits for it to end).
     #[serde(default)]
     pub viewer_active: bool,
+    /// Who that is, for the person at this machine.
+    #[serde(default)]
+    pub visitor: Option<Visitor>,
     pub updated_at: String,
 }
 
@@ -143,12 +147,13 @@ fn viewer_active_from(read: std::io::Result<String>) -> bool {
     }
 }
 
-pub fn status_for(cfg: &Config, connected: bool, viewer_active: bool) -> Status {
+pub fn status_for(cfg: &Config, connected: bool, visitor: Option<Visitor>) -> Status {
     Status {
         peer_id: cfg.peer_id.clone(),
         server_url: cfg.server_url.clone(),
         connected,
-        viewer_active,
+        viewer_active: visitor.is_some(),
+        visitor,
         updated_at: now_rfc3339(),
     }
 }
@@ -160,7 +165,7 @@ pub fn status_for(cfg: &Config, connected: bool, viewer_active: bool) -> Status 
 pub fn mark_disconnected(dir: &Path) -> Result<bool> {
     match read_status(dir) {
         Some(s) if s.connected || s.viewer_active => {
-            let s = Status { connected: false, viewer_active: false, updated_at: now_rfc3339(), ..s };
+            let s = Status { connected: false, viewer_active: false, visitor: None, updated_at: now_rfc3339(), ..s };
             write_status(dir, &s)?;
             Ok(true)
         }
@@ -303,6 +308,7 @@ mod tests {
             server_url: Some("https://s.example".into()),
             connected: true,
             viewer_active: false,
+            visitor: None,
             updated_at: "2026-01-02T03:04:05Z".into(),
         };
         write_status(t.path(), &s).unwrap();
@@ -335,6 +341,7 @@ mod tests {
             server_url: None,
             connected: true,
             viewer_active: true,
+            visitor: None,
             updated_at: "2026-01-02T03:04:05Z".into(),
         };
         write_status(t.path(), &s).unwrap();
@@ -351,8 +358,9 @@ mod tests {
 
     #[test]
     fn status_for_sets_viewer_active() {
-        assert!(status_for(&cfg("123456789"), true, true).viewer_active);
-        assert!(!status_for(&cfg("123456789"), true, false).viewer_active);
+        let v = Visitor { remote_ip: "203.0.113.24".into(), name: None, since: 1, control: true, paused: false };
+        assert!(status_for(&cfg("123456789"), true, Some(v)).viewer_active);
+        assert!(!status_for(&cfg("123456789"), true, None).viewer_active);
     }
 
     #[test]
@@ -363,6 +371,7 @@ mod tests {
             server_url: Some("https://s.example".into()),
             connected: true,
             viewer_active: false,
+            visitor: None,
             updated_at: "2026-01-02T03:04:05Z".into(),
         };
         write_status(t.path(), &s).unwrap();
@@ -377,7 +386,7 @@ mod tests {
 
     #[test]
     fn status_for_copies_identity() {
-        let s = status_for(&cfg("123456789"), false, false);
+        let s = status_for(&cfg("123456789"), false, None);
         assert_eq!(s.peer_id, "123456789");
         assert_eq!(s.server_url.as_deref(), Some("https://s.example"));
         assert!(!s.connected);

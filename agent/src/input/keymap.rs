@@ -62,6 +62,79 @@ pub fn needs_unicode_packet(vk_scan: i16) -> bool {
     r == 0xFFFF || (r >> 8) != 0
 }
 
+/// macOS virtual key code (`kVK_*` in Carbon's Events.h) for a character key's
+/// `e.code`. They name places on the keyboard, as `e.code` does, so a shortcut
+/// lands on the same key whatever the layout. Pure, so it is tested on any OS.
+pub fn code_to_mac_keycode(code: &str) -> Option<u16> {
+    Some(match code {
+        "KeyA" => 0x00,
+        "KeyS" => 0x01,
+        "KeyD" => 0x02,
+        "KeyF" => 0x03,
+        "KeyH" => 0x04,
+        "KeyG" => 0x05,
+        "KeyZ" => 0x06,
+        "KeyX" => 0x07,
+        "KeyC" => 0x08,
+        "KeyV" => 0x09,
+        "IntlBackslash" => 0x0A,
+        "KeyB" => 0x0B,
+        "KeyQ" => 0x0C,
+        "KeyW" => 0x0D,
+        "KeyE" => 0x0E,
+        "KeyR" => 0x0F,
+        "KeyY" => 0x10,
+        "KeyT" => 0x11,
+        "Digit1" => 0x12,
+        "Digit2" => 0x13,
+        "Digit3" => 0x14,
+        "Digit4" => 0x15,
+        "Digit6" => 0x16,
+        "Digit5" => 0x17,
+        "Equal" => 0x18,
+        "Digit9" => 0x19,
+        "Digit7" => 0x1A,
+        "Minus" => 0x1B,
+        "Digit8" => 0x1C,
+        "Digit0" => 0x1D,
+        "BracketRight" => 0x1E,
+        "KeyO" => 0x1F,
+        "KeyU" => 0x20,
+        "BracketLeft" => 0x21,
+        "KeyI" => 0x22,
+        "KeyP" => 0x23,
+        "KeyL" => 0x25,
+        "KeyJ" => 0x26,
+        "Quote" => 0x27,
+        "KeyK" => 0x28,
+        "Semicolon" => 0x29,
+        "Backslash" => 0x2A,
+        "Comma" => 0x2B,
+        "Slash" => 0x2C,
+        "KeyN" => 0x2D,
+        "KeyM" => 0x2E,
+        "Period" => 0x2F,
+        "Backquote" => 0x32,
+        "NumpadDecimal" => 0x41,
+        "NumpadMultiply" => 0x43,
+        "NumpadAdd" => 0x45,
+        "NumpadDivide" => 0x4B,
+        "NumpadSubtract" => 0x4E,
+        "NumpadEqual" => 0x51,
+        "Numpad0" => 0x52,
+        "Numpad1" => 0x53,
+        "Numpad2" => 0x54,
+        "Numpad3" => 0x55,
+        "Numpad4" => 0x56,
+        "Numpad5" => 0x57,
+        "Numpad6" => 0x58,
+        "Numpad7" => 0x59,
+        "Numpad8" => 0x5B,
+        "Numpad9" => 0x5C,
+        _ => return None,
+    })
+}
+
 /// How a key went down on the host: as a Unicode packet carrying a char, or
 /// as an injected key (generic so the bookkeeping is testable without enigo).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,13 +192,17 @@ impl<K: Copy + PartialEq> HeldKeys<K> {
 }
 
 /// Physical key for letters/digits when a modifier is held (so the shortcut
-/// combines). Windows uses the virtual-key; other platforms return None and the
-/// caller falls back to Unicode (which combines with modifiers on Linux).
+/// combines). Windows uses the virtual-key and macOS its key code; Linux returns
+/// None and the caller falls back to Unicode, which combines there.
 #[cfg(all(feature = "gui-capture", target_os = "windows"))]
 pub fn physical_letter_key(code: &str) -> Option<Key> {
     code_to_vk(code).map(Key::Other)
 }
-#[cfg(all(feature = "gui-capture", not(target_os = "windows")))]
+#[cfg(all(feature = "gui-capture", target_os = "macos"))]
+pub fn physical_letter_key(code: &str) -> Option<Key> {
+    code_to_mac_keycode(code).map(|k| Key::Other(k.into()))
+}
+#[cfg(all(feature = "gui-capture", not(any(target_os = "windows", target_os = "macos"))))]
 pub fn physical_letter_key(_code: &str) -> Option<Key> {
     None
 }
@@ -140,6 +217,10 @@ pub fn named_key(code: &str) -> Option<Key> {
         "Tab" => Key::Tab,
         "Space" => Key::Space,
         "Delete" => Key::Delete,
+        // A Mac keyboard has Help in its place, and enigo no Insert there.
+        #[cfg(target_os = "macos")]
+        "Insert" => Key::Help,
+        #[cfg(not(target_os = "macos"))]
         "Insert" => Key::Insert,
         "Home" => Key::Home,
         "End" => Key::End,
@@ -211,6 +292,24 @@ mod tests {
         assert_eq!(code_to_vk("Digit1"), Some(0x31)); // VK_1
         assert_eq!(code_to_vk("F5"), None);
         assert_eq!(code_to_vk("Enter"), None);
+    }
+
+    #[test]
+    fn mac_key_codes_name_each_key_once() {
+        assert_eq!(code_to_mac_keycode("KeyC"), Some(8));
+        assert_eq!(code_to_mac_keycode("KeyV"), Some(9));
+        assert_eq!(code_to_mac_keycode("KeyZ"), Some(6));
+        assert_eq!(code_to_mac_keycode("Digit5"), Some(23));
+        assert_eq!(code_to_mac_keycode("Digit6"), Some(22));
+        let letters = (b'A'..=b'Z').map(|c| format!("Key{}", c as char));
+        let digits = (0..=9).flat_map(|d| [format!("Digit{d}"), format!("Numpad{d}")]);
+        let codes: Vec<u16> = letters
+            .chain(digits)
+            .map(|c| code_to_mac_keycode(&c).unwrap_or_else(|| panic!("{c} is missing")))
+            .collect();
+        let once: std::collections::HashSet<_> = codes.iter().collect();
+        assert_eq!(once.len(), codes.len());
+        assert_eq!(code_to_mac_keycode("Enter"), None, "named keys go by name");
     }
 
     #[test]

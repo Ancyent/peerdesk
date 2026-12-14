@@ -1,4 +1,4 @@
-import type { SignalingMessage } from '../types/messages';
+import type { ViewerMessage } from '@pd/viewer';
 
 /** The `join` sent to signaling. Optional fields are left out rather than sent
  *  as undefined/null, so a viewer with nothing to add sends exactly the
@@ -8,7 +8,7 @@ export function buildJoin(
   password: string,
   accessToken: string | null | undefined,
   ticket: string | undefined,
-): Extract<SignalingMessage, { type: 'join' }> {
+): Extract<ViewerMessage, { type: 'join' }> {
   return {
     type: 'join',
     peer_id: peerId,

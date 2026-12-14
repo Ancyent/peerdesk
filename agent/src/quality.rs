@@ -33,6 +33,9 @@ impl QualitySettings {
 pub enum ControlMessage {
     #[serde(rename = "set_quality")]
     SetQuality { bitrate_kbps: u32, fps: u32, max_height: u32 },
+    /// The viewer points with a pointer of its own (`input::own_pointer`).
+    #[serde(rename = "own_pointer")]
+    OwnPointer { on: bool },
 }
 
 #[cfg(test)]
@@ -54,10 +57,16 @@ mod tests {
     }
 
     #[test]
+    fn parses_own_pointer_message() {
+        let m = serde_json::from_slice(br#"{"type":"own_pointer","on":true}"#).unwrap();
+        assert!(matches!(m, ControlMessage::OwnPointer { on: true }));
+    }
+
+    #[test]
     fn parses_set_quality_message() {
         let m: ControlMessage =
             serde_json::from_str(r#"{"type":"set_quality","bitrate_kbps":800,"fps":24,"max_height":720}"#).unwrap();
-        let ControlMessage::SetQuality { bitrate_kbps, fps, max_height } = m;
+        let ControlMessage::SetQuality { bitrate_kbps, fps, max_height } = m else { panic!("another message") };
         assert_eq!((bitrate_kbps, fps, max_height), (800, 24, 720));
     }
 }

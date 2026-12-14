@@ -19,8 +19,8 @@ describe('OS_TABS matchers', () => {
     expect(find('android').match('peerdesk-viewer.apk')).toBe(true);
     expect(find('android').match('peerdesk-agent-linux-x86_64')).toBe(false);
   });
-  it('macos tab is disabled and has no deploy', () => {
-    expect(find('macos').enabled).toBe(false);
+  it('macos tab has the app and no deploy', () => {
+    expect(find('macos').enabled).toBe(true);
     expect(find('macos').hasDeploy).toBe(false);
   });
   it('linux and windows have deploy, android does not', () => {
@@ -83,11 +83,11 @@ describe('coerceOs', () => {
   it('returns the matching enabled os id', () => {
     expect(coerceOs('windows')).toBe('windows');
     expect(coerceOs('android')).toBe('android');
+    expect(coerceOs('macos')).toBe('macos');
   });
-  it('null / unknown / disabled → linux', () => {
+  it('null / unknown → linux', () => {
     expect(coerceOs(null)).toBe('linux');
     expect(coerceOs('bogus')).toBe('linux');
-    expect(coerceOs('macos')).toBe('linux'); // macos tab is disabled
   });
 });
 

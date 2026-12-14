@@ -1,10 +1,11 @@
+import asyncio
 import hashlib
 import hmac as hmac_lib
 import secrets
 import uuid
 import json
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Callable, Dict, Optional
 from fastapi import WebSocket
 import redis.asyncio as aioredis
 import bcrypt
@@ -28,6 +29,31 @@ def verify_challenge_response(nonce: str, response: str, stored_hmac_key: str) -
     return hmac_lib.compare_digest(expected, response)
 
 
+def _text(record: dict, name: str) -> str:
+    raw = record.get(name.encode()) or record.get(name) or ""
+    return raw.decode() if isinstance(raw, bytes) else raw
+
+
+def password_used(record: dict, field_name: str, accepts: Callable[[str], bool]) -> Optional[str]:
+    """Which of a host's passwords a viewer proved, or None when neither.
+
+    A host has its main password and, besides its owner's own one, may have a
+    temporary one. What a visitor may do there depends on which they used:
+    "permanent" or "generated" (`PasswordKind` in agent/src/permissions.rs).
+    Empty for a host with one password, which knows its kind itself.
+    """
+    main, temporary = _text(record, field_name), _text(record, f"temporary_{field_name}")
+    if main and accepts(main):
+        return "permanent" if temporary else ""
+    if temporary and accepts(temporary):
+        return "generated"
+    return None
+
+
+# The clients match on these words (shared/viewer/viewerErrors.ts).
+HOST_GONE = {"type": "denied", "reason": "Host not connected"}
+
+
 @dataclass
 class ConnectionState:
     # peer_id → WebSocket for registered agents
@@ -40,8 +66,40 @@ class ConnectionState:
     agent_to_viewer: Dict[str, str] = field(default_factory=dict)
     # viewer_session_id → WebSocket for viewers awaiting approval
     viewer_pending: Dict[str, WebSocket] = field(default_factory=dict)
+    # viewer_session_id → peer_id it asked, while awaiting approval
+    pending_for: Dict[str, str] = field(default_factory=dict)
     # viewer_session_id → {"id": ..., "name": ...}; absent when unidentified
     viewer_identity: Dict[str, ViewerIdentity] = field(default_factory=dict)
+    # viewer_session_id → the session it continues; absent for a new request
+    viewer_resumes: Dict[str, str] = field(default_factory=dict)
+
+
+# Tasks nobody waits for, kept here or they could be collected half way.
+_closing: set = set()
+
+
+async def _close_replaced(ws: WebSocket) -> None:
+    try:
+        await ws.close(code=1012, reason="reconnected")
+    except Exception:
+        pass
+
+
+async def _turn_away_waiting(state: ConnectionState, peer_id: str) -> None:
+    """Tell whoever waits for this host that it is gone.
+
+    Their request went out on a link that no longer exists, so no decision can
+    be counted on. Told at once, a client that was coming back asks again.
+    """
+    for viewer_id in [v for v, p in state.pending_for.items() if p == peer_id]:
+        state.pending_for.pop(viewer_id, None)
+        viewer_ws = state.viewer_pending.pop(viewer_id, None)
+        state.viewer_identity.pop(viewer_id, None)
+        if viewer_ws:
+            try:
+                await viewer_ws.send_text(json.dumps(HOST_GONE))
+            except Exception:
+                pass
 
 
 async def register_agent(
@@ -51,6 +109,8 @@ async def register_agent(
     password_hash: str,
     ws: WebSocket,
     hmac_key: str = "",
+    temporary_password_hash: str = "",
+    temporary_hmac_key: str = "",
 ) -> bool:
     """Register an agent for peer_id.
 
@@ -63,14 +123,8 @@ async def register_agent(
     if existing_ws is not None and existing_ws is not ws:
         stored = await redis.hgetall(f"agent:{peer_id}")
 
-        def _field(name: str) -> str:
-            raw = stored.get(name.encode()) or stored.get(name)
-            if raw is None:
-                return ""
-            return raw.decode() if isinstance(raw, bytes) else raw
-
-        stored_hmac = _field("hmac_key")
-        stored_pw = _field("password_hash")
+        stored_hmac = _text(stored, "hmac_key")
+        stored_pw = _text(stored, "password_hash")
         # Allow the same legitimate agent to reconnect (matching persistent
         # credentials). Prefer the hmac_key; fall back to password_hash.
         matches = (
@@ -83,20 +137,26 @@ async def register_agent(
         no_stored = not stored_hmac and not stored_pw
         if not matches and not no_stored:
             return False
-        # Same agent reconnecting (or replacing a stale socket) — close the old.
-        try:
-            await existing_ws.close(code=1012, reason="reconnected")
-        except Exception:
-            pass
 
     state.agent_connections[peer_id] = ws
     await redis.hset(f"agent:{peer_id}", mapping={
         "password_hash": password_hash,
         "hmac_key": hmac_key,
+        # Written also when empty: one the host no longer has must not stay.
+        "temporary_password_hash": temporary_password_hash,
+        "temporary_hmac_key": temporary_hmac_key,
     })
     # Long TTL refreshed on every (re)register; the record is deleted on
     # disconnect. A short TTL used to expire mid-session and break viewer auth.
     await redis.expire(f"agent:{peer_id}", 86400)
+    if existing_ws is not None and existing_ws is not ws:
+        # Same agent reconnecting (or replacing a stale socket) — close the old.
+        # Not waited for: an agent that changed networks left a socket nobody
+        # answers on, and closing it politely takes 20 s.
+        task = asyncio.create_task(_close_replaced(existing_ws))
+        _closing.add(task)
+        task.add_done_callback(_closing.discard)
+        await _turn_away_waiting(state, peer_id)
     return True
 
 
@@ -104,8 +164,18 @@ async def unregister_agent(
     state: ConnectionState,
     redis: aioredis.Redis,
     peer_id: str,
+    ws: Optional[WebSocket] = None,
 ) -> None:
+    """Forget an agent whose socket `ws` is gone.
+
+    Does nothing when the agent has registered again on another socket since:
+    cleaning up after the old one must not take the new one with it.
+    """
+    current = state.agent_connections.get(peer_id)
+    if ws is not None and current is not None and current is not ws:
+        return
     state.agent_connections.pop(peer_id, None)
+    await _turn_away_waiting(state, peer_id)
     viewer_id = state.agent_to_viewer.pop(peer_id, None)
     if viewer_id:
         viewer_ws = state.viewer_connections.get(viewer_id)
@@ -117,7 +187,9 @@ async def unregister_agent(
         state.viewer_to_agent.pop(viewer_id, None)
         state.viewer_connections.pop(viewer_id, None)
         state.viewer_identity.pop(viewer_id, None)
-    await redis.delete(f"agent:{peer_id}")
+    # It may have come back while the viewers above were being told.
+    if peer_id not in state.agent_connections:
+        await redis.delete(f"agent:{peer_id}")
 
 
 async def handle_viewer_authenticated(
@@ -127,14 +199,58 @@ async def handle_viewer_authenticated(
     viewer_ws: WebSocket,
     remote_ip: str = "unknown",
     identity: Optional[ViewerIdentity] = None,
+    resume: object = None,
+    password: str = "",
 ) -> str:
-    """Create viewer session and queue for agent approval. Returns viewer_session_id."""
+    """Create viewer session and queue for agent approval. Returns viewer_session_id.
+
+    `resume` is the session this viewer had and lost, sent when its client comes
+    back by itself. Such a request never takes the host from someone else.
+    `password` is which one they used (`password_used`).
+    """
     viewer_id = str(uuid.uuid4())
+    if isinstance(resume, str) and resume:
+        state.viewer_resumes[viewer_id] = resume
+        if await refuse_resume(state, peer_id, viewer_id, viewer_ws):
+            return viewer_id
     if identity:
         state.viewer_identity[viewer_id] = identity
     # Don't register yet — wait for agent approval
-    await request_approval(state, peer_id, viewer_id, viewer_ws, remote_ip)
+    await request_approval(state, peer_id, viewer_id, viewer_ws, remote_ip, password)
     return viewer_id
+
+
+async def refuse_resume(
+    state: ConnectionState, peer_id: str, viewer_id: str, viewer_ws: WebSocket
+) -> bool:
+    """Turn away a client coming back by itself to a host someone else has now.
+
+    Nobody asked for that moment: the person may not even be at the screen. They
+    are told who has the host, the same way as if they had been there when it
+    was taken, and can take it back on purpose. Returns True when turned away.
+    """
+    resumes = state.viewer_resumes.get(viewer_id)
+    holder = state.agent_to_viewer.get(peer_id)
+    if not resumes or not holder or holder in (resumes, viewer_id):
+        return False
+    state.viewer_resumes.pop(viewer_id, None)
+    state.viewer_identity.pop(viewer_id, None)
+    try:
+        await viewer_ws.send_text(json.dumps(_taken_over_by(state, holder)))
+    except Exception:
+        # Gone again already; there is nobody to tell.
+        pass
+    return True
+
+
+def _taken_over_by(state: ConnectionState, viewer_id: str) -> dict:
+    # Name the person when we know it. The key is absent rather than empty when
+    # we do not, so the client has one fallback to handle instead of two.
+    payload = {"type": "session_taken_over"}
+    taker = state.viewer_identity.get(viewer_id)
+    if taker:
+        payload["by_name"] = taker["name"]
+    return payload
 
 
 def release_viewer(state: ConnectionState, viewer_id: str) -> None:
@@ -148,7 +264,9 @@ def release_viewer(state: ConnectionState, viewer_id: str) -> None:
         state.agent_to_viewer.pop(agent_pid, None)
     state.viewer_connections.pop(viewer_id, None)
     state.viewer_pending.pop(viewer_id, None)
+    state.pending_for.pop(viewer_id, None)
     state.viewer_identity.pop(viewer_id, None)
+    state.viewer_resumes.pop(viewer_id, None)
 
 
 async def handle_join(
@@ -160,6 +278,7 @@ async def handle_join(
     remote_ip: str = "unknown",
     token: Optional[str] = None,
     ticket: Optional[str] = None,
+    resume: object = None,
 ) -> Optional[str]:
     """Returns viewer_session_id on success, None on failure."""
     agent_data = await redis.hgetall(f"agent:{peer_id}")
@@ -167,12 +286,13 @@ async def handle_join(
         await viewer_ws.send_text(json.dumps({"type": "error", "code": "not_found"}))
         return None
 
-    raw = agent_data.get(b"password_hash") or agent_data.get("password_hash")
-    if not raw:
+    if not _text(agent_data, "password_hash"):
         await viewer_ws.send_text(json.dumps({"type": "error", "code": "not_found"}))
         return None
-    stored_hash = raw.decode() if isinstance(raw, bytes) else raw
-    if not bcrypt.checkpw(password.encode(), stored_hash.encode()):
+    used = password_used(
+        agent_data, "password_hash", lambda stored: bcrypt.checkpw(password.encode(), stored.encode())
+    )
+    if used is None:
         await viewer_ws.send_text(json.dumps({"type": "error", "code": "unauthorized"}))
         return None
 
@@ -185,7 +305,8 @@ async def handle_join(
 
     identity = await resolve_viewer(token)
     return await handle_viewer_authenticated(
-        state, redis, peer_id, viewer_ws, remote_ip, identity=identity
+        state, redis, peer_id, viewer_ws, remote_ip, identity=identity, resume=resume,
+        password=used,
     )
 
 
@@ -195,16 +316,27 @@ async def request_approval(
     viewer_id: str,
     viewer_ws: WebSocket,
     remote_ip: str,
+    password: str = "",
 ) -> None:
     """Store pending viewer and notify agent to approve/deny."""
     state.viewer_pending[viewer_id] = viewer_ws
+    state.pending_for[viewer_id] = peer_id
     agent_ws = state.agent_connections.get(peer_id)
+    # Who is asking, when they signed in: the person there decides by it.
+    identity = state.viewer_identity.get(viewer_id)
+    resumes = state.viewer_resumes.get(viewer_id)
     if agent_ws:
         try:
             await agent_ws.send_text(json.dumps({
                 "type": "viewer_pending",
                 "viewer_id": viewer_id,
                 "remote_ip": remote_ip,
+                **({"viewer_name": identity["name"]} if identity else {}),
+                # Its own session coming back by itself: the host refuses the
+                # one that was ended there.
+                **({"resumes": resumes} if resumes else {}),
+                # What they may do depends on it.
+                **({"password_kind": password} if password else {}),
             }))
             return
         except Exception:
@@ -217,11 +349,9 @@ async def request_approval(
             if state.agent_connections.get(peer_id) is agent_ws:
                 state.agent_connections.pop(peer_id, None)
     # Agent disconnected (or its socket was dead) — deny immediately
-    await viewer_ws.send_text(json.dumps({
-        "type": "denied",
-        "reason": "Host not connected",
-    }))
+    await viewer_ws.send_text(json.dumps(HOST_GONE))
     state.viewer_pending.pop(viewer_id, None)
+    state.pending_for.pop(viewer_id, None)
     state.viewer_identity.pop(viewer_id, None)
 
 
@@ -233,9 +363,13 @@ async def handle_approval(
 ) -> None:
     """Complete or reject the pending connection."""
     viewer_ws = state.viewer_pending.pop(viewer_id, None)
+    state.pending_for.pop(viewer_id, None)
     if not viewer_ws:
         return
     if approved:
+        # Someone else may have got in while the host was deciding.
+        if await refuse_resume(state, peer_id, viewer_id, viewer_ws):
+            return
         # The agent closes its previous PeerConnection on every offer
         # (agent/src/lib.rs), so admitting a second viewer ends the first one's
         # session. Say so: otherwise the old window shows the generic
@@ -246,15 +380,8 @@ async def handle_approval(
             state.viewer_to_agent.pop(displaced_id, None)
             state.viewer_identity.pop(displaced_id, None)
             if displaced_ws:
-                # Name the person taking over when we know it. The key is absent
-                # rather than empty when we do not, so the client has one
-                # fallback to handle instead of two.
-                payload = {"type": "session_taken_over"}
-                taker = state.viewer_identity.get(viewer_id)
-                if taker:
-                    payload["by_name"] = taker["name"]
                 try:
-                    await displaced_ws.send_text(json.dumps(payload))
+                    await displaced_ws.send_text(json.dumps(_taken_over_by(state, viewer_id)))
                 except Exception:
                     # A displaced socket that is already dead must not stop the
                     # new viewer from joining.

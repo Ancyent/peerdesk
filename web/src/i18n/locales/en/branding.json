@@ -1,7 +1,6 @@
 {
   "title": "Identity",
   "intro": "Your name, logo and accent colour. They override the active theme; clear a field to use the theme's value again.",
-  "back": "Back",
   "logo": {
     "label": "Logo",
     "previewAlt": "logo preview",
@@ -27,7 +26,6 @@
   },
   "actions": {
     "save": "Save identity",
-    "saving": "Saving…",
     "saved": "Saved",
     "reset": "Use theme values"
   },

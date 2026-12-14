@@ -6,9 +6,10 @@ import {
 } from '@pd/auth';
 import { makeAuthApi, isRefused, type DesktopUser } from './api';
 
-interface AuthValue {
+export interface AuthValue {
   user: DesktopUser | null;
-  signIn(email: string, password: string): Promise<void>;
+  /** `code` comes from an authenticator app; empty when none was typed. */
+  signIn(email: string, password: string, code?: string): Promise<void>;
   signOut(): void;
   accessToken: string | null;
   /** The access token to identify with right now, refreshed first if it is
@@ -24,15 +25,18 @@ interface AuthValue {
   connectTicket(accessToken: string | null, peerId: string): Promise<string | undefined>;
 }
 
-const Ctx = createContext<AuthValue | null>(null);
+/** Given directly only in a session window, which borrows the account of the
+ *  main one (src/sessions). */
+export const AuthContext = createContext<AuthValue | null>(null);
 
 export function useAuth(): AuthValue {
-  const v = useContext(Ctx);
+  const v = useContext(AuthContext);
   if (!v) throw new Error('useAuth used outside AuthProvider');
   return v;
 }
 
 const KEEPER_TICK_MS = 60_000;
+export const RESTORE_RETRY_MS = 15_000;
 // How far ahead of actual expiry the keeper proactively refreshes the access
 // token. Matches the web's call site so both apps refresh on the same margin.
 const REFRESH_SKEW_MS = 2 * 60 * 1000;
@@ -55,23 +59,57 @@ export function AuthProvider(
   // about a session that no longer exists and must not be applied.
   const epoch = useRef(0);
 
-  const signOut = useCallback(() => { epoch.current++; clear(); setUser(null); setToken(null); }, []);
-
-  const refresh = useMemo(() => createRefresher({
-    getTokens,
-    setTokens: (t) => { setTokens(t, true); setToken(t.access); },
-    clearTokens: clear,
-    // Only a refusal clears the stored pair. The keeper still signs out on
-    // any refresh failure (its catch calls signOut), but the startup restore
-    // must survive a launch with no network: wiping the tokens there would
-    // throw away a session that is still valid.
-    shouldClear: isRefused,
-    post: (rt) => api.refresh(rt),
-  }), [api]);
-
-  const signIn = useCallback(async (email: string, password: string) => {
-    const res = await api.login(email, password);
+  const endSession = useCallback((on: ReturnType<typeof makeAuthApi>) => {
     epoch.current++;
+    // Best effort: signed out here either way, server or no server.
+    const stored = getTokens();
+    if (stored) on.logout(stored.refresh).catch(() => {});
+    clear();
+    setUser(null);
+    setToken(null);
+  }, []);
+  const signOut = useCallback(() => endSession(api), [endSession, api]);
+
+  // A session belongs to the server that gave it. Pointed at another one, end
+  // it on the old server; its tokens must not be sent to the new one. Before
+  // the restore below, which would do just that.
+  const sessionServer = useRef('');
+  useEffect(() => {
+    const previous = sessionServer.current;
+    if (!serverUrl || previous === serverUrl) return;
+    sessionServer.current = serverUrl;
+    if (previous) endSession(makeAuthApi(previous));
+  }, [serverUrl, endSession]);
+  // Until the effect above has run, and for an answer that comes after it, the
+  // session at hand is not this server's. Children run their effects first.
+  const sameServer = useCallback(() => sessionServer.current === serverUrl, [serverUrl]);
+
+  const refresh = useMemo(() => {
+    // The session the running refresh is for. Signed out (or in again) while
+    // it was on its way, its answer must not bring the old session back.
+    let startedIn = -1;
+    const current = () => epoch.current === startedIn;
+    return createRefresher({
+      getTokens,
+      setTokens: (t) => { if (current()) { setTokens(t, true); setToken(t.access); } },
+      clearTokens: () => { if (current()) clear(); },
+      // Only a refusal clears the stored pair. A launch or a long outage with
+      // no network must not throw away a session that is still valid.
+      shouldClear: isRefused,
+      post: (rt) => { startedIn = epoch.current; return api.refresh(rt); },
+    });
+  }, [api]);
+
+  const signIn = useCallback(async (email: string, password: string, code = '') => {
+    const res = await api.login(email, password, code);
+    if (!sameServer()) {
+      api.logout(res.refresh_token).catch(() => {});
+      throw new Error('signed in to a server no longer in use');
+    }
+    epoch.current++;
+    // Signed in over another session: that one ends on the server too.
+    const previous = getTokens();
+    if (previous) api.logout(previous.refresh).catch(() => {});
     // No "remember me" on desktop: storage is always persistent, unlike the
     // web, which preserves a user choice this app does not offer.
     setTokens({ access: res.access_token, refresh: res.refresh_token }, true);
@@ -81,17 +119,20 @@ export function AuthProvider(
     try {
       me = await api.me(res.access_token);
     } catch (e) {
+      if (!sameServer()) throw e;
       // The tokens are already stored. Left there, the startup restore would
       // bring this failed sign-in back as a valid session on the next launch.
       clear();
       setToken(null);
+      setUser(null);
       throw e;
     }
+    if (!sameServer()) throw new Error('signed in to a server no longer in use');
     setUser(me);
-  }, [api]);
+  }, [api, sameServer]);
 
   const ensureFreshToken = useCallback(async (): Promise<string | null> => {
-    if (!userRef.current) return null;
+    if (!userRef.current || !sameServer()) return null;
     const tokens = getTokens();
     if (!tokens) return null;
     if (!tokenExpiringSoon(tokens.access, Date.now(), REFRESH_SKEW_MS)) return tokens.access;
@@ -112,7 +153,7 @@ export function AuthProvider(
     } finally {
       clearTimeout(timer);
     }
-  }, [refresh, signOut]);
+  }, [refresh, signOut, sameServer]);
 
   // Restore a stored session at startup. Fire-and-forget: hosting never
   // waits on this, and nothing is shown while it runs. With no server URL yet
@@ -124,8 +165,10 @@ export function AuthProvider(
     if (!stored) return;
     const startEpoch = epoch.current;
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const stale = () => cancelled || epoch.current !== startEpoch;
-    (async () => {
+    const restore = async () => {
+      if (stale()) return;
       let me: DesktopUser;
       try {
         try {
@@ -142,17 +185,20 @@ export function AuthProvider(
       } catch (e) {
         if (stale()) return;
         // The server said no: the session is over. Anything else (offline,
-        // server down) keeps the tokens for a later launch; the UI stays
-        // signed out for now and a connect will offer the sign-in.
+        // server down) keeps the tokens and tries again: the machine list
+        // should come back with the server, not at the next launch. Until
+        // then the UI is signed out and a connect offers the sign-in.
         if (isRefused(e)) { clear(); setToken(null); }
+        else retry = setTimeout(() => { void restore(); }, RESTORE_RETRY_MS);
         return;
       }
       if (stale()) return;
       lastActivity.current = Date.now();
       setToken(getTokens()?.access ?? null);
       setUser(me);
-    })();
-    return () => { cancelled = true; };
+    };
+    void restore();
+    return () => { cancelled = true; clearTimeout(retry); };
   }, [api, serverUrl, refresh]);
 
   // A live remote session counts as activity. Without this, a support session
@@ -183,7 +229,9 @@ export function AuthProvider(
         return;
       }
       if (tokenExpiringSoon(tokens.access, now, REFRESH_SKEW_MS)) {
-        refresh().catch(() => signOut());
+        // Only a refusal ends the session. With the server unreachable the next
+        // tick tries again; signing out here would empty the machine list.
+        refresh().catch(e => { if (isRefused(e)) signOut(); });
       }
     }, KEEPER_TICK_MS);
     return () => clearInterval(id);
@@ -200,5 +248,5 @@ export function AuthProvider(
     [user, signIn, signOut, token, ensureFreshToken, connectTicket],
   );
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -36,5 +36,8 @@
     "submit": "Show key",
     "failed": "Wrong password"
   },
-  "nameLabel": "Key name"
+  "nameLabel": "Key name",
+  "newHeading": "New key",
+  "listHeading": "Your keys",
+  "autoApproveNote": "Machines that register with this key appear in the list at once, without waiting for approval."
 }

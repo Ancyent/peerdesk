@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { tokenExpiringSoon, accountIdFromToken } from './jwt';
+import { tokenExpiringSoon, accountIdFromToken, sameIdentity } from './jwt';
 
 function base64url(s: string): string {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
@@ -58,5 +58,21 @@ describe('accountIdFromToken', () => {
 
   it('returns null for a garbage token', () => {
     expect(accountIdFromToken('not-a-jwt')).toBeNull();
+  });
+});
+
+describe('sameIdentity', () => {
+  const token = (claims: object) => `a.${base64url(JSON.stringify(claims))}.b`;
+  const mine = token({ sub: 'u', account_id: 'a', exp: 1 });
+
+  it('looks at the person and the account, not at the token', () => {
+    expect(sameIdentity(mine, token({ sub: 'u', account_id: 'a', exp: 2 }))).toBe(true);
+    expect(sameIdentity(mine, token({ sub: 'u', account_id: 'b', exp: 2 }))).toBe(false);
+    expect(sameIdentity(mine, token({ sub: 'v', account_id: 'a', exp: 2 }))).toBe(false);
+    expect(sameIdentity(mine, 'garbage')).toBe(false);
+  });
+
+  it('takes an older token without an account for the same', () => {
+    expect(sameIdentity(mine, token({ sub: 'u' }))).toBe(true);
   });
 });

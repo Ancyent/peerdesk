@@ -74,6 +74,10 @@ describe('pathFor', () => {
     expect(parsePath(pathFor('settings'))).toEqual({ page: 'settings', sub: null, params: {} });
     expect(parsePath(pathFor('invite', 'abc123'))).toEqual({ page: 'invite', sub: 'abc123', params: {} });
   });
+  it('keeps what a page is opened with', () => {
+    expect(pathFor('machines', null, { list: 'place:l 1' })).toBe('/machines?list=place%3Al+1');
+    expect(parsePath('/machines', '?list=place%3Al+1').params).toEqual({ list: 'place:l 1' });
+  });
   it('builds a viewer path from a machine id', () => {
     expect(pathFor('viewer', 'm-123')).toBe('/viewer/m-123');
   });

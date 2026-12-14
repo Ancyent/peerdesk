@@ -16,7 +16,7 @@ export {
   getTokens, setTokens, clear, getStorageKind,
 } from './tokenStore';
 
-export { tokenExpiringSoon, accountIdFromToken } from './jwt';
+export { tokenExpiringSoon, accountIdFromToken, userIdFromToken, sameIdentity } from './jwt';
 export { isIdleExpired, IDLE_THRESHOLD_MS } from './idle';
 export { singleFlight } from './singleFlight';
 

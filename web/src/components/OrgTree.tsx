@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm, useNotify } from '@pd/ui';
+import { Icon, type IconName } from '@pd/machines';
 import { useAuth } from '../auth/useAuth';
 import { api, type CompanyOut, type LocationOut, type GroupOut, type GrantOut } from '../api/client';
 import { localizeError } from '../api/errors';
@@ -30,22 +31,35 @@ interface Props {
   onSelect: (node: OrgNode) => void;
   machineCounts: Record<string, number>;
   selectable?: OrgTreeSelectable;
+  /** Something in it was added, renamed or deleted. */
+  onChanged?: () => void;
 }
 
-// Width a checkbox (plus its margin) occupies as the row's first child, so
-// the location/group indents below can be reduced by it and the tree doesn't
-// visibly shift right compared to its non-selectable layout.
-const CHECKBOX_OFFSET = 18;
-
-const iconBtn: CSSProperties = { background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, lineHeight: 1, padding: '2px', borderRadius: 4, color: 'var(--text-3)' };
+const iconBtn: CSSProperties = { display: 'grid', placeItems: 'center', width: 24, height: 24, padding: 0, background: 'none', border: 'none', cursor: 'pointer', borderRadius: 6, color: 'var(--text-2)' };
+const NODE_ICON: Record<NodeType, IconName> = { company: 'building', location: 'pin', group: 'folder' };
 const checkboxStyle: CSSProperties = { marginRight: 4, flexShrink: 0 };
-const viaLabel: CSSProperties = { fontSize: 10, color: 'var(--text-3)', whiteSpace: 'nowrap' };
-const inputStyle: CSSProperties = { flex: 1, padding: '3px 6px', fontSize: 11, border: '1px solid var(--border-dim)', borderRadius: 4, background: 'var(--bg-hover)', color: 'var(--text-1)' };
-const confirmBtn: CSSProperties = { padding: '3px 6px', fontSize: 11, background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 4, cursor: 'pointer' };
+const viaLabel: CSSProperties = { fontSize: 11, color: 'var(--text-3)', whiteSpace: 'nowrap' };
+const inputStyle: CSSProperties = { flex: 1, minWidth: 0, padding: '5px 8px', font: 'inherit', border: '1px solid var(--border-dim)', borderRadius: 7, background: 'var(--bg-surface)', color: 'var(--text-1)' };
+const confirmBtn: CSSProperties = { display: 'grid', placeItems: 'center', flex: 'none', width: 28, background: 'var(--accent)', color: 'var(--accent-ink)', border: 'none', borderRadius: 7, cursor: 'pointer' };
 
-export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props) {
+function TreeIcon({ name }: { name: IconName }) {
+  return <span aria-hidden style={{ display: 'flex', flex: 'none', color: 'var(--text-2)' }}><Icon name={name} size={16} /></span>;
+}
+
+/** Points right on a closed branch, down on an open one. */
+function Twist({ open }: { open: boolean }) {
+  return (
+    <span aria-hidden style={{ display: 'flex', flex: 'none', margin: '0 -3px 0 -4px', color: 'var(--text-3)', transform: open ? 'rotate(90deg)' : undefined }}>
+      <Icon name="chevron" size={13} />
+    </span>
+  );
+}
+
+export function OrgTree({ selected, onSelect, machineCounts, selectable, onChanged }: Props) {
   const { t } = useTranslation('organization');
-  const { accessToken } = useAuth();
+  const { accessToken, role } = useAuth();
+  // The server lets only administrators change it.
+  const canEdit = !selectable && role === 'admin';
   const { notify } = useNotify();
   const [companies, setCompanies] = useState<CompanyOut[]>([]);
   const [locations, setLocations] = useState<Record<string, LocationOut[]>>({});
@@ -94,7 +108,7 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
   const addCompany = async () => {
     if (!accessToken || !newName.trim()) return;
     const co = await api.companies.create(accessToken, newName.trim()).catch((e) => { notifySaveFailed(e); return null; });
-    if (co) { setCompanies(p => [...p, co]); setNewName(''); setAdding(false); }
+    if (co) { setCompanies(p => [...p, co]); setNewName(''); setAdding(false); onChanged?.(); }
   };
 
   const startEdit = (type: NodeType, id: string, name: string) => { setEditing({ type, id }); setEditName(name); };
@@ -106,6 +120,7 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
     else if (type === 'location') { const r = await api.locations.update(accessToken, id, name).catch((e) => { notifySaveFailed(e); return null; }); if (r) setLocations(p => renameInRecord(p, id, name)); }
     else { const r = await api.groups.update(accessToken, id, name).catch((e) => { notifySaveFailed(e); return null; }); if (r) setGroups(p => renameInRecord(p, id, name)); }
     cancelEdit();
+    onChanged?.();
   };
 
   const startAddChild = async (type: 'company' | 'location', id: string) => {
@@ -128,6 +143,7 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
     if (type === 'company') { const loc = await api.locations.create(accessToken, id, name).catch((e) => { notifySaveFailed(e); return null; }); if (loc) setLocations(p => ({ ...p, [id]: [...(p[id] ?? []), loc] })); }
     else { const grp = await api.groups.create(accessToken, id, name).catch((e) => { notifySaveFailed(e); return null; }); if (grp) setGroups(p => ({ ...p, [id]: [...(p[id] ?? []), grp] })); }
     cancelAddChild();
+    onChanged?.();
   };
 
   const doDelete = async (type: NodeType, id: string, name: string) => {
@@ -160,6 +176,7 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
         setGroups(p => removeFromRecord(p, id));
       } catch (e) { notifySaveFailed(e); /* leave state intact */ }
     }
+    onChanged?.();
   };
 
 
@@ -243,10 +260,10 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
         else spec.activate();
         break;
       case 'F2':
-        if (!selectable && node.type !== 'all') startEdit(node.type, node.id, spec.name);
+        if (canEdit && node.type !== 'all') startEdit(node.type, node.id, spec.name);
         break;
       case 'Delete':
-        if (!selectable && node.type !== 'all') void doDelete(node.type, node.id, spec.name);
+        if (canEdit && node.type !== 'all') void doDelete(node.type, node.id, spec.name);
         break;
       default: return;
     }
@@ -284,15 +301,15 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
   };
 
   const ns = (node: OrgNode): CSSProperties => ({
-    display: 'flex', alignItems: 'center', gap: 4, padding: '4px 8px', borderRadius: 5,
-    cursor: 'pointer', fontSize: 12, userSelect: 'none',
-    background: isSelected(node) ? 'var(--bg-active)' : 'transparent',
-    color: isSelected(node) ? 'var(--accent)' : 'var(--text-2)',
-    fontWeight: isSelected(node) ? 500 : 400,
+    display: 'flex', alignItems: 'center', gap: 7, minHeight: 32, boxSizing: 'border-box', padding: '3px 8px', borderRadius: 8,
+    cursor: 'pointer', fontSize: 13, userSelect: 'none',
+    background: isSelected(node) ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : 'transparent',
+    color: 'var(--text-1)',
+    fontWeight: isSelected(node) ? 600 : 400,
   });
 
   const badge = (id: string) => machineCounts[id]
-    ? <span className="pd-tree-badge" style={{ marginLeft: 'auto', background: 'var(--bg-hover)', borderRadius: 10, padding: '1px 5px', fontSize: 10 }}>{machineCounts[id]}</span>
+    ? <span className="pd-tree-badge" style={{ marginLeft: 'auto', color: 'var(--text-3)', fontSize: 12, fontWeight: 400 }}>{machineCounts[id]}</span>
     : null;
 
   const checkbox = (check: NonNullable<RowSpec['check']>) => (
@@ -326,7 +343,7 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
     // can see, not managing the org tree -- rendering them here would put a
     // hover-away delete button one misclick from cascading a company's
     // locations and groups while someone is just trying to grant access.
-    if (selectable) return badge(id);
+    if (!canEdit) return badge(id);
     if (editing && editing.id === id) return badge(id);
     const child = childTypeOf(type);
     // Shown on hover, on keyboard focus within the row, and always on touch
@@ -337,10 +354,10 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
         <span className="pd-tree-actions" onClick={e => e.stopPropagation()}>
           {child && (
             <button title={child === 'location' ? t('organization:tree.addLocation') : t('organization:tree.addGroup')} aria-label={child === 'location' ? t('organization:tree.addLocation') : t('organization:tree.addGroup')}
-              style={iconBtn} onClick={() => startAddChild(type as 'company' | 'location', id)}>＋</button>
+              style={iconBtn} onClick={() => startAddChild(type as 'company' | 'location', id)}><Icon name="plus" size={15} /></button>
           )}
-          <button title={t('organization:tree.rename')} aria-label={t('organization:tree.rename')} style={iconBtn} onClick={() => startEdit(type, id, name)}>✏️</button>
-          <button title={t('organization:tree.delete')} aria-label={t('organization:tree.delete')} style={iconBtn} onClick={() => doDelete(type, id, name)}>🗑️</button>
+          <button title={t('organization:tree.rename')} aria-label={t('organization:tree.rename')} style={iconBtn} onClick={() => startEdit(type, id, name)}><Icon name="edit" size={15} /></button>
+          <button title={t('organization:tree.delete')} aria-label={t('organization:tree.delete')} style={iconBtn} onClick={() => doDelete(type, id, name)}><Icon name="trash" size={15} /></button>
         </span>
       </>
     );
@@ -355,21 +372,21 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
           if (e.key === 'Escape') { cancelAddChild(); refocus(parentKey); }
         }}
         placeholder={placeholder} style={inputStyle} />
-      <button title={t('organization:tree.confirm')} aria-label={t('organization:tree.confirm')} style={confirmBtn} onClick={commitAddChild}>✓</button>
+      <button title={t('organization:tree.confirm')} aria-label={t('organization:tree.confirm')} style={confirmBtn} onClick={commitAddChild}><Icon name="check" size={15} /></button>
     </div>
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-dim)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-1)' }}>{t('organization:tree.title')}</span>
-        <button onClick={() => setAdding(true)} title={t('organization:tree.addCompany')} aria-label={t('organization:tree.addCompany')} style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}>+</button>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', fontSize: 13 }}>
+      <div style={{ minHeight: 44, boxSizing: 'border-box', padding: '4px 10px 4px 16px', borderBottom: '1px solid var(--border-dim)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{ fontWeight: 600, color: 'var(--text-1)' }}>{t('organization:tree.title')}</span>
+        {role === 'admin' && <button onClick={() => setAdding(true)} title={t('organization:tree.addCompany')} aria-label={t('organization:tree.addCompany')} style={{ ...iconBtn, width: 30, height: 30, color: 'var(--accent)' }}><Icon name="plus" /></button>}
       </div>
       <div style={{ flex: 1, overflow: 'auto', padding: 8 }}>
         <div ref={treeRef} role="tree" aria-label={t('organization:tree.title')}>
           <div role="none" style={{ marginBottom: 4 }}>
             {row({ node: { type: 'all' }, level: 1, name: t('organization:tree.all'), activate: () => onSelect({ type: 'all' }) }, (
-              <><span aria-hidden>📋</span><span>{t('organization:tree.all')}</span></>
+              <><TreeIcon name="stack" /><span>{t('organization:tree.all')}</span></>
             ))}
           </div>
           {companies.map(co => {
@@ -390,8 +407,8 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
               }, (
                 <>
                   {coCheck && checkbox(coCheck)}
-                  <span aria-hidden style={{ fontSize: 9, width: 10, color: 'var(--text-3)' }}>{coOpen ? '▼' : '▶'}</span>
-                  <span aria-hidden>🏢</span>
+                  <Twist open={coOpen} />
+                  <TreeIcon name={NODE_ICON.company} />
                   {nameCell('company', co.id, co.name)}
                   {/* A company has no ancestor in this tree, so companyCov.via is always null
                       -- there's nothing to label here, unlike location/group below. */}
@@ -419,12 +436,12 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
                         branch: { type: 'location', expanded: locOpen },
                         activate: () => { onSelect({ type: 'location', id: loc.id }); void toggle(loc.id, 'location'); },
                         check: locCheck, via: locVia,
-                        paddingLeft: selectable ? 20 - CHECKBOX_OFFSET : 20,
+                        paddingLeft: 24,
                       }, (
                         <>
                           {locCheck && checkbox(locCheck)}
-                          <span aria-hidden style={{ fontSize: 9, width: 10, color: 'var(--text-3)' }}>{locOpen ? '▼' : '▶'}</span>
-                          <span aria-hidden>📍</span>
+                          <Twist open={locOpen} />
+                          <TreeIcon name={NODE_ICON.location} />
                           {nameCell('location', loc.id, loc.name)}
                           {locVia && <span style={viaLabel}>{locVia}</span>}
                           {trailing('location', loc.id, loc.name)}
@@ -452,11 +469,11 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
                                   node: { type: 'group', id: grp.id }, level: 3, name: grp.name, parentKey: locKey,
                                   activate: () => onSelect({ type: 'group', id: grp.id }),
                                   check: grpCheck, via: grpVia,
-                                  paddingLeft: selectable ? 34 - CHECKBOX_OFFSET : 34,
+                                  paddingLeft: 42,
                                 }, (
                                   <>
                                     {grpCheck && checkbox(grpCheck)}
-                                    <span aria-hidden>📁</span>
+                                    <TreeIcon name={NODE_ICON.group} />
                                     {nameCell('group', grp.id, grp.name)}
                                     {grpVia && <span style={viaLabel}>{grpVia}</span>}
                                     {trailing('group', grp.id, grp.name)}
@@ -466,14 +483,14 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
                             );
                           })}
                           {addingChild && addingChild.type === 'location' && addingChild.id === loc.id &&
-                            addChildField(t('organization:tree.groupNamePlaceholder'), 34, locKey)}
+                            addChildField(t('organization:tree.groupNamePlaceholder'), 42, locKey)}
                         </>
                       )}
                     </div>
                     );
                   })}
                   {addingChild && addingChild.type === 'company' && addingChild.id === co.id &&
-                    addChildField(t('organization:tree.locationNamePlaceholder'), 20, coKey)}
+                    addChildField(t('organization:tree.locationNamePlaceholder'), 24, coKey)}
                 </>
               )}
             </div>
@@ -486,7 +503,7 @@ export function OrgTree({ selected, onSelect, machineCounts, selectable }: Props
               aria-label={t('organization:tree.companyNamePlaceholder')}
               onKeyDown={e => { if (e.key === 'Enter') addCompany(); if (e.key === 'Escape') { setAdding(false); setNewName(''); } }}
               placeholder={t('organization:tree.companyNamePlaceholder')} style={inputStyle} />
-            <button onClick={addCompany} title={t('organization:tree.confirm')} aria-label={t('organization:tree.confirm')} style={confirmBtn}>✓</button>
+            <button onClick={addCompany} title={t('organization:tree.confirm')} aria-label={t('organization:tree.confirm')} style={confirmBtn}><Icon name="check" size={15} /></button>
           </div>
         )}
       </div>

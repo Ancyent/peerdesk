@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MachinesContext, type MachinesValue } from '../machines/MachinesContext';
 import { AppShell } from './AppShell';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,6 +16,10 @@ vi.mock('../auth/useAuth', () => ({
 vi.mock('../branding/BrandingContext', () => ({
   useBrandingContext: () => ({ brand_name: 'PeerDesk', logo_data_url: null }),
 }));
+
+const NO_MACHINES = {
+  machines: [], places: [], status: 'ready', sorted: { usable: [], todo: { pending: [], rejected: [], inactive: [], uninstalled: [] } },
+} as unknown as MachinesValue;
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -39,7 +44,11 @@ function render(onNavigate = vi.fn(), contextPanel?: React.ReactNode) {
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => {
-    root!.render(<AppShell page="machines" onNavigate={onNavigate} contextPanel={contextPanel}><div>content</div></AppShell>);
+    root!.render(
+      <MachinesContext.Provider value={NO_MACHINES}>
+        <AppShell page="machines" onNavigate={onNavigate} contextPanel={contextPanel}><div>content</div></AppShell>
+      </MachinesContext.Provider>,
+    );
   });
 }
 

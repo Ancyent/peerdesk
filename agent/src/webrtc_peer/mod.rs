@@ -1,11 +1,17 @@
+mod video_track;
+
 use crate::capture::FrameData;
-use crate::encode::H264Encoder;
+use crate::encode::{
+    choice::{self, Way},
+    VideoEncoder,
+};
 use crate::input::InputEvent;
 use crate::signaling::SignalingMessage;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tokio::sync::mpsc::{Receiver, Sender};
+use video_track::VideoTrack;
 use webrtc::{
     api::{interceptor_registry, media_engine::MediaEngine, APIBuilder},
     ice_transport::ice_server::RTCIceServer,
@@ -14,7 +20,7 @@ use webrtc::{
         configuration::RTCConfiguration, sdp::session_description::RTCSessionDescription,
         RTCPeerConnection,
     },
-    rtp_transceiver::rtp_codec::RTCRtpCodecCapability,
+    rtp_transceiver::{rtp_codec::RTCRtpCodecCapability, rtp_sender::RTCRtpSender},
     track::track_local::track_local_static_sample::TrackLocalStaticSample,
 };
 
@@ -34,6 +40,12 @@ pub(crate) fn label_allowed(label: &str, p: crate::permissions::Permissions) -> 
 
 pub struct PeerConnection {
     pc: Arc<RTCPeerConnection>,
+    /// This connection's place in the session gate.
+    pub generation: u64,
+    gate: Arc<crate::session_gate::SessionGate>,
+    /// The viewer's `control` channel: how it is told what the person here
+    /// decided even when its link to the server is gone.
+    control_dc: Arc<tokio::sync::watch::Sender<Option<Arc<webrtc::data_channel::RTCDataChannel>>>>,
     pub to_signaling_tx: Sender<SignalingMessage>,
     pub from_signaling_rx: Option<Receiver<SignalingMessage>>,
     pub ft_in_tx: tokio::sync::mpsc::Sender<crate::file_transfer::FtMessage>,
@@ -46,6 +58,9 @@ pub struct PeerConnection {
     /// the connection failed. Stops the clipboard worker, which otherwise
     /// polls the host clipboard until the next viewer replaces this session.
     clipboard_stop: Arc<std::sync::atomic::AtomicBool>,
+    /// The video and how it is encoded, settled by the offer. `None` when this
+    /// session has no video.
+    video: Option<Arc<VideoTrack>>,
     /// Aborts the per-session video encode/send task when this PeerConnection is
     /// dropped (on reconnect), so old encoders don't pile up.
     video_task: tokio::task::AbortHandle,
@@ -65,6 +80,9 @@ struct AudioPlan {
     track: Arc<TrackLocalStaticSample>,
     capture: crate::audio::Capture,
 }
+
+/// A message to the viewer must not hold up what it announces.
+const TELL_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Encoded audio queued between the capture thread and the track: 0.5 s. A
 /// longer queue only means later audio; the worker drops frames when full.
@@ -120,19 +138,15 @@ impl PeerConnection {
 
         let pc = Arc::new(api.new_peer_connection(config).await?);
 
-        let video_track = if mode == crate::mode::SessionMode::Gui {
-            let t = Arc::new(TrackLocalStaticSample::new(
-                RTCRtpCodecCapability {
-                    mime_type: "video/H264".to_owned(),
-                    ..Default::default()
-                },
-                "video".to_owned(),
-                "peerdesk".to_owned(),
-            ));
-            pc.add_track(
+        let keyframe_wanted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let video = if mode == crate::mode::SessionMode::Gui {
+            // Until the offer says what the viewer plays.
+            let t = Arc::new(VideoTrack::new(choice::first(false)));
+            let sender = pc.add_track(
                 Arc::clone(&t) as Arc<dyn webrtc::track::track_local::TrackLocal + Send + Sync>
             )
             .await?;
+            tokio::spawn(read_video_feedback(sender, Arc::clone(&keyframe_wanted)));
             Some(t)
         } else {
             None
@@ -160,6 +174,10 @@ impl PeerConnection {
         };
         let audio_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let audio_stop_state = Arc::clone(&audio_stop);
+        // This object outlives its viewer, until the next one comes; what
+        // captures the screen goes by who still takes frames.
+        let video_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let video_stop_state = Arc::clone(&video_stop);
 
         // A lost or closed connection must not leave keys or buttons held on
         // the host: the input loop is shared by every session and never sees
@@ -168,16 +186,26 @@ impl PeerConnection {
         let release_tx = input_tx.clone();
         // Only this connection's own generation: a late end from a replaced
         // peer must not clear the session of the viewer that replaced it.
-        let generation = session_active.begin();
+        let generation = session_active.begin(permissions.input);
+        let gate = Arc::clone(&session_active);
+        let gate_dc = Arc::clone(&session_active);
+        let control_dc = Arc::new(tokio::sync::watch::channel(None).0);
+        let control_slot = Arc::clone(&control_dc);
         let clipboard_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let clipboard_stop_state = Arc::clone(&clipboard_stop);
+        pc.on_ice_connection_state_change(Box::new(|state| {
+            tracing::info!("link to the viewer: {state}");
+            Box::pin(async {})
+        }));
         pc.on_peer_connection_state_change(Box::new(move |state| {
+            tracing::info!("session with the viewer: {state}");
             if state == webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState::Connected {
                 session_active.connected(generation);
             } else if ends_session(state) {
                 session_active.ended(generation);
                 clipboard_stop_state.store(true, std::sync::atomic::Ordering::Release);
                 audio_stop_state.store(true, std::sync::atomic::Ordering::Release);
+                video_stop_state.store(true, std::sync::atomic::Ordering::Release);
             }
             if releases_input(state) {
                 request_release_all(&release_tx);
@@ -207,10 +235,14 @@ impl PeerConnection {
         let perms_dc = permissions;
         let ft_control_dc = Arc::clone(&ft_control_rx);
         let session_end_dc = Arc::clone(&session_end);
+        let this_pc = Arc::downgrade(&pc);
         pc.on_data_channel(Box::new(move |dc| {
+            let this_pc = this_pc.clone();
             let ft_control = Arc::clone(&ft_control_dc);
             let session_end = Arc::clone(&session_end_dc);
             let input_tx = input_tx_clone.clone();
+            let gate = Arc::clone(&gate_dc);
+            let control_slot = Arc::clone(&control_slot);
             let clipboard_backend = Arc::clone(&clipboard_backend);
             let clipboard_stop = Arc::clone(&clipboard_stop_dc);
             let ft_tx = ft_in_tx_clone.clone();
@@ -255,7 +287,12 @@ impl PeerConnection {
                         dc.on_message(Box::new(move |msg| {
                             let tx = input_tx.clone();
                             let data = msg.data.to_vec();
+                            let paused = gate.input_held();
+                            gate.activity();
                             Box::pin(async move {
+                                if paused {
+                                    return;
+                                }
                                 if let Ok(text) = std::str::from_utf8(&data) {
                                     if let Ok(event) = serde_json::from_str::<InputEvent>(text) {
                                         let _ = tx.send(event).await;
@@ -279,6 +316,7 @@ impl PeerConnection {
                             // alive in a cycle after the session ends.
                             let dc_weak = Arc::downgrade(&dc);
                             let mut ended = session_end.subscribe();
+                            let busy = Arc::clone(&gate);
                             tokio::spawn(async move {
                                 loop {
                                     let text = tokio::select! {
@@ -289,6 +327,7 @@ impl PeerConnection {
                                         _ = ended.wait_for(|e| *e) => break,
                                     };
                                     let Some(dc) = dc_weak.upgrade() else { break };
+                                    busy.activity();
                                     if dc.send_text(text).await.is_err() {
                                         break;
                                     }
@@ -306,6 +345,7 @@ impl PeerConnection {
                             let tx = ft_tx.clone();
                             let data = msg.data.to_vec();
                             let is_binary = !msg.is_string;
+                            gate.activity();
                             Box::pin(async move {
                                 if is_binary {
                                     let _ =
@@ -322,25 +362,41 @@ impl PeerConnection {
                     }
                     "control" => {
                         let qtx = quality_tx.clone();
+                        let open = Arc::downgrade(&dc);
+                        dc.on_open(Box::new(move || {
+                            control_slot.send_replace(open.upgrade());
+                            Box::pin(async {})
+                        }));
+                        // Every viewer keeps this channel for as long as it
+                        // stays, so its end is a viewer that hung up. ICE takes
+                        // another half a minute to notice, and all that time the
+                        // person here would read that somebody is connected.
+                        dc.on_close(Box::new(move || {
+                            gate.hung_up(generation);
+                            let pc = this_pc.upgrade();
+                            Box::pin(async move {
+                                if let Some(pc) = pc {
+                                    tokio::spawn(async move {
+                                        let _ = pc.close().await;
+                                    });
+                                }
+                            })
+                        }));
                         dc.on_message(Box::new(move |msg| {
                             let qtx = qtx.clone();
+                            let input_tx = input_tx.clone();
                             let data = msg.data.to_vec();
                             Box::pin(async move {
-                                if let Ok(text) = std::str::from_utf8(&data) {
-                                    if let Ok(crate::quality::ControlMessage::SetQuality {
-                                        bitrate_kbps,
-                                        fps,
-                                        max_height,
-                                    }) = serde_json::from_str(text)
-                                    {
-                                        let q = crate::quality::QualitySettings {
-                                            bitrate_kbps,
-                                            fps,
-                                            max_height,
-                                        }
-                                        .clamped();
-                                        let _ = qtx.send(q);
+                                use crate::quality::{ControlMessage, QualitySettings};
+                                match serde_json::from_slice(&data) {
+                                    Ok(ControlMessage::SetQuality { bitrate_kbps, fps, max_height }) => {
+                                        let q = QualitySettings { bitrate_kbps, fps, max_height };
+                                        let _ = qtx.send(q.clamped());
                                     }
+                                    Ok(ControlMessage::OwnPointer { on }) if perms_dc.input => {
+                                        let _ = input_tx.send(InputEvent::OwnPointer(on)).await;
+                                    }
+                                    _ => {}
                                 }
                             })
                         }));
@@ -365,9 +421,15 @@ impl PeerConnection {
                         let to_pty = pty_input.clone();
                         dc.on_message(Box::new(move |msg| {
                             let to_pty = to_pty.clone();
-                            let data = msg.data.to_vec();
+                            let typed = crate::terminal::parse_client_msg(&msg.data);
+                            let held = gate.input_held();
+                            gate.activity();
                             Box::pin(async move {
-                                let _ = to_pty.send(crate::terminal::parse_client_msg(&data)).await;
+                                // A shell is control too; its size is not.
+                                if held && matches!(typed, crate::terminal::ClientMsg::Bytes(_)) {
+                                    return;
+                                }
+                                let _ = to_pty.send(typed).await;
                             })
                         }));
                         let mut rx = pty_output.subscribe();
@@ -400,12 +462,12 @@ impl PeerConnection {
         }
 
         // Spawn video frame sender (GUI mode only; terminal mode adds no video track)
-        let video_task = match &video_track {
-            Some(track) => {
-                let track = Arc::clone(track);
+        let video_task = match &video {
+            Some(video) => {
+                let video = Arc::clone(video);
                 let video_quality_rx = quality_tx.subscribe();
                 tokio::spawn(
-                    async move { send_video_frames(frame_rx, track, video_quality_rx).await },
+                    async move { send_video_frames(frame_rx, video, video_quality_rx, keyframe_wanted, video_stop).await },
                 )
                 .abort_handle()
             }
@@ -423,6 +485,9 @@ impl PeerConnection {
             let tx = to_sig.clone();
             Box::pin(async move {
                 if let Some(candidate) = c {
+                    // The kind, not the address: no "relay" here is why two
+                    // networks do not find each other.
+                    tracing::info!("this side can be reached by: {} ({})", candidate.typ, candidate.protocol);
                     if let Ok(json) = candidate.to_json() {
                         let val = serde_json::to_value(json).unwrap_or_default();
                         let _ = tx
@@ -435,12 +500,16 @@ impl PeerConnection {
 
         Ok(Self {
             pc,
+            generation,
+            gate,
+            control_dc,
             to_signaling_tx: to_sig_tx,
             from_signaling_rx: Some(to_sig_rx), // receiver for ICE+Answer outbound to signaling
             ft_in_tx,
             security_code: Arc::new(std::sync::Mutex::new(None)),
             session_end,
             clipboard_stop,
+            video,
             video_task,
             audio_stop,
             audio: std::sync::Mutex::new(audio_plan),
@@ -485,6 +554,11 @@ impl PeerConnection {
     pub async fn handle_offer(&self, sdp: String) -> Result<()> {
         let offer = RTCSessionDescription::offer(sdp.clone())?;
         self.pc.set_remote_description(offer).await?;
+        if let Some(video) = &self.video {
+            let way = choice::first(choice::offers_av1(&sdp));
+            tracing::info!("the picture goes out as {way:?}");
+            video.set_way(way);
+        }
         let answer = self.pc.create_answer(None).await?;
         self.pc.set_local_description(answer.clone()).await?;
         self.to_signaling_tx
@@ -509,8 +583,24 @@ impl PeerConnection {
     pub async fn add_ice_candidate(&self, candidate: serde_json::Value) -> Result<()> {
         use webrtc::ice_transport::ice_candidate::RTCIceCandidateInit;
         let init: RTCIceCandidateInit = serde_json::from_value(candidate)?;
+        let kind = init.candidate.split(" typ ").nth(1).and_then(|rest| rest.split(' ').next());
+        tracing::info!("the viewer can be reached by: {}", kind.unwrap_or("unknown"));
         self.pc.add_ice_candidate(init).await?;
         Ok(())
+    }
+
+    /// Tells the viewer what the person here decided, directly and through the
+    /// server: either path may be down, and an older viewer hears only the second.
+    pub async fn tell_viewer(&self, msg: SignalingMessage) {
+        let direct = async {
+            let mut open = self.control_dc.subscribe();
+            let dc = open.wait_for(|dc| dc.is_some()).await.ok().and_then(|dc| dc.clone());
+            if let (Some(dc), Ok(text)) = (dc, serde_json::to_string(&msg)) {
+                let _ = dc.send_text(text).await;
+            }
+        };
+        let _ = tokio::time::timeout(TELL_TIMEOUT, direct).await;
+        let _ = tokio::time::timeout(TELL_TIMEOUT, self.to_signaling_tx.send(msg)).await;
     }
 
     /// Close the peer connection. Called when a new viewer session starts so the
@@ -520,8 +610,10 @@ impl PeerConnection {
         self.session_end.send_replace(true);
         self.clipboard_stop.store(true, std::sync::atomic::Ordering::Release);
         self.stop_audio();
-        self.pc.close().await?;
-        Ok(())
+        // Before its channels close, which would read as a viewer hanging up;
+        // and a failed close() may never report Closed.
+        self.gate.ended(self.generation);
+        Ok(self.pc.close().await?)
     }
 }
 
@@ -533,6 +625,14 @@ impl Drop for PeerConnection {
         self.session_end.send_replace(true);
         self.clipboard_stop.store(true, std::sync::atomic::Ordering::Release);
         self.stop_audio();
+        // A connection that is only dropped lives on inside webrtc-rs, with the
+        // viewer's mouse and keyboard still reaching this machine.
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            let pc = Arc::clone(&self.pc);
+            rt.spawn(async move {
+                let _ = pc.close().await;
+            });
+        }
     }
 }
 
@@ -604,49 +704,84 @@ async fn send_audio_packets(
     }
 }
 
+/// What the viewer says about the video, until the connection closes.
+///
+/// It asks for a complete picture when it has none to build on: at the start
+/// (the first one is encoded before the connection is up, and lost) and after
+/// packets that never arrived. Reading is also what lets the library answer
+/// its requests for lost packets.
+async fn read_video_feedback(
+    sender: Arc<RTCRtpSender>,
+    keyframe_wanted: Arc<std::sync::atomic::AtomicBool>,
+) {
+    while let Ok((packets, _)) = sender.read_rtcp().await {
+        if packets.iter().any(|p| asks_for_keyframe(p.as_ref())) {
+            keyframe_wanted.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+fn asks_for_keyframe(packet: &(dyn webrtc::rtcp::packet::Packet + Send + Sync)) -> bool {
+    use webrtc::rtcp::payload_feedbacks::{
+        full_intra_request::FullIntraRequest, picture_loss_indication::PictureLossIndication,
+    };
+    let p = packet.as_any();
+    p.is::<PictureLossIndication>() || p.is::<FullIntraRequest>()
+}
+
 async fn send_video_frames(
     mut frame_rx: tokio::sync::broadcast::Receiver<std::sync::Arc<FrameData>>,
-    track: Arc<TrackLocalStaticSample>,
+    video: Arc<VideoTrack>,
     quality_rx: tokio::sync::watch::Receiver<crate::quality::QualitySettings>,
+    keyframe_wanted: Arc<std::sync::atomic::AtomicBool>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
 ) {
-    let mut encoder: Option<H264Encoder> = None;
-    let mut enc_key: (u32, u32, u32, u32) = (0, 0, 0, 0); // w,h,fps,bitrate_bps
+    let mut encoder: Option<VideoEncoder> = None;
+    let mut enc_key = None; // way, w, h, fps, bitrate_bps
+    let mut pace = choice::Pace::new();
     loop {
         let frame = match frame_rx.recv().await {
             Ok(f) => f,
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
             Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
         };
+        if stop.load(std::sync::atomic::Ordering::Acquire) {
+            break;
+        }
         let q = *quality_rx.borrow();
-        let key = (frame.width, frame.height, q.fps, q.bitrate_bps());
+        let way = choice::kept_up(video.way(), frame.width, frame.height, q.fps);
+        video.set_way(way);
+        let key = Some((way, frame.width, frame.height, q.fps, q.bitrate_bps()));
         if enc_key != key {
             encoder = None;
+            pace = choice::Pace::new();
         }
         if encoder.is_none() {
-            match H264Encoder::new(frame.width, frame.height, q.fps, q.bitrate_bps()) {
+            match VideoEncoder::new(way, frame.width, frame.height, q.fps, q.bitrate_bps()) {
                 Ok(enc) => {
                     encoder = Some(enc);
                     enc_key = key;
                 }
                 Err(e) => {
-                    tracing::error!("H264Encoder init failed: {}", e);
+                    tracing::error!("{way:?} encoder init failed: {e}");
+                    if way == Way::Av1 {
+                        video.set_way(Way::H264Screen);
+                    }
                     continue;
                 }
             }
         }
         let enc = encoder.as_mut().unwrap();
+        if keyframe_wanted.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            enc.request_keyframe();
+        }
+        let started = std::time::Instant::now();
         match enc.encode_rgba(&frame.data) {
-            Ok(h264) => {
-                if !h264.is_empty() {
-                    let _ = track
-                        .write_sample(&Sample {
-                            data: h264.into(),
-                            duration: std::time::Duration::from_millis(
-                                (1000 / q.fps.max(1)) as u64,
-                            ),
-                            ..Default::default()
-                        })
-                        .await;
+            Ok(data) => {
+                // Remembered, so the next frame finds it through `kept_up`.
+                let _ = pace.frame(way, started.elapsed(), frame.width, frame.height, q.fps);
+                if !data.is_empty() {
+                    let _ = video.send(way, data).await;
                 }
             }
             Err(e) => {
@@ -671,6 +806,37 @@ mod tests {
         assert!(!releases_input(S::Connected));
         assert!(!releases_input(S::Connecting));
         assert!(!releases_input(S::New));
+    }
+
+    #[cfg(feature = "gui-capture")]
+    #[tokio::test]
+    async fn no_more_frames_are_taken_once_the_viewer_is_gone() {
+        let (frames, rx) = tokio::sync::broadcast::channel(4);
+        let video = Arc::new(VideoTrack::new(Way::H264Fast));
+        let quality = tokio::sync::watch::channel(crate::quality::QualitySettings::default()).1;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let sending = tokio::spawn(send_video_frames(rx, video, quality, Arc::default(), Arc::clone(&stop)));
+        let frame = || Arc::new(FrameData { width: 64, height: 64, data: vec![0; 64 * 64 * 4] });
+        assert!(frames.send(frame()).is_ok());
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(frames.receiver_count(), 1);
+        stop.store(true, std::sync::atomic::Ordering::Release);
+        assert!(frames.send(frame()).is_ok());
+        tokio::time::timeout(std::time::Duration::from_secs(2), sending).await.unwrap().unwrap();
+        assert_eq!(frames.receiver_count(), 0);
+    }
+
+    #[test]
+    fn a_viewer_without_a_picture_gets_a_whole_one() {
+        use webrtc::rtcp::{
+            payload_feedbacks::{
+                full_intra_request::FullIntraRequest, picture_loss_indication::PictureLossIndication,
+            },
+            receiver_report::ReceiverReport,
+        };
+        assert!(asks_for_keyframe(&PictureLossIndication::default()));
+        assert!(asks_for_keyframe(&FullIntraRequest::default()));
+        assert!(!asks_for_keyframe(&ReceiverReport::default()));
     }
 
     #[test]
@@ -992,14 +1158,17 @@ mod tests {
         // There is no real signaling server in this test, so wire the two
         // peers' ICE candidates and SDP directly to each other.
         {
-            let agent_pc = Arc::clone(&agent_pc);
+            // Weak: the agent itself hands out no second owner either.
+            let agent_pc = Arc::downgrade(&agent_pc);
             viewer_pc.on_ice_candidate(Box::new(move |c| {
-                let agent_pc = Arc::clone(&agent_pc);
+                let agent_pc = agent_pc.upgrade();
                 Box::pin(async move {
                     if let Some(candidate) = c {
                         if let Ok(init) = candidate.to_json() {
                             let val = serde_json::to_value(init).unwrap_or_default();
-                            let _ = agent_pc.add_ice_candidate(val).await;
+                            if let Some(agent_pc) = agent_pc {
+                                let _ = agent_pc.add_ice_candidate(val).await;
+                            }
                         }
                     }
                 })
@@ -1123,6 +1292,135 @@ mod tests {
              — the gate broke the pipe, not just the denial"
         );
     }
+
+    /// A connected viewer whose session someone at the host follows
+    /// (`follow_host`), and what the viewer hears on its `control` channel.
+    async fn followed_session(label: &str) -> (
+        Arc<RTCPeerConnection>,
+        Arc<PeerConnection>,
+        Arc<webrtc::data_channel::RTCDataChannel>,
+        tokio::sync::mpsc::Receiver<InputEvent>,
+        tokio::sync::mpsc::UnboundedReceiver<serde_json::Value>,
+    ) {
+        let permissions =
+            Permissions { input: true, file_transfer: false, terminal: false, clipboard: false, audio: false };
+        let (viewer, agent, dc, input_rx) = open_viewer_channel(
+            permissions,
+            crate::mode::SessionMode::Terminal,
+            crate::HostMode::User,
+            label,
+        )
+        .await;
+        let (heard_tx, heard) = tokio::sync::mpsc::unbounded_channel();
+        dc.on_message(Box::new(move |m| {
+            let _ = heard_tx.send(serde_json::from_slice(&m.data).unwrap());
+            Box::pin(async {})
+        }));
+        let (release, _released) = tokio::sync::mpsc::channel(10);
+        tokio::spawn(crate::follow_host(
+            Arc::downgrade(&agent),
+            Arc::clone(&agent.gate),
+            release,
+            false,
+            move |paused| SignalingMessage::Capabilities {
+                input: !paused,
+                file_transfer: false,
+                terminal: false,
+                profile: crate::config::PermissionProfile::Attended,
+                clipboard: false,
+                audio: false,
+                ctrl_alt_del: false,
+                own_pointer: false,
+                os: None,
+            },
+        ));
+        // Connected is reported on its own, a moment around the channel opening.
+        let mut visitor = agent.gate.visitor();
+        tokio::time::timeout(std::time::Duration::from_secs(5), visitor.wait_for(|v| v.is_some()))
+            .await
+            .expect("the session never counted as live")
+            .unwrap();
+        (viewer, agent, dc, input_rx, heard)
+    }
+
+    async fn next(heard: &mut tokio::sync::mpsc::UnboundedReceiver<serde_json::Value>) -> serde_json::Value {
+        tokio::time::timeout(std::time::Duration::from_secs(5), heard.recv()).await.expect("heard nothing").unwrap()
+    }
+
+    #[tokio::test]
+    async fn ending_the_session_tells_the_viewer_and_closes() {
+        let (viewer, agent, _dc, _input, mut heard) = followed_session("control").await;
+        agent.gate.request_end();
+        assert_eq!(next(&mut heard).await["type"], "session_ended");
+        let mut visitor = agent.gate.visitor();
+        tokio::time::timeout(std::time::Duration::from_secs(5), visitor.wait_for(|v| v.is_none()))
+            .await
+            .expect("the session stayed live after it was ended")
+            .unwrap();
+        drop(viewer);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_session_no_longer_controls_this_machine() {
+        let (_viewer, agent, dc, mut input_rx, _heard) = followed_session("input").await;
+        let gate = Arc::clone(&agent.gate);
+        drop(agent);
+        gate.clear();
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        while input_rx.try_recv().is_ok() {}
+        for _ in 0..5 {
+            let _ = dc.send_text(r#"{"type":"mouse_move","x":0.1,"y":0.5}"#).await;
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        while let Ok(e) = input_rx.try_recv() {
+            assert!(!matches!(e, InputEvent::MouseMove { .. }), "{e:?}");
+        }
+    }
+
+    /// A viewer that comes back takes its own place: nobody left.
+    #[tokio::test]
+    async fn closing_a_connection_to_replace_it_is_not_somebody_leaving() {
+        let (_viewer, agent, _dc, _input, _heard) = followed_session("control").await;
+        agent.close().await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!agent.gate.is_active());
+        assert!(!agent.gate.left_on_purpose());
+    }
+
+    #[tokio::test]
+    async fn a_viewer_that_hangs_up_is_gone_at_once() {
+        let (viewer, agent, _dc, _input, _heard) = followed_session("control").await;
+        let mut visitor = agent.gate.visitor();
+        viewer.close().await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(3), visitor.wait_for(|v| v.is_none()))
+            .await
+            .expect("still shown as connected after hanging up")
+            .unwrap();
+        assert!(agent.gate.left_on_purpose());
+    }
+
+    #[tokio::test]
+    async fn the_viewer_hears_when_control_is_taken_back_and_given() {
+        let (_viewer, agent, _dc, _input, mut heard) = followed_session("control").await;
+        agent.gate.set_paused(true);
+        assert_eq!(next(&mut heard).await["input"], false);
+        agent.gate.set_paused(false);
+        assert_eq!(next(&mut heard).await["input"], true);
+    }
+
+    #[tokio::test]
+    async fn input_is_dropped_while_control_is_taken_back() {
+        let (_viewer, agent, dc, mut input_rx, _heard) = followed_session("input").await;
+        let mv = |x: f32| format!(r#"{{"type":"mouse_move","x":{x:.1},"y":0.5}}"#);
+        agent.gate.set_paused(true);
+        dc.send_text(mv(0.1)).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        agent.gate.set_paused(false);
+        dc.send_text(mv(0.2)).await.unwrap();
+        let got = tokio::time::timeout(std::time::Duration::from_secs(5), input_rx.recv()).await.unwrap();
+        assert!(matches!(got, Some(InputEvent::MouseMove { x, .. }) if (x - 0.2).abs() < 0.01), "{got:?}");
+    }
+
     /// The file-transfer worker's replies (`ft_accept` / `ft_reject` / …) must
     /// reach the viewer on the same `filetransfer` channel, or the viewer
     /// waits forever. A service helper with no console user (always the case

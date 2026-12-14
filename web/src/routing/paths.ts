@@ -39,9 +39,10 @@ export function parsePath(
 // /invite/{token}). Any RoutablePage not listed here ignores `sub` entirely.
 const PAGES_WITH_SUB: RoutablePage[] = ['downloads', 'invite', 'viewer'];
 
-export function pathFor(page: RoutablePage, sub?: string | null): string {
+export function pathFor(page: RoutablePage, sub?: string | null, params: Record<string, string> = {}): string {
   const base = PAGE_TO_PATH[page];
-  return sub && PAGES_WITH_SUB.includes(page) ? `${base}/${sub}` : base;
+  const query = new URLSearchParams(params).toString();
+  return (sub && PAGES_WITH_SUB.includes(page) ? `${base}/${sub}` : base) + (query && `?${query}`);
 }
 
 /** A modified click means the user asked the BROWSER to handle it: new tab,

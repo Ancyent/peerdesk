@@ -36,5 +36,8 @@
     "submit": "Arată cheia",
     "failed": "Parolă greșită"
   },
-  "nameLabel": "Numele cheii"
+  "nameLabel": "Numele cheii",
+  "newHeading": "Cheie nouă",
+  "listHeading": "Cheile tale",
+  "autoApproveNote": "Mașinile înregistrate cu această cheie apar direct în listă, fără să aștepte aprobarea."
 }

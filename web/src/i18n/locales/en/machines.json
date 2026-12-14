@@ -1,64 +1,57 @@
 {
-  "page": {
-    "title": "Machines",
-    "search": "Search...",
-    "onlineCount": "{{count}} online",
-    "pendingApproval": "{{count}} pending approval",
-    "tabs": {
-      "active": "Active",
-      "pending": "Pending",
-      "inactive": "Inactive",
-      "uninstalled": "Uninstalled"
-    },
-    "loading": "Loading...",
-    "emptySearch": "No machine found.",
-    "emptyNone": "No machine registered. Use the Download section.",
-    "noPending": "No machines pending approval.",
-    "pendingBadge": "awaiting approval",
-    "unknownOs": "Unknown OS",
-    "idLine": "ID: {{peerId}} · {{os}} · {{date}}",
+  "lists": {
+    "pending": "Waiting for approval",
+    "rejected": "Rejected",
+    "inactive": "Inactive",
+    "uninstalled": "Uninstalled"
+  },
+  "note": {
+    "pending": "New machines that asked to join this account. Approve only the ones you know.",
+    "pendingMember": "An administrator has to approve these before anyone can connect to them.",
+    "rejected": "These were turned down, so nobody can connect to them. Approve one if that was a mistake.",
+    "inactive_one": "Not seen for more than {{count}} day. They are under All machines too.",
+    "inactive_few": "Not seen for more than {{count}} days. They are under All machines too.",
+    "inactive_other": "Not seen for more than {{count}} days. They are under All machines too.",
+    "uninstalled": "PeerDesk was removed from these machines. Installing it again brings them back."
+  },
+  "nothing": {
+    "pending": "No machine is waiting",
+    "rejected": "No rejected machines",
+    "inactive": "No inactive machines",
+    "uninstalled": "No uninstalled machines"
+  },
+  "standing": {
+    "pending": "Waiting for an administrator to approve it.",
+    "rejected": "It was turned down, so nobody can connect to it.",
+    "inactive": "It has not been seen for a long time.",
+    "uninstalled": "PeerDesk was removed from it."
+  },
+  "actions": {
     "approve": "Approve",
     "deny": "Deny",
-    "deleteConfirm": "Delete machine {{name}} ({{peerId}})? It will need to be re-registered.",
-    "deleteAll": "Delete all ({{count}})",
-    "deleteAllTitle": "Delete these machines?",
-    "deleteAllConfirm_one": "Delete {{count}} machine? It is removed from the list and comes back when its agent starts again.",
-    "deleteAllConfirm_other": "Delete {{count}} machines? They are removed from the list and come back when their agent starts again.",
-    "noUninstalled": "No uninstalled machines.",
-    "deleteAllConfirm_few": "Delete {{count}} machines? They are removed from the list and come back when their agent starts again.",
-    "noInactive_one": "No machine has been offline for more than {{count}} day.",
-    "noInactive_few": "No machine has been offline for more than {{count}} days.",
-    "noInactive_other": "No machine has been offline for more than {{count}} days.",
-    "emptyActive": "No active machines. Check the Inactive and Uninstalled tabs.",
-    "searchLabel": "Search machines"
+    "remove": "Remove"
   },
-  "card": {
-    "online": "Online",
-    "offline": "Offline",
-    "justNow": "just now",
-    "minutesShort": "{{n}}m",
-    "hoursShort": "{{n}}h",
-    "daysShort": "{{n}}d",
-    "offlineSince": "offline {{time}}",
-    "lastActivityNow": "last activity: just now",
-    "defaultOs": "Linux",
-    "connect": "⚡ Connect",
-    "connectSaved": "⚡ Connect 🔑",
-    "forgetPassword": "Forget saved password",
-    "deleteMachine": "Delete machine",
-    "update": {
-      "version": "Agent: {{version}}",
-      "auto": "Automatic updates",
-      "save": "Save",
-      "units": "units: m (minutes), h (hours), d (days), w (weeks); e.g. 30m, 24h, 7d, 2w; default 24h",
-      "invalid": "Invalid interval (min 5m, max 90d). {{units}}",
-      "saveInterval": "Save check interval"
-    },
-    "uninstalled": "Uninstalled · {{time}}",
-    "removeFromList": "Remove from list"
+  "search": "Search this list",
+  "searchLabel": "Search machines",
+  "getPeerDesk": "Download PeerDesk",
+  "details": {
+    "added": "Added",
+    "interval": "Look for updates every",
+    "units": "A number and m, h, d or w: 30m, 24h, 7d, 2w.",
+    "intervalInvalid": "From 5m to 90d. {{units}}",
+    "save": "Save",
+    "delete": "Delete machine"
+  },
+  "delete": {
+    "confirm": "Delete machine {{name}} ({{peerId}})? It will need to be re-registered.",
+    "all": "Delete all ({{count}})",
+    "allTitle": "Delete these machines?",
+    "allConfirm_one": "Delete {{count}} machine? It is removed from the list and comes back when its agent starts again.",
+    "allConfirm_other": "Delete {{count}} machines? They are removed from the list and come back when their agent starts again.",
+    "allConfirm_few": "Delete {{count}} machines? They are removed from the list and come back when their agent starts again."
   },
   "keyFilter": {
-    "showing": "Showing machines for one API key",
+    "title": "Machines of one API key",
     "clear": "Show all",
     "unknown": "That API key has no machines here — showing all machines."
   }

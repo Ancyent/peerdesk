@@ -1,28 +1,112 @@
 {
+  "sheet": {
+    "title": "Connect to {{name}}",
+    "note": "Use the password shown on that machine, or its permanent one.",
+    "password": "Password",
+    "passwordHint": "Shown on the other screen",
+    "remember": "Remember the password",
+    "rememberNote": "Kept in your account, so you connect without typing it.",
+    "connect": "Connect",
+    "cancel": "Cancel",
+    "close": "Close",
+    "tryAgain": "Try again",
+    "askAgain": "Ask again",
+    "connecting": "Connecting to {{name}}",
+    "usingSaved": "Using the saved password.",
+    "checking": "Checking the password.",
+    "waiting": "Waiting for someone there to accept. They have 60 seconds.",
+    "opening": "Accepted. Opening the picture.",
+    "wrong": "That password is not right. Look at the other screen again, temporary passwords change.",
+    "savedRefused": "The saved password no longer works, so it was forgotten. Type the new one.",
+    "declined": "The connection was not accepted",
+    "declinedNote": "Someone at {{name}} declined, or nobody answered in time.",
+    "notAnswering": "{{name}} is not answering",
+    "notAnsweringNote": "Check that it is on and connected to the internet.",
+    "notAnsweringSeen": "It was last online {{when}}. Check that it is on and connected to the internet.",
+    "noAccess": "You do not have access to this machine",
+    "noAccessNote": "Ask its administrator to add you, or sign in with another account.",
+    "noAccessAsk": "Ask its administrator to add you.",
+    "otherAccount": "Use another account",
+    "failed": "Could not connect to {{name}}",
+    "saveFailed": "You are connected, but the password could not be saved.",
+    "thatMachine": "that machine"
+  },
+  "notice": {
+    "lost": "Connection lost",
+    "lostNote": "Trying again. The session continues where you left it.",
+    "gaveUp": "Could not reconnect to {{name}}",
+    "takenBy": "{{name}} took over this session",
+    "taken": "Someone else took over this session",
+    "takenNote": "Only one person can control {{name}} at a time.",
+    "takeBack": "Take it back",
+    "ended": "{{name}} ended the session",
+    "endedNote": "Someone at that machine closed the connection.",
+    "idle": "Disconnected because nothing was happening",
+    "idleNote": "{{name}} ends a session that nobody uses for a while.",
+    "connectAgain": "Connect again"
+  },
+  "bar": {
+    "label": "Session with {{name}}",
+    "state": {
+      "direct": "Direct connection",
+      "relay": "Connected through the server",
+      "connected": "Connected",
+      "trying": "Trying again",
+      "ended": "Ended"
+    },
+    "screens": "Screens",
+    "screen": "Screen",
+    "screenTitle": "Screen {{n}} ({{width}}×{{height}})",
+    "picture": "Picture",
+    "keys": "Keys",
+    "files": "Files",
+    "sound": "Sound",
+    "keyboard": "Show or hide the keyboard",
+    "watching": "Only watching",
+    "watchingHost": "That machine only lets you watch for now.",
+    "watchingOwn": "You chose to only watch. Change it under Keys.",
+    "fullscreen": "Full screen",
+    "leaveFullscreen": "Leave full screen",
+    "showBar": "Show or hide the session bar",
+    "disconnect": "Disconnect",
+    "screensHeld": "The link to the server was lost. Connect again to change screens."
+  },
+  "picture": {
+    "sharp": "Sharp",
+    "sharpNote": "Full resolution. Best for small text.",
+    "balanced": "Balanced",
+    "balancedNote": "Up to 1080p. Good for most work.",
+    "fast": "Fast",
+    "fastNote": "Up to 720p. For slow networks.",
+    "custom": "Custom",
+    "customNote": "Full resolution, with your own limits.",
+    "fps": "frames/s",
+    "kbps": "kbit/s",
+    "delay": "delay",
+    "rate": "Mbit/s",
+    "pointer": "Show their mouse pointer",
+    "keepNumbers": "Keep the numbers on screen",
+    "save": "Save what is on the screen"
+  },
+  "keys": {
+    "ctrlAltDel": "Send Ctrl + Alt + Delete",
+    "ctrlAltDelNote": "That machine takes Ctrl + Alt + Delete only where PeerDesk is installed as a service.",
+    "windows": "Send the Windows key",
+    "altTab": "Send Alt + Tab",
+    "cmdSpace": "Send ⌘ + Space",
+    "cmdTab": "Send ⌘ + Tab",
+    "forceQuit": "Send ⌥ + ⌘ + Esc",
+    "cmdAsCtrl": "Use ⌘ as Ctrl",
+    "cmdAsCtrlNote": "⌘C and ⌘V copy and paste there too.",
+    "ownPointer": "Keep our mouse pointers apart",
+    "ownPointerNote": "Theirs stays where it is. It comes to yours only to click, drag or scroll, or when you rest for two seconds.",
+    "watchOnly": "Only watch",
+    "watchOnlyNote": "Your mouse and keyboard stay on this computer."
+  },
   "audio": {
-    "mute": "Mute",
-    "unmute": "Unmute",
     "muteTitle": "Mute the remote machine's sound",
     "unmuteTitle": "Play the remote machine's sound",
     "blockedTitle": "Sound is paused until you click: click here or anywhere in the session"
-  },
-  "controls": {
-    "dragToMove": "Drag to move",
-    "open": "Open controls",
-    "collapse": "Collapse",
-    "fullscreen": "Fullscreen",
-    "exitFullscreen": "Exit fullscreen",
-    "disconnect": "Disconnect",
-    "stats": "Stats",
-    "cursor": "Cursor",
-    "quality": "Quality",
-    "viewOnly": "View-Only",
-    "viewOnlyOn": "View-Only ON",
-    "files": "Files",
-    "screenshot": "Screenshot",
-    "ctrlAltDel": "Ctrl+Alt+Del",
-    "inputDisabled": "Input disabled by host",
-    "inputDisabledHint": "The host has turned off keyboard and mouse control for this session. You can still see the screen."
   },
   "stats": {
     "speed": "Speed",
@@ -31,28 +115,17 @@
     "res": "Res",
     "loss": "Loss"
   },
-  "display": {
-    "monitorLabel": "Monitor {{n}} ({{width}}×{{height}})",
-    "default": "Default"
-  },
   "fileTransfer": {
     "empty": "The file is empty, there is nothing to send.",
-    "sendFile": "Send file",
+    "choose": "Choose a file…",
+    "note": "It lands in Downloads on {{name}}.",
     "sent": "Sent",
-    "failed": "Failed"
+    "failed": "Not sent",
+    "close": "Close"
   },
   "codeBlock": {
     "copy": "Copy command",
     "copied": "Copied"
-  },
-  "quality": {
-    "presets": {
-      "good": "Good image quality",
-      "balanced": "Balanced",
-      "reaction": "Optimize reaction time",
-      "custom": "Custom"
-    },
-    "bitrateLabel": "Bitrate (kbps)"
   },
   "terminal": {
     "disabledTitle": "Terminal access is turned off",
@@ -86,13 +159,17 @@
     "localTooLarge": "That text is too large to send ({{size}}; the limit is {{limit}})."
   },
   "errors": {
-    "wrongPassword": "Wrong ID or password",
-    "machineNotFound": "Machine not found",
+    "wrongPassword": "Wrong password",
+    "machineNotFound": "That machine is not answering.",
     "hmacNotConfigured": "This machine cannot check passwords yet. Restart PeerDesk on it, or update it.",
     "challengeExpired": "The connection request expired. Try again.",
     "accessRequired": "You do not have access to this machine. Sign in with an account that has been granted access to it, or ask its administrator.",
     "accessNotConfirmed": "Your access to this machine could not be confirmed. Try again.",
     "accessCheckFailed": "The server could not check your access right now. Try again in a moment.",
-    "generic": "Could not connect ({{code}})."
+    "generic": "Could not connect ({{code}}).",
+    "crypto": "The password could not be prepared on this computer.",
+    "connectionDenied": "The connection was not accepted.",
+    "signalingUnreachable": "The PeerDesk server is not answering. Check your internet connection.",
+    "remoteUnreachable": "The machine accepted, but the picture could not get through. A firewall may be in the way."
   }
 }

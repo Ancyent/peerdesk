@@ -87,9 +87,11 @@ pub fn secure_machine_dir(dir: &Path) -> Result<MachineDirGuard> {
     // The path must still name the object we locked before we walk it.
     acl_policy::check_same_object(dir, top.id, id_at_path(dir)?).map_err(anyhow::Error::msg)?;
     secure_children(dir)?;
-    let status = dir.join("status.json");
-    if std::fs::symlink_metadata(&status).is_ok() {
-        make_status_readable(&status)?;
+    for public in ["status.json", crate::history::FILE] {
+        let file = dir.join(public);
+        if std::fs::symlink_metadata(&file).is_ok() {
+            make_status_readable(&file)?;
+        }
     }
     Ok(MachineDirGuard { _top: top })
 }
@@ -353,9 +355,13 @@ fn owner_of(handle: HANDLE, path: &Path) -> Result<OwnerKind> {
 }
 
 /// Self-relative security descriptor from SDDL, freed on drop.
-struct Sd(PSECURITY_DESCRIPTOR);
+pub(super) struct Sd(PSECURITY_DESCRIPTOR);
 impl Sd {
-    fn from_sddl(sddl: &str) -> Result<Sd> {
+    pub(super) fn as_ptr(&self) -> PSECURITY_DESCRIPTOR {
+        self.0
+    }
+
+    pub(super) fn from_sddl(sddl: &str) -> Result<Sd> {
         let s = wide(std::ffi::OsStr::new(sddl));
         let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         if unsafe {

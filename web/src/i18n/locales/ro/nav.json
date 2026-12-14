@@ -1,8 +1,7 @@
 {
-  "machines": "Mașini",
   "organization": "Organizare",
   "apiKeys": "Chei API",
-  "downloads": "Descărcare și implementare",
+  "downloads": "Descarcă PeerDesk",
   "settings": "Setări",
   "branding": "Aspect",
   "team": "Echipă",
@@ -13,5 +12,7 @@
   "menu": "Meniu de navigare",
   "accountMenu": "Meniul contului",
   "contextPanel": "Arborele organizației",
-  "switchAccount": "Schimbă contul"
+  "switchAccount": "Schimbă contul",
+  "manage": "Administrare",
+  "logout": "Deconectare"
 }

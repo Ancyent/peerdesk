@@ -17,7 +17,10 @@ path = "src/main.rs"
 # cpal for WASAPI loopback on Windows, a recorder process on Linux). Build a headless
 # terminal-only agent with `cargo build --no-default-features` — it drops these
 # crates and their pipewire/X11/ALSA linkage so it runs on minimal/headless boxes.
-default = ["gui-capture"]
+default = ["gui-capture", "av1"]
+# AV1 for viewers that play it. Building it takes cmake, and nasm on x86;
+# without this feature every session is H.264.
+av1 = ["gui-capture", "dep:libaom-sys"]
 gui-capture = ["dep:xcap", "dep:openh264", "dep:enigo", "dep:arboard", "dep:cpal", "dep:unsafe-libopus"]
 
 [dependencies]
@@ -35,8 +38,12 @@ serde_json = "1"
 # feature so a headless agent (`--no-default-features`) links no pipewire/X11/
 # audio libs and runs on minimal/headless servers (terminal mode only).
 xcap = { version = "0.9", features = ["wgc"], optional = true }
+# Without nasm at build time openh264 is several times slower on x86.
 openh264 = { version = "0.6", optional = true }
+libaom-sys = { version = "0.18", default-features = false, features = ["av1_encoder"], optional = true }
 webrtc = "0.11"
+# For the session's own video track: what webrtc's track trait is written with.
+async-trait = "0.1"
 enigo = { version = "0.2", optional = true }
 arboard = { version = "3", optional = true }
 tokio-tungstenite = { version = "0.23", features = ["rustls-tls-webpki-roots"] }
@@ -81,6 +88,8 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_EventLog",
     "Win32_System_Console",
     "Win32_System_DataExchange",
+    "Win32_System_Registry",
+    "Win32_System_Shutdown",
 ] }
 windows-service = "0.8"
 # WASAPI loopback capture of the host's audio (`audio/windows.rs`). Windows

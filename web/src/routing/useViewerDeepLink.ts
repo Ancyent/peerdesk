@@ -1,13 +1,12 @@
 import { useEffect, useRef } from 'react';
-import type { MachineOut } from '../api/client';
 
-interface Options {
+interface Options<T> {
   /** True once the route is /viewer/<id> and the user is signed in. */
   enabled: boolean;
   machineId: string | null;
-  fetchMachine: (machineId: string) => Promise<MachineOut>;
-  onMachine: (machine: MachineOut) => void;
-  onNotFound: () => void;
+  fetchMachine: (machineId: string) => Promise<T>;
+  onMachine: (machine: T) => void;
+  onFailed: (error: unknown) => void;
 }
 
 /**
@@ -18,13 +17,13 @@ interface Options {
  * because App rebuilds them on every render, and an effect that depended on
  * them would re-fire and join the same session again and again.
  */
-export function useViewerDeepLink({
-  enabled, machineId, fetchMachine, onMachine, onNotFound,
-}: Options): void {
+export function useViewerDeepLink<T>({
+  enabled, machineId, fetchMachine, onMachine, onFailed,
+}: Options<T>): void {
   const resolvedRef = useRef<string | null>(null);
   const fetchRef = useRef(fetchMachine);
   const onMachineRef = useRef(onMachine);
-  const onNotFoundRef = useRef(onNotFound);
+  const onFailedRef = useRef(onFailed);
 
   // Keep the refs current without touching them during render (writing to a
   // ref's `current` in the render body itself trips the lint rule that flags
@@ -33,7 +32,7 @@ export function useViewerDeepLink({
   useEffect(() => {
     fetchRef.current = fetchMachine;
     onMachineRef.current = onMachine;
-    onNotFoundRef.current = onNotFound;
+    onFailedRef.current = onFailed;
   });
 
   // Clear the "already resolved" guard whenever the caller disables the
@@ -67,6 +66,6 @@ export function useViewerDeepLink({
     // response for an id the resolver has since moved past is still dropped.
     fetchRef.current(machineId)
       .then(m => { if (resolvedRef.current === machineId) onMachineRef.current(m); })
-      .catch(() => { if (resolvedRef.current === machineId) onNotFoundRef.current(); });
+      .catch((e) => { if (resolvedRef.current === machineId) onFailedRef.current(e); });
   }, [enabled, machineId]);
 }

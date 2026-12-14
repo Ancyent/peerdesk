@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { useNotify } from '@pd/ui';
-import { SectionTitle } from './SectionTitle';
 
 /** Live view of the agent's activity (connect, register, errors, reconnects),
  *  polled from the Rust log buffer. */
@@ -48,15 +47,15 @@ export function LogPanel() {
     /\bERROR\b/.test(l) ? 'var(--red)' : /\bWARN\b/.test(l) ? 'var(--yellow)' : 'var(--text-2)';
 
   return (
-    <div style={{ marginTop: 20 }}>
-      <SectionTitle>{t('viewer:log.title')}</SectionTitle>
+    <section>
+      <h2 style={{ margin: '0 0 10px', fontSize: 15, fontWeight: 600 }}>{t('viewer:log.title')}</h2>
       <div
         ref={boxRef}
         onScroll={onScroll}
         style={{
           height: 170, overflow: 'auto', background: 'var(--bg-sidebar)',
-          border: '1px solid var(--border-dim)', borderRadius: 6, padding: '8px 10px',
-          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 10.5, lineHeight: 1.5,
+          border: '1px solid var(--border-dim)', borderRadius: 12, padding: '10px 14px', userSelect: 'text',
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11.5, lineHeight: 1.5,
         }}
       >
         {lines.length === 0 ? (
@@ -67,6 +66,6 @@ export function LogPanel() {
           ))
         )}
       </div>
-    </div>
+    </section>
   );
 }

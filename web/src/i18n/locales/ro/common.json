@@ -1,7 +1,6 @@
 {
   "save": "Salvează",
-  "cancel": "Anulează",
-  "delete": "Șterge",
   "loading": "Se încarcă…",
-  "error": "Eroare"
+  "error": "Eroare",
+  "close": "Închide"
 }

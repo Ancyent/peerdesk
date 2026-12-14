@@ -6,29 +6,24 @@ export interface OsTab {
   label: string;
   enabled: boolean;
   hasDeploy: boolean;
-  /** `downloads:osTabs.*Note` translation key, resolved at render time. */
-  note?: string;
   match: (assetName: string) => boolean;
 }
 
 export const OS_TABS: OsTab[] = [
   {
     id: 'linux', label: 'downloads:osTabs.linux', enabled: true, hasDeploy: true,
-    note: 'downloads:osTabs.linuxNote',
     match: (n) => /linux|\.deb$|\.rpm$|\.appimage$/i.test(n),
   },
   {
     id: 'windows', label: 'downloads:osTabs.windows', enabled: true, hasDeploy: true,
-    note: 'downloads:osTabs.windowsNote',
     match: (n) => /windows|\.msi$|\.exe$/i.test(n),
   },
   {
     id: 'android', label: 'downloads:osTabs.android', enabled: true, hasDeploy: false,
-    note: 'downloads:osTabs.androidNote',
     match: (n) => /android|\.apk$/i.test(n),
   },
   {
-    id: 'macos', label: 'downloads:osTabs.macos', enabled: false, hasDeploy: false,
+    id: 'macos', label: 'downloads:osTabs.macos', enabled: true, hasDeploy: false,
     match: (n) => /\.dmg$|macos/i.test(n),
   },
 ];

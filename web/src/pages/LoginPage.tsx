@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button, Input } from '@pd/ui';
 import { useAuth } from '../auth/useAuth';
+import { TwoFactorRequiredError, WrongCodeError } from '../auth/twoFactor';
 import { localizeError } from '../api/errors';
-import { useBrandingContext } from '../branding/BrandingContext';
-import { brandLogo } from '../hooks/useBranding';
-import { Button, InlineError, Input } from '@pd/ui';
+import { AuthFrame, FootLink } from '../components/AuthFrame';
 
 interface Props {
   onGoRegister: () => void;
@@ -13,63 +13,56 @@ interface Props {
 export function LoginPage({ onGoRegister }: Props) {
   const { t } = useTranslation('auth');
   const { login } = useAuth();
-  const branding = useBrandingContext();
-  const { brand_name } = branding;
-  // The override logo, else the active theme's, else null for the built-in mark.
-  const logo_data_url = brandLogo(branding);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
+  /** Shown once the server has asked for it. */
+  const [askCode, setAskCode] = useState(false);
+  const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // The code is the one thing left to type, and again after a wrong one.
+  const codeBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (askCode && !loading && !code) codeBox.current?.querySelector('input')?.focus(); }, [askCode, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const signIn = async () => {
     setError('');
     setLoading(true);
     try {
-      await login(email, password, remember);
-    } catch (err) {
-      setError(localizeError(err));
+      await login(email, password, remember, askCode ? code.replace(/\s/g, '') : '');
+    } catch (e) {
+      if (e instanceof TwoFactorRequiredError) { setAskCode(true); return; }
+      if (e instanceof WrongCodeError) setCode('');
+      setError(e instanceof WrongCodeError ? t('auth:login.codeWrong') : localizeError(e));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', minHeight:'100vh', gap:16, padding:16, boxSizing:'border-box' }}>
-      {/* A white-labelled deployment keeps its own logo, or its own name as
-          text. The PeerDesk wordmark is only for un-branded deployments —
-          putting it above someone else's product name would be wrong. */}
-      {logo_data_url
-        ? <img src={logo_data_url} alt={brand_name} style={{ height: 48, objectFit: 'contain', maxWidth: 200 }} />
-        : (!brand_name || brand_name === 'PeerDesk')
-          ? <img src="/peerdesk-wordmark-350x64.png" alt="PeerDesk" style={{ height: 48, objectFit: 'contain', maxWidth: 280 }} />
-          : <h1 style={{ margin:0, color:'var(--text-1)' }}>{brand_name}</h1>
-      }
-      <p style={{ color:'var(--text-2)', margin:0 }}>{t('auth:login.subtitle')}</p>
-      <InlineError>{error}</InlineError>
-      <form onSubmit={handleSubmit} style={{ display:'flex', flexDirection:'column', gap:12, width:'min(300px, 100%)', boxSizing:'border-box', background:'var(--bg-surface)', padding:24, borderRadius:10, border:'1px solid var(--border-dim)' }}>
-        <Input type="email" label={t('auth:fields.email')} value={email} onChange={setEmail} autoComplete="email"
-          style={{ padding:'10px 12px', fontSize:15, borderRadius:6 }} />
-        <Input type="password" label={t('auth:fields.password')} value={password} onChange={setPassword} autoComplete="current-password"
-          style={{ padding:'10px 12px', fontSize:15, borderRadius:6 }} />
-        <label style={{ display:'flex', alignItems:'center', gap:8, color:'var(--text-2)', fontSize:14, cursor:'pointer' }}>
-          <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
-          {t('auth:login.rememberMe')}
-        </label>
-        {/* The kit Input takes no `required`, so the button waits for both
-            fields instead of the browser's own validation. */}
-        <Button type="submit" disabled={loading || !email || !password} style={{ padding: 10, fontSize: 15, borderRadius: 6 }}>
-          {loading ? t('auth:login.submitting') : t('auth:login.submit')}
-        </Button>
-      </form>
-      <p style={{ color:'var(--text-2)', fontSize:14, margin:0 }}>
-        {t('auth:login.noAccount')}{' '}
-        <button onClick={onGoRegister} style={{ background:'none', border:'none', color:'var(--accent)', cursor:'pointer', fontSize:14, padding:0 }}>
-          {t('auth:login.registerLink')}
-        </button>
-      </p>
-    </div>
+    <AuthFrame
+      title={t('auth:login.subtitle')} error={error} onSubmit={() => void signIn()}
+      foot={<>{t('auth:login.noAccount')} <FootLink onClick={onGoRegister}>{t('auth:login.registerLink')}</FootLink></>}
+    >
+      {/* Another account may not want a code at all. */}
+      <Input type="email" label={t('auth:fields.email')} value={email} onChange={v => { setEmail(v); setAskCode(false); setCode(''); }} autoComplete="email" />
+      <Input type="password" label={t('auth:fields.password')} value={password} onChange={setPassword} autoComplete="current-password" />
+      {askCode && (
+        <div ref={codeBox} style={{ display: 'grid', gap: 6 }}>
+          <p role="status" style={{ margin: 0, fontSize: 13, color: 'var(--text-2)' }}>{t('auth:login.codeNeeded')}</p>
+          <Input label={t('auth:login.code')} value={code} onChange={setCode} autoComplete="one-time-code" />
+        </div>
+      )}
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+        <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
+        {t('auth:login.rememberMe')}
+      </label>
+      {/* The kit Input takes no `required`, so the button waits for the fields
+          instead of the browser's own validation. */}
+      <Button type="submit" loading={loading} disabled={!email || !password || (askCode && !code.trim())}>
+        {t('auth:login.submit')}
+      </Button>
+    </AuthFrame>
   );
 }
