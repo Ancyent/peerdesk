@@ -19,7 +19,8 @@ mod imp {
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
-    use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl};
+    use tauri::WindowSizeConstraints;
+    use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow};
 
     /// The live session of this app's own host. Outlives each run of the host.
     #[derive(Default)]
@@ -85,12 +86,28 @@ mod imp {
 
     pub const BAR: &str = "hostbar";
     const BAR_SIZE: LogicalSize<f64> = LogicalSize::new(600.0, 56.0);
+    /// Folded away: still there to be seen, and to be opened again.
+    const STRIP_SIZE: LogicalSize<f64> = LogicalSize::new(140.0, 12.0);
     /// Between the bar and the edge of the usable screen.
-    const BAR_GAP: f64 = 16.0;
+    const BAR_GAP: f64 = 8.0;
 
-    /// Where the person last dragged the bar, for the next visitor.
+    /// Where the person last dragged the bar, for the next visitor, who is
+    /// always announced in full.
     #[derive(Default)]
-    pub struct BarPlace(Mutex<Option<PhysicalPosition<i32>>>);
+    pub struct BarPlace(Mutex<Place>);
+
+    #[derive(Default, Clone, Copy)]
+    struct Place {
+        /// Of the whole bar, not of the strip.
+        at: Option<PhysicalPosition<i32>>,
+        folded: bool,
+    }
+
+    impl BarPlace {
+        fn lock(&self) -> std::sync::MutexGuard<'_, Place> {
+            self.0.lock().unwrap_or_else(|e| e.into_inner())
+        }
+    }
 
     /// The service's visitor. Windows only; a service that is not running has
     /// none, whatever the file it left behind says.
@@ -215,9 +232,12 @@ mod imp {
                 }
             }
             Some(bar) if !wanted => {
+                let place = app.state::<BarPlace>();
+                let mut place = place.lock();
                 if let Ok(at) = bar.outer_position() {
-                    *app.state::<BarPlace>().0.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
+                    place.at = Some(if place.folded { moved(&bar, at, STRIP_SIZE, BAR_SIZE) } else { at });
                 }
+                place.folded = false;
                 let _ = bar.destroy();
             }
             _ => {}
@@ -228,7 +248,10 @@ mod imp {
         let bar = tauri::WebviewWindowBuilder::new(app, BAR, WebviewUrl::App("index.html".into()))
             .title(&app.package_info().name)
             .inner_size(BAR_SIZE.width, BAR_SIZE.height)
-            .resizable(false)
+            .inner_size_constraints(exactly(BAR_SIZE))
+            // Linux changes the size of no window that has this off; held to
+            // one size at a time, nobody can drag its edges there either.
+            .resizable(cfg!(target_os = "linux"))
             .maximizable(false)
             .minimizable(false)
             .decorations(false)
@@ -238,22 +261,82 @@ mod imp {
             .skip_taskbar(true)
             // It must not take the keyboard from what they are doing.
             .focused(false)
+            // A Mac gives the first click on such a window to nobody: the
+            // buttons would need two, and dragging would not start.
+            .accept_first_mouse(true)
             .visible(false)
             .build()?;
-        let kept = *app.state::<BarPlace>().0.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = app.state::<BarPlace>().lock().at;
         // The screen it was dragged to may be gone.
         let kept = kept.filter(|at| {
             let screens = app.available_monitors().unwrap_or_default();
             screens.iter().any(|m| fits(*at, m.scale_factor(), (m.position().x, m.position().y), (m.size().width, m.size().height)))
         });
-        if let Some(at) = kept.or_else(|| bottom_center(app)) {
+        if let Some(at) = kept.or_else(|| top_center(app)) {
             bar.set_position(at)?;
         }
         bar.show()
     }
 
-    /// Above the taskbar, where it covers the least of most programs.
-    fn bottom_center(app: &AppHandle) -> Option<PhysicalPosition<i32>> {
+    /// Folds the bar into a strip, or opens it again.
+    #[tauri::command]
+    pub async fn fold_host_bar(app: AppHandle, folded: bool) -> Result<(), String> {
+        let Some(bar) = app.get_webview_window(BAR) else { return Ok(()) };
+        let place = app.state::<BarPlace>();
+        let mut place = place.lock();
+        if place.folded == folded {
+            return Ok(());
+        }
+        let (from, to) = if folded { (BAR_SIZE, STRIP_SIZE) } else { (STRIP_SIZE, BAR_SIZE) };
+        let resize = || {
+            let at = moved(&bar, bar.outer_position()?, from, to);
+            bar.set_size_constraints(exactly(to))?;
+            bar.set_size(to)?;
+            bar.set_position(at)
+        };
+        resize().map_err(|e: tauri::Error| e.to_string())?;
+        place.folded = folded;
+        Ok(())
+    }
+
+    /// Systems have a smallest width for a window, wider than the strip, unless
+    /// told otherwise.
+    fn exactly(size: LogicalSize<f64>) -> WindowSizeConstraints {
+        let (width, height) = (tauri::LogicalUnit::new(size.width), tauri::LogicalUnit::new(size.height));
+        WindowSizeConstraints {
+            min_width: Some(width.into()),
+            min_height: Some(height.into()),
+            max_width: Some(width.into()),
+            max_height: Some(height.into()),
+        }
+    }
+
+    fn moved(bar: &WebviewWindow, at: PhysicalPosition<i32>, from: LogicalSize<f64>, to: LogicalSize<f64>) -> PhysicalPosition<i32> {
+        let Ok(Some(screen)) = bar.current_monitor() else { return at };
+        let area = screen.work_area();
+        resized(at, from, to, screen.scale_factor(), (area.position.x, area.position.y), (area.size.width, area.size.height))
+    }
+
+    /// Where the window goes when its size changes: the middle stays, and so
+    /// does the edge nearer to the screen's, as far as all of it stays visible.
+    fn resized(
+        at: PhysicalPosition<i32>, from: LogicalSize<f64>, to: LogicalSize<f64>, scale: f64,
+        screen: (i32, i32), size: (u32, u32),
+    ) -> PhysicalPosition<i32> {
+        let (left, top) = (f64::from(at.x - screen.0), f64::from(at.y - screen.1));
+        let (wide, high) = (f64::from(size.0), f64::from(size.1));
+        let x = left + (from.width - to.width) * scale / 2.0;
+        let low = top + from.height * scale / 2.0 > high / 2.0;
+        let y = if low { top + (from.height - to.height) * scale } else { top };
+        let inside = |v: f64, most: f64| v.min(most).max(0.0).round() as i32;
+        PhysicalPosition::new(
+            screen.0 + inside(x, wide - to.width * scale),
+            screen.1 + inside(y, high - to.height * scale),
+        )
+    }
+
+    /// Under the menu bar a Mac has there, and on no taskbar or Dock.
+    fn top_center(app: &AppHandle) -> Option<PhysicalPosition<i32>> {
         let screen = app.primary_monitor().ok()??;
         let area = screen.work_area();
         let scale = screen.scale_factor();
@@ -266,8 +349,7 @@ mod imp {
 
     fn place(at: (i32, i32), size: (u32, u32), scale: f64) -> PhysicalPosition<i32> {
         let x = (f64::from(size.0) - BAR_SIZE.width * scale) / 2.0;
-        let y = f64::from(size.1) - (BAR_SIZE.height + BAR_GAP) * scale;
-        PhysicalPosition::new(at.0 + x.max(0.0) as i32, at.1 + y.max(0.0) as i32)
+        PhysicalPosition::new(at.0 + x.max(0.0) as i32, at.1 + (BAR_GAP * scale) as i32)
     }
 
     /// Its middle is on this screen: enough to read it and drag it.
@@ -319,12 +401,28 @@ mod imp {
         }
 
         #[test]
-        fn the_bar_sits_above_the_taskbar_in_the_middle() {
-            assert_eq!(place((0, 0), (1920, 1040), 1.0), PhysicalPosition::new(660, 968));
-            assert_eq!(place((0, 0), (1920, 1000), 1.5), PhysicalPosition::new(510, 892));
+        fn folding_keeps_the_bar_where_it_is() {
+            let at = PhysicalPosition::new;
+            let fold = |p, scale| resized(p, BAR_SIZE, STRIP_SIZE, scale, (0, 25), (1800, 1100));
+            let open = |p, scale| resized(p, STRIP_SIZE, BAR_SIZE, scale, (0, 25), (1800, 1100));
+            assert_eq!(fold(at(600, 33), 1.0), at(830, 33));
+            assert_eq!(open(at(830, 33), 1.0), at(600, 33));
+            assert_eq!(fold(at(300, 41), 2.0), at(760, 41));
+            // Near the bottom its lower edge stays.
+            assert_eq!(fold(at(600, 1061), 1.0), at(830, 1105));
+            assert_eq!(open(at(830, 1105), 1.0), at(600, 1061));
+            // A strip dragged into a corner opens on the screen.
+            assert_eq!(open(at(1700, 25), 1.0), at(1200, 25));
+            assert_eq!(open(at(0, 1113), 1.0), at(0, 1069));
+        }
+
+        #[test]
+        fn the_bar_sits_at_the_top_in_the_middle() {
+            assert_eq!(place((0, 0), (1920, 1040), 1.0), PhysicalPosition::new(660, 8));
+            assert_eq!(place((0, 50), (1920, 1000), 1.5), PhysicalPosition::new(510, 62));
             // A screen to the left of the main one, and one too small for it.
             assert_eq!(place((-1280, 0), (1280, 720), 1.0).x, -940);
-            assert_eq!(place((0, 0), (500, 40), 1.0), PhysicalPosition::new(0, 0));
+            assert_eq!(place((0, 0), (500, 40), 1.0), PhysicalPosition::new(0, 8));
         }
 
         #[tokio::test]
@@ -350,6 +448,10 @@ mod stubs {
     }
     #[tauri::command]
     pub async fn set_visitor_paused(_paused: bool) -> Result<(), String> {
+        Ok(())
+    }
+    #[tauri::command]
+    pub async fn fold_host_bar(_folded: bool) -> Result<(), String> {
         Ok(())
     }
     #[tauri::command]

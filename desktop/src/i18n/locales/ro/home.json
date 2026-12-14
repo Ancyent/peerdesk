@@ -115,7 +115,9 @@
     "takeControl": "Preia controlul",
     "giveControl": "Dă controlul",
     "disconnect": "Deconectează",
-    "failed": "Nu a mers. Încearcă din nou."
+    "failed": "Nu a mers. Încearcă din nou.",
+    "fold": "Micșorează bara",
+    "unfold": "{{what}}. Arată bara"
   },
   "duration": {
     "short": "mai puțin de un minut",
@@ -177,7 +179,8 @@
     "onlyWatch": "Deocamdată pot doar privi",
     "controlReopen": "Permis. Contează după ce PeerDesk e deschis din nou.",
     "reopen": "Deschide din nou",
-    "reopenFirst": "Pot doar privi până deschizi din nou PeerDesk"
+    "reopenFirst": "Pot doar privi până deschizi din nou PeerDesk",
+    "stillOff": "E deja pornit în listă? Deschide din nou PeerDesk. Dacă tot nu contează, lista are o copie mai veche: scoate-o cu −, apoi permite din nou PeerDesk."
   },
   "first": {
     "title": "Pentru ce vei folosi PeerDesk?",

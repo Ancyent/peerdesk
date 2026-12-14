@@ -1,7 +1,8 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import i18n, { resolveLanguage } from '../i18n';
 import { SessionIcon } from '@pd/viewer';
 import type { AppSettings } from '../types';
@@ -14,7 +15,8 @@ const BUTTON: CSSProperties = {
 };
 
 /** The small window on top of everything while someone is connected here: who
- *  it is, what they can do, and the two ways to stop it.
+ *  it is, what they can do, and the two ways to stop it. It can be dragged
+ *  anywhere and folded into a strip, which still says someone is here.
  *
  *  Only --pd-sys-* colours, like the approval prompt: no uploaded theme may
  *  hide that someone is watching. */
@@ -34,11 +36,15 @@ export function HostBar() {
     return () => { gone = true; stop?.(); };
   }, []);
   useEffect(() => setFailed(false), [visitor]);
+  const [folded, setFolded] = useState(false);
+  const fold = (on: boolean) => { invoke('fold_host_bar', { folded: on }).then(() => setFolded(on)).catch(() => {}); };
 
   if (!visitor) return null;
   const controls = canControl(visitor);
   const act = (what: Promise<unknown>) => { setFailed(false); what.catch(() => setFailed(true)); };
   const who = visitor.name ?? t('home:visitor.someone');
+  const what = t(controls ? 'home:visitor.controls' : 'home:visitor.sees', { name: who });
+  if (folded) return <Strip label={t('home:visitor.unfold', { what })} onOpen={() => fold(false)} />;
 
   return (
     <div
@@ -56,7 +62,7 @@ export function HostBar() {
         role="status" data-tauri-drag-region title={`${who}, ${visitor.remote_ip}`}
         style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.25, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}
       >
-        {failed ? t('home:visitor.failed') : t(controls ? 'home:visitor.controls' : 'home:visitor.sees', { name: who })}
+        {failed ? t('home:visitor.failed') : what}
       </h1>
       {visitor.control && (
         <button type="button" style={BUTTON} onClick={() => act(pauseVisitor(!visitor.paused))}>
@@ -69,6 +75,40 @@ export function HostBar() {
       >
         {t('home:visitor.disconnect')}
       </button>
+      <button
+        type="button" aria-label={t('home:visitor.fold')} title={t('home:visitor.fold')} onClick={() => fold(true)}
+        style={{ ...BUTTON, display: 'flex', alignItems: 'center', padding: '0 7px', marginLeft: -4, borderColor: 'transparent' }}
+      >
+        <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+          <path d="M3 8h10" />
+        </svg>
+      </button>
     </div>
+  );
+}
+
+/** The bar folded away. A click opens it, a drag moves it: a drag region would
+ *  take the click too. */
+function Strip({ label, onOpen }: { label: string; onOpen: () => void }) {
+  const from = useRef<{ x: number; y: number } | null>(null);
+  return (
+    <button
+      type="button" aria-label={label} title={label}
+      onClick={onOpen}
+      onPointerDown={(e) => { from.current = { x: e.clientX, y: e.clientY }; }}
+      onPointerUp={() => { from.current = null; }}
+      onPointerMove={(e) => {
+        const at = from.current;
+        if (!at || !(e.buttons & 1) || Math.hypot(e.clientX - at.x, e.clientY - at.y) < 4) return;
+        from.current = null;
+        getCurrentWindow().startDragging().catch(() => {});
+      }}
+      style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', padding: 0,
+        background: 'var(--pd-sys-accent)', border: '1px solid var(--pd-sys-border)', cursor: 'pointer',
+      }}
+    >
+      <span aria-hidden style={{ width: 36, height: 3, borderRadius: 2, background: 'var(--pd-sys-surface-bg)' }} />
+    </button>
   );
 }

@@ -1401,6 +1401,7 @@ pub fn run() {
             host::get_visitor,
             host::end_visitor_session,
             host::set_visitor_paused,
+            host::fold_host_bar,
             host::connection_history,
             permissions::mac_permissions,
             permissions::mac_allow,

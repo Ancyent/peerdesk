@@ -116,9 +116,22 @@ describe('the bar while someone is connected', () => {
   it('offers no control to give when the settings allow none, and follows the language', async () => {
     current = { ...VISITOR, control: false };
     await render(<HostBar />);
-    expect([...host.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Disconnect']);
+    expect([...host.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Disconnect', '']);
     await tell('settings-changed', { language: 'ro' });
     expect(host.textContent).toContain('Cineva vede acest PC');
+  });
+
+  it('folds into a strip that still says who is here, and opens again', async () => {
+    current = VISITOR;
+    await render(<HostBar />);
+    const named = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    await act(async () => { named('Make this bar small').click(); });
+    expect(invoke).toHaveBeenCalledWith('fold_host_bar', { folded: true });
+    expect(host.textContent).toBe('');
+    await tell('visitor', { ...VISITOR, name: 'Maria' });
+    await act(async () => { named('Maria sees and controls this PC. Show the bar').click(); });
+    expect(invoke).toHaveBeenCalledWith('fold_host_bar', { folded: false });
+    expect(host.textContent).toContain('Disconnect');
   });
 
   it('says so when disconnecting did not work', async () => {

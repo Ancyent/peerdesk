@@ -115,7 +115,9 @@
     "takeControl": "Take control back",
     "giveControl": "Give control",
     "disconnect": "Disconnect",
-    "failed": "That did not work. Try again."
+    "failed": "That did not work. Try again.",
+    "fold": "Make this bar small",
+    "unfold": "{{what}}. Show the bar"
   },
   "duration": {
     "short": "under a minute",
@@ -177,7 +179,8 @@
     "onlyWatch": "They can only watch for now",
     "controlReopen": "Allowed. It counts once PeerDesk is opened again.",
     "reopen": "Open again",
-    "reopenFirst": "They can only watch until you open PeerDesk again"
+    "reopenFirst": "They can only watch until you open PeerDesk again",
+    "stillOff": "Already on in that list? Open PeerDesk again. If it still does not count, the list has an earlier copy: remove it with −, then allow PeerDesk anew."
   },
   "first": {
     "title": "What will you use PeerDesk for?",
