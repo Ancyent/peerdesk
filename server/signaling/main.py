@@ -19,6 +19,7 @@ from session import (
     release_viewer,
     handle_join,
     handle_viewer_authenticated,
+    password_used,
     register_agent,
     unregister_agent,
     verify_challenge_response,
@@ -121,12 +122,20 @@ async def websocket_endpoint(ws: WebSocket):
             try:
                 if msg_type == "register":
                     req_peer_id = data["peer_id"]
-                    ok = await register_agent(state, redis_client, req_peer_id, data["password_hash"], ws, data.get("hmac_key", ""))
+                    ok = await register_agent(
+                        state, redis_client, req_peer_id, data["password_hash"], ws, data.get("hmac_key", ""),
+                        temporary_password_hash=data.get("temporary_password_hash") or "",
+                        temporary_hmac_key=data.get("temporary_hmac_key") or "",
+                    )
                     if not ok:
                         await ws.send_text(json.dumps({"type": "error", "code": "peer_id_in_use"}))
                         continue
                     peer_id = req_peer_id
-                    await ws.send_text(json.dumps({"type": "registered", "peer_id": peer_id}))
+                    await ws.send_text(json.dumps({
+                        "type": "registered", "peer_id": peer_id,
+                        # A host shows its temporary password only where it works.
+                        "takes_temporary": True,
+                    }))
 
                 elif msg_type == "request_challenge":
                     peer_id_req = data.get("peer_id", "")
@@ -150,13 +159,15 @@ async def websocket_endpoint(ws: WebSocket):
                     await redis_client.delete(nonce_key)  # delete immediately — one-time use
                     nonce_str = nonce.decode() if isinstance(nonce, bytes) else nonce
                     agent_data = await redis_client.hgetall(f"agent:{peer_id_req}")
-                    raw_key = agent_data.get(b"hmac_key") or agent_data.get("hmac_key", b"")
-                    stored_key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+                    used = password_used(
+                        agent_data, "hmac_key",
+                        lambda stored: verify_challenge_response(nonce_str, response, stored),
+                    )
                     viewer_ip = _client_ip(ws)
-                    if not stored_key:
+                    if not (agent_data.get(b"hmac_key") or agent_data.get("hmac_key")):
                         audit_log("connection_attempt", peer_id_req, viewer_ip, "hmac_not_configured", method="hmac")
                         await ws.send_json({"type": "error", "code": "hmac_not_configured"})
-                    elif verify_challenge_response(nonce_str, response, stored_key):
+                    elif used is not None:
                         # Team access: the password is right; now the grant.
                         decision = await connect_ticket.gate(
                             redis_client, peer_id_req, data.get("ticket"), viewer_ip
@@ -171,7 +182,7 @@ async def websocket_endpoint(ws: WebSocket):
                         identity = await resolve_viewer(data.get("token"))
                         viewer_id = await handle_viewer_authenticated(
                             state, redis_client, peer_id_req, ws, viewer_ip, identity=identity,
-                            resume=data.get("resume"),
+                            resume=data.get("resume"), password=used,
                         )
                         viewer_ids.add(viewer_id)
                     else:

@@ -5,7 +5,7 @@ import secrets
 import uuid
 import json
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Callable, Dict, Optional
 from fastapi import WebSocket
 import redis.asyncio as aioredis
 import bcrypt
@@ -27,6 +27,27 @@ def verify_challenge_response(nonce: str, response: str, stored_hmac_key: str) -
         stored_hmac_key.encode(), nonce.encode(), hashlib.sha256
     ).hexdigest()
     return hmac_lib.compare_digest(expected, response)
+
+
+def _text(record: dict, name: str) -> str:
+    raw = record.get(name.encode()) or record.get(name) or ""
+    return raw.decode() if isinstance(raw, bytes) else raw
+
+
+def password_used(record: dict, field_name: str, accepts: Callable[[str], bool]) -> Optional[str]:
+    """Which of a host's passwords a viewer proved, or None when neither.
+
+    A host has its main password and, besides its owner's own one, may have a
+    temporary one. What a visitor may do there depends on which they used:
+    "permanent" or "generated" (`PasswordKind` in agent/src/permissions.rs).
+    Empty for a host with one password, which knows its kind itself.
+    """
+    main, temporary = _text(record, field_name), _text(record, f"temporary_{field_name}")
+    if main and accepts(main):
+        return "permanent" if temporary else ""
+    if temporary and accepts(temporary):
+        return "generated"
+    return None
 
 
 # The clients match on these words (shared/viewer/viewerErrors.ts).
@@ -88,6 +109,8 @@ async def register_agent(
     password_hash: str,
     ws: WebSocket,
     hmac_key: str = "",
+    temporary_password_hash: str = "",
+    temporary_hmac_key: str = "",
 ) -> bool:
     """Register an agent for peer_id.
 
@@ -100,14 +123,8 @@ async def register_agent(
     if existing_ws is not None and existing_ws is not ws:
         stored = await redis.hgetall(f"agent:{peer_id}")
 
-        def _field(name: str) -> str:
-            raw = stored.get(name.encode()) or stored.get(name)
-            if raw is None:
-                return ""
-            return raw.decode() if isinstance(raw, bytes) else raw
-
-        stored_hmac = _field("hmac_key")
-        stored_pw = _field("password_hash")
+        stored_hmac = _text(stored, "hmac_key")
+        stored_pw = _text(stored, "password_hash")
         # Allow the same legitimate agent to reconnect (matching persistent
         # credentials). Prefer the hmac_key; fall back to password_hash.
         matches = (
@@ -125,6 +142,9 @@ async def register_agent(
     await redis.hset(f"agent:{peer_id}", mapping={
         "password_hash": password_hash,
         "hmac_key": hmac_key,
+        # Written also when empty: one the host no longer has must not stay.
+        "temporary_password_hash": temporary_password_hash,
+        "temporary_hmac_key": temporary_hmac_key,
     })
     # Long TTL refreshed on every (re)register; the record is deleted on
     # disconnect. A short TTL used to expire mid-session and break viewer auth.
@@ -180,11 +200,13 @@ async def handle_viewer_authenticated(
     remote_ip: str = "unknown",
     identity: Optional[ViewerIdentity] = None,
     resume: object = None,
+    password: str = "",
 ) -> str:
     """Create viewer session and queue for agent approval. Returns viewer_session_id.
 
     `resume` is the session this viewer had and lost, sent when its client comes
     back by itself. Such a request never takes the host from someone else.
+    `password` is which one they used (`password_used`).
     """
     viewer_id = str(uuid.uuid4())
     if isinstance(resume, str) and resume:
@@ -194,7 +216,7 @@ async def handle_viewer_authenticated(
     if identity:
         state.viewer_identity[viewer_id] = identity
     # Don't register yet — wait for agent approval
-    await request_approval(state, peer_id, viewer_id, viewer_ws, remote_ip)
+    await request_approval(state, peer_id, viewer_id, viewer_ws, remote_ip, password)
     return viewer_id
 
 
@@ -264,12 +286,13 @@ async def handle_join(
         await viewer_ws.send_text(json.dumps({"type": "error", "code": "not_found"}))
         return None
 
-    raw = agent_data.get(b"password_hash") or agent_data.get("password_hash")
-    if not raw:
+    if not _text(agent_data, "password_hash"):
         await viewer_ws.send_text(json.dumps({"type": "error", "code": "not_found"}))
         return None
-    stored_hash = raw.decode() if isinstance(raw, bytes) else raw
-    if not bcrypt.checkpw(password.encode(), stored_hash.encode()):
+    used = password_used(
+        agent_data, "password_hash", lambda stored: bcrypt.checkpw(password.encode(), stored.encode())
+    )
+    if used is None:
         await viewer_ws.send_text(json.dumps({"type": "error", "code": "unauthorized"}))
         return None
 
@@ -282,7 +305,8 @@ async def handle_join(
 
     identity = await resolve_viewer(token)
     return await handle_viewer_authenticated(
-        state, redis, peer_id, viewer_ws, remote_ip, identity=identity, resume=resume
+        state, redis, peer_id, viewer_ws, remote_ip, identity=identity, resume=resume,
+        password=used,
     )
 
 
@@ -292,6 +316,7 @@ async def request_approval(
     viewer_id: str,
     viewer_ws: WebSocket,
     remote_ip: str,
+    password: str = "",
 ) -> None:
     """Store pending viewer and notify agent to approve/deny."""
     state.viewer_pending[viewer_id] = viewer_ws
@@ -310,6 +335,8 @@ async def request_approval(
                 # Its own session coming back by itself: the host refuses the
                 # one that was ended there.
                 **({"resumes": resumes} if resumes else {}),
+                # What they may do depends on it.
+                **({"password_kind": password} if password else {}),
             }))
             return
         except Exception:
