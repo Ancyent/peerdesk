@@ -4,7 +4,7 @@ import string
 from datetime import datetime, timezone
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text,
-    UniqueConstraint, text,
+    UniqueConstraint, text, false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
@@ -94,6 +94,8 @@ class Machine(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     peer_id: Mapped[str] = mapped_column(String(9), unique=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String, nullable=False, default="My Machine")
+    # Somebody chose the name: the hostname an agent sends leaves it alone.
+    name_given: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     os: Mapped[str | None] = mapped_column(String, nullable=True)
     account_id: Mapped[str] = mapped_column(String, ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False, index=True)
     # Audit only — who enrolled this machine. Never consulted for authorization.

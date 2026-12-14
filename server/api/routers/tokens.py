@@ -91,7 +91,7 @@ async def redeem_token(body: TokenRedeemRequest, db: AsyncSession = Depends(get_
     # resolved from the token itself. See access.enrollment_status_for_token.
     approval_status = await enrollment_status_for_token(db, reg)
     machine = Machine(
-        peer_id=body.peer_id, name=machine_name, os=body.os,
+        peer_id=body.peer_id, name=machine_name, name_given=reg.name is not None, os=body.os,
         account_id=reg.account_id,
         created_by_id=reg.created_by,
         company_id=reg.company_id, location_id=reg.location_id, group_id=reg.group_id,

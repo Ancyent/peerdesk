@@ -25,6 +25,7 @@ ADMIN_ONLY = [
     ("post",   "/machines/mach-1/deny",           None),
     ("delete", "/machines/mach-1",                None),
     ("patch",  "/machines/mach-1/placement",      {"company_id": None}),
+    ("patch",  "/machines/mach-1",                {"name": "PC"}),
 ]
 
 

@@ -1,6 +1,6 @@
 from datetime import datetime
-from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from typing import Annotated, Literal, Optional
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator, model_validator
 from machine_lifecycle import MAX_INACTIVE_AFTER_DAYS, MIN_INACTIVE_AFTER_DAYS
 
 from update_interval import normalize_interval
@@ -60,6 +60,8 @@ class MachineOut(BaseModel):
     company_id: Optional[str] = None
     location_id: Optional[str] = None
     group_id: Optional[str] = None
+    # Only where the caller may see the group; filled in by the route.
+    group_name: Optional[str] = None
     approval_status: str = "approved"
     api_key_id: Optional[str] = None
     has_saved_password: bool = False
@@ -78,6 +80,17 @@ class MachineOut(BaseModel):
     @classmethod
     def _default_interval(cls, v):
         return "24h" if v is None else v
+
+
+class MachineRename(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+    @field_validator("name")
+    @classmethod
+    def _one_line(cls, v):
+        if not v.isprintable():
+            raise ValueError("The name must be one line of text")
+        return v
 
 
 class MachineUpdatePolicy(BaseModel):
