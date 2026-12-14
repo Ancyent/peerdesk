@@ -1408,9 +1408,9 @@ pub fn run() {
             permissions::reopen_app,
         ])
         .setup(|app| {
-            peerdesk_agent::update::set_app_version(app.package_info().version.to_string());
             #[cfg(desktop)]
             {
+                peerdesk_agent::update::set_app_version(app.package_info().version.to_string());
                 windows::set_up_tray(app.handle())?;
                 host::watch(app.handle().clone());
                 host::follow_pointer(app.handle().clone());
