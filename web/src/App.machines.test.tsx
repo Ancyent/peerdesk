@@ -28,7 +28,7 @@ const machine = (id: string, name: string, peer: string, over: Partial<MachineOu
   company_id: null, location_id: null, group_id: null, approval_status: 'approved', api_key_id: null, has_saved_password: false,
   auto_update: true, update_check_interval: '24h', uninstalled_at: null, agent_version: '0.6.19', ...over,
 });
-const RECEPTION = machine('m1', 'Reception', '111111111', { is_online: true, location_id: 'l1', api_key_id: 'k1', has_saved_password: true });
+const RECEPTION = machine('m1', 'Reception', '111111111', { is_online: true, company_id: 'c1', location_id: 'l1', api_key_id: 'k1', has_saved_password: true });
 const LAPTOP = machine('m2', 'Laptop', '222222222');
 const WAITING = machine('m3', 'Kiosk', '333333333', { approval_status: 'pending', is_online: true, api_key_id: 'k1' });
 const OLD1 = machine('m4', 'Old one', '444444444', { last_seen_at: ago(40) });
@@ -84,7 +84,7 @@ describe('the lists on the left', () => {
   it('hold every machine once where it belongs, and the pages under them', async () => {
     await open('/machines');
     expect(menu()).toEqual([
-      'Recent0', 'Online1', 'All machines4', 'Waiting for approval1', 'Inactive2', 'Uninstalled1', 'Acme0', 'Front desk1', 'Tills0', 'No place3',
+      'Recent0', 'Online1', 'All machines4', 'Waiting for approval1', 'Inactive2', 'Uninstalled1', 'Acme1', 'Front desk1', 'Tills0', 'No place3',
       'Team', 'Organization', 'API keys', 'Download PeerDesk', 'Appearance', 'Account settings',
     ]);
     expect(names()).toEqual(['Laptop', 'Old one', 'Old two', 'Reception']);
@@ -92,7 +92,7 @@ describe('the lists on the left', () => {
     expect(names()).toEqual(['Reception']);
     expect(window.location.search).toBe('?list=online');
     await pick('Front desk');
-    expect(document.querySelector('main h2')!.textContent).toBe('Front desk');
+    expect(document.querySelector('main h2')!.textContent).toBe('Acme / Front desk');
   });
 
   it('follow Back, and an address opens its list', async () => {
