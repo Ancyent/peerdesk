@@ -131,6 +131,18 @@ describe('the window on a Mac', () => {
     expect(invoke.mock.calls.some(c => c[0] === 'reopen_app')).toBe(true);
   });
 
+  it('says what to do when the screen is on in the list and still does not count', async () => {
+    await start();
+    await vi.waitFor(() => expect(named('They cannot see this Mac yet')).toBeDefined());
+    await press('They cannot see this Mac yet');
+    expect(named('Open again')).toBeUndefined();
+    await press('Open System Settings for Screen Recording');
+    expect(last('mac_allow')).toEqual({ what: 'screen' });
+    expect(text()).toContain('the list has an earlier copy');
+    await press('Open again');
+    expect(invoke.mock.calls.some(c => c[0] === 'reopen_app')).toBe(true);
+  });
+
   it('promises nothing to fix where others may not control it anyway', async () => {
     settings = { access_mode: 'view_only' };
     allowed = { screen: true, control: false, reopen: false };

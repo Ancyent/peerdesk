@@ -10,9 +10,11 @@ set -euo pipefail
 #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID   to have Apple notarize the result
 #                            (an app-specific password, not the account's)
 #   TAURI_SIGNING_PRIVATE_KEY   to make the update files as well
-# Without an identity the app is signed for nobody: it runs on the Mac that
-# built it, others warn, and every build has to be allowed again in System
-# Settings before it may record the screen.
+# Without an identity the app is for trying out, and other Macs warn about it.
+# With --this-mac it is then signed with a certificate made here once, in your
+# login keychain ("PeerDesk on this Mac"; delete it there when you are done).
+# macOS ties what you allow in System Settings to the signature: signed for
+# nobody, every build would have to be taken off those lists and allowed anew.
 
 GREEN='\033[0;32m'; BOLD='\033[1m'; NC='\033[0m'
 info() { echo -e "${GREEN}[INFO]${NC} $*"; }
@@ -36,14 +38,63 @@ case "${1:-}" in
 esac
 info "Building PeerDesk for macOS ($target)..."
 
+LOCAL_IDENTITY="PeerDesk on this Mac"
+
+# Whether codesign can use the local certificate.
+local_identity_works() {
+  local probe works=1
+  probe=$(mktemp)
+  cp /usr/bin/true "$probe"
+  codesign --force --sign "$LOCAL_IDENTITY" "$probe" 2>/dev/null && works=0
+  rm -f "$probe"
+  return $works
+}
+
+make_local_identity() {
+  local dir
+  dir=$(mktemp -d)
+  cat > "$dir/cert.conf" <<EOF
+[req]
+distinguished_name = name
+x509_extensions = use
+prompt = no
+[name]
+CN = $LOCAL_IDENTITY
+[use]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,codeSigning
+EOF
+  # The password only covers the file on its way into the keychain.
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$dir/cert.conf" \
+      -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null \
+    && /usr/bin/openssl pkcs12 -export -name "$LOCAL_IDENTITY" -passout pass:peerdesk \
+      -inkey "$dir/key.pem" -in "$dir/cert.pem" -out "$dir/cert.p12" \
+    && security import "$dir/cert.p12" -k "$HOME/Library/Keychains/login.keychain-db" \
+      -P peerdesk -T /usr/bin/codesign >/dev/null \
+    || info "The local certificate could not be made."
+  rm -f "$dir"/cert.conf "$dir"/key.pem "$dir"/cert.pem "$dir"/cert.p12
+  rmdir "$dir"
+}
+
+args=()
 if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
-  info "No APPLE_SIGNING_IDENTITY: the app will run on this Mac only."
   export APPLE_SIGNING_IDENTITY=-
+  if [ "${1:-}" = --this-mac ]; then
+    info "Signing with \"$LOCAL_IDENTITY\". If macOS asks for your login password, choose Always Allow."
+    security find-certificate -c "$LOCAL_IDENTITY" &>/dev/null || make_local_identity
+    if local_identity_works; then
+      APPLE_SIGNING_IDENTITY=$LOCAL_IDENTITY
+      args+=(--config '{"bundle":{"macOS":{"hardenedRuntime":false}}}')
+    fi
+  fi
+  if [ "$APPLE_SIGNING_IDENTITY" = - ]; then
+    info "Signed for nobody: after installing, take PeerDesk off the lists in System Settings and allow it anew."
+  fi
 elif [ -z "${APPLE_ID:-}" ]; then
   info "No APPLE_ID: signed but not notarized, so other Macs will warn."
 fi
 
-args=()
 if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
   info "No TAURI_SIGNING_PRIVATE_KEY: without update files."
   args+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
