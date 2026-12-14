@@ -34,6 +34,14 @@ const CSS = `
 [data-pd-nav-item]:is([aria-current='true'], [aria-current='page']) > svg { color: var(--accent); }
 [data-pd-nav-item]:focus-visible { outline-offset: -2px !important; }
 
+[data-pd-place] { display: flex; flex: none; align-items: center; }
+[data-pd-place] > [data-pd-nav-item] { flex: 1; width: auto; min-width: 0; padding-left: 6px; }
+[data-pd-twist] { display: grid; flex: none; place-items: center; width: 20px; height: 32px; padding: 0; color: var(--text-3); background: transparent; border: 0; border-radius: 6px; }
+button[data-pd-twist] { cursor: pointer; }
+button[data-pd-twist]:hover { color: var(--text-1); background: var(--bg-hover); }
+[data-pd-twist][aria-expanded='true'] > svg { transform: rotate(90deg); }
+[data-pd-twist]:focus-visible { outline-offset: -2px !important; }
+
 [data-pd-home-foot] { display: flex; flex: none; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-dim); }
 
 [data-pd-find] { display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 8px 0 16px; color: var(--text-3); background: var(--bg-surface); border: 1px solid var(--border-dim); border-radius: 14px; }

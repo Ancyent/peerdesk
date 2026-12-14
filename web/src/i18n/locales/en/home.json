@@ -13,6 +13,7 @@
   },
   "list": {
     "places": "Places",
+    "inside": "What is in {{name}}",
     "recent": "Recent",
     "online": "Online",
     "all": "All machines",
@@ -74,6 +75,7 @@
     "noneOnline": "No machine is online",
     "noRecent": "No recent connections",
     "noRecentNote": "Machines you connect to show up here.",
+    "nonePlace": "No machines here",
     "noMachines": "No machines yet",
     "noMachinesNote": "Install PeerDesk on a machine and link it to your account."
   },

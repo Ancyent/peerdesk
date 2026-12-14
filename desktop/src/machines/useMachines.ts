@@ -3,6 +3,8 @@ import { makeMachinesApi } from './api';
 import { useLatestVersion, type ApiMachine, type Place, type Placement } from '@pd/machines';
 
 export const MACHINES_POLL_MS = 20_000;
+/** Places change rarely, and reading them all takes a request for each. */
+export const PLACES_EVERY_MS = 5 * 60_000;
 
 export type MachinesStatus = 'signedOut' | 'loading' | 'ready' | 'error';
 
@@ -41,9 +43,10 @@ export function useMachines({ serverUrl, userId, getToken }: Options) {
     setStatus('loading');
     let cancelled = false;
     let running = false;
-    // Place IDs already looked up. Names are fetched again only when a machine
-    // points somewhere new, not on every poll.
+    // Place IDs already looked up. A machine that points somewhere new has them
+    // all read again at once, not when their time comes.
     const asked = new Set<string>();
+    let placesDue = 0;
     let roleKnown = false;
 
     const load = async () => {
@@ -65,14 +68,15 @@ export function useMachines({ serverUrl, userId, getToken }: Options) {
             setIsAdmin(role === 'admin');
           }).catch(() => {});
         }
-        const unseen = next.flatMap(m => [m.location_id, m.company_id])
+        const unseen = next.flatMap(m => [m.company_id, m.location_id, m.group_id])
           .filter((id): id is string => !!id && !asked.has(id));
-        if (unseen.length === 0) return;
-        // The list is useful without place names, so their failure stays
+        if (unseen.length === 0 && Date.now() < placesDue) return;
+        // The list is useful without the places, so their failure stays
         // quiet and the next poll tries again.
-        const names = await api.places(token).catch(() => null);
+        const names = await api.placeTree(token).catch(() => null);
         if (cancelled || !names) return;
         unseen.forEach(id => asked.add(id));
+        placesDue = Date.now() + PLACES_EVERY_MS;
         setPlaces(names);
       } catch {
         if (!cancelled) setStatus('error');

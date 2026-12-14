@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, LinkButton, useNotify } from '@pd/ui';
-import { ConnectBar, ListEmpty, Notice, connectTarget, filterRows, matchesQuery, type MachineRow } from '@pd/machines';
+import { ConnectBar, ListEmpty, NO_PLACE, Notice, scopeOf, connectTarget, filterRows, matchesQuery, type MachineRow } from '@pd/machines';
 import { isTodo, type ListId, type TodoList } from '../machines/lists';
 import { MachineBrowser } from '../machines/MachineBrowser';
 import { useMachinesData } from '../machines/MachinesContext';
@@ -61,7 +61,7 @@ function ConnectPage({ list, keyId, onConnect, onClearKey, onDownloads }: Props 
       ? t('machines:keyFilter.title')
       : list in LIST_TITLE
         ? t(LIST_TITLE[list as keyof typeof LIST_TITLE])
-        : places.find(p => list === `place:${p.id}`)?.name ?? t('home:list.place');
+        : list === NO_PLACE ? t('home:edit.noPlace') : places.find(p => list === scopeOf(p))?.path.join(' / ') ?? t('home:list.place');
 
   return (
     <MachineBrowser

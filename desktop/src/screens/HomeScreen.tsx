@@ -45,6 +45,7 @@ export function HomeScreen({ visitor = null, onConnect, onSignIn, onSettings }: 
         panel={<ThisMachinePanel serverReachable={home.reachable} visitor={visitor} mac={mac} open={hostOpen} onDetails={() => setHostOpen(true)} />}
         scopes={home.scopes}
         places={home.places}
+        rows={home.rows}
         current={searching || hostOpen ? null : scope}
         onPick={s => { home.pick(s); setQuery(''); setHostOpen(false); }}
         userLabel={user ? user.name || user.email : null}

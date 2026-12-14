@@ -52,7 +52,7 @@ export function PhoneHome({ sessions, nameOf, onConnect, onReturn, onEnd, onSign
       </form>
 
       <div data-pd-chips role="group" aria-label={t('home:phone.show')}>
-        {[...home.scopes, ...home.places].map(e => (
+        {[...home.scopes, ...home.placeNames()].map(e => (
           <button key={e.scope} type="button" aria-pressed={!home.searching && e.scope === home.scope} onClick={() => { home.setQuery(''); home.pick(e.scope); }}>
             {e.label}
           </button>

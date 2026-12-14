@@ -1,4 +1,5 @@
 import { formatPeerId } from '../viewer/peerId';
+import type { PickerNode } from './placeTree';
 
 /** What the machine list on the home screen shows, worked out with no React and
  *  no network: merging the account's machines with the IDs used recently on
@@ -26,15 +27,17 @@ export interface ApiMachine {
   auto_update?: boolean;
 }
 
-/** A location, or a company for machines that sit directly under one. */
-export interface Place { id: string; name: string; }
+/** A company, a location in it or a group in that, as `loadPlaceTree` gives
+ *  them: each followed by what is inside it. */
+export type Place = PickerNode;
 
 export interface MachineRow {
   peerId: string;
   /** Null for an ID the signed-in account does not know. */
   name: string | null;
   os: string | null;
-  placeId: string | null;
+  /** IDs of every place it is in, the company and the group alike. */
+  within: string[];
   place: string | null;
   group: string | null;
   /** Null when nobody told us: not this account's machine, or signed out. */
@@ -46,6 +49,10 @@ export interface MachineRow {
 }
 
 export type Scope = 'recent' | 'online' | 'all' | `place:${string}`;
+
+/** The account's machines nobody put anywhere. */
+export const NO_PLACE: Scope = 'place:none';
+export const scopeOf = (place: Place): Scope => `place:${place.id}`;
 
 export const PEER_ID_LENGTH = 9;
 export const isPeerId = (s: string) => /^\d{9}$/.test(s);
@@ -63,33 +70,23 @@ interface Input {
   ownPeerId: string;
 }
 
-interface NamedCompany { id: string; name: string; }
-interface NamedLocation { id: string; name: string; company_id: string; }
-
-/** Companies and their locations as one list. Two companies can each have a
- *  "Warehouse"; those get the company in front, or the menu would show the
+/** What to call each place where it stands by itself. Two companies can each
+ *  have a "Warehouse"; those get the company in front, or a list would show the
  *  same word twice. */
-export function namePlaces(companies: NamedCompany[], locations: NamedLocation[]): Place[] {
+export function placesOf(places: Place[]): ReadonlyMap<string, string> {
+  const kind = (p: Place) => `${p.type}:${p.name}`;
   const uses = new Map<string, number>();
-  for (const l of locations) uses.set(l.name, (uses.get(l.name) ?? 0) + 1);
-  const companyNames = new Map(companies.map(c => [c.id, c.name]));
-  return [
-    ...companies.map(({ id, name }) => ({ id, name })),
-    ...locations.map(l => ({
-      id: l.id,
-      name: uses.get(l.name)! > 1 ? `${companyNames.get(l.company_id)}, ${l.name}` : l.name,
-    })),
-  ];
+  for (const p of places) uses.set(kind(p), (uses.get(kind(p)) ?? 0) + 1);
+  return new Map(places.map(p => [p.id, uses.get(kind(p))! > 1 ? p.path.slice(-2).join(', ') : p.name]));
 }
-
-export const placesOf = (places: Place[]): ReadonlyMap<string, string> => new Map(places.map(p => [p.id, p.name]));
 
 /** One of the account's machines, as a list shows it. */
 export function toRow(m: ApiMachine, places: ReadonlyMap<string, string>, recentRank: number | null = null): MachineRow {
   const placeId = m.location_id ?? m.company_id;
+  const within = [m.company_id, m.location_id, m.group_id].filter((id): id is string => !!id);
   return {
     peerId: m.peer_id, name: m.name, os: m.os,
-    placeId, place: (placeId && places.get(placeId)) || null, group: m.group_name ?? null,
+    within, place: (placeId && places.get(placeId)) || null, group: m.group_name ?? null,
     online: m.is_online, lastSeenAt: m.last_seen_at, version: m.agent_version, recentRank,
   };
 }
@@ -106,7 +103,7 @@ export function buildRows({ machines, places, recents, ownPeerId }: Input): Mach
   for (const peerId of recents) {
     if (known.has(peerId) || peerId === ownPeerId) continue;
     rows.push({
-      peerId, name: null, os: null, placeId: null, place: null, group: null,
+      peerId, name: null, os: null, within: [], place: null, group: null,
       online: null, lastSeenAt: null, version: null, recentRank: rank.get(peerId)!,
     });
   }
@@ -119,7 +116,8 @@ function inScope(row: MachineRow, scope: Scope): boolean {
   if (row.name === null) return false;
   if (scope === 'online') return row.online === true;
   if (scope === 'all') return true;
-  return row.placeId === scope.slice('place:'.length);
+  if (scope === NO_PLACE) return row.within.length === 0;
+  return row.within.includes(scope.slice('place:'.length));
 }
 
 export function countFor(rows: MachineRow[], scope: Scope): number {

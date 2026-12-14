@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { REQUEST_TIMEOUT_MS } from './api';
-import { MACHINES_POLL_MS, useMachines } from './useMachines';
+import { MACHINES_POLL_MS, PLACES_EVERY_MS, useMachines } from './useMachines';
 import { REACHABLE_RETRY_MS, useServerReachable } from '../hooks/useServerReachable';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -45,6 +45,9 @@ describe('useMachines', () => {
       '/companies': () => json([{ id: 'c1', name: 'Acme' }, { id: 'c2', name: 'Beta' }]),
       '/companies/c1/locations': () => json([{ id: 'l1', name: 'Warehouse', company_id: 'c1' }, { id: 'l3', name: 'Shop', company_id: 'c1' }]),
       '/companies/c2/locations': () => json([{ id: 'l2', name: 'Warehouse', company_id: 'c2' }]),
+      '/locations/l1/groups': () => json([{ id: 'g1', name: 'Tills' }]),
+      '/locations/l2/groups': () => json([]),
+      '/locations/l3/groups': () => json([]),
     };
   });
 
@@ -118,13 +121,12 @@ describe('useMachines', () => {
     expect(calls).toEqual([]);
   });
 
-  it('loads machines and places, telling two warehouses apart', async () => {
+  it('loads machines and the whole organization, in the order of a tree', async () => {
     act(() => root.render(<Probe userId="u1" />));
     await tick();
     expect(out.status).toBe('ready');
     expect(out.machines).toHaveLength(1);
-    expect(out.places.find(p => p.id === 'l1')?.name).toBe('Acme, Warehouse');
-    expect(out.places.find(p => p.id === 'l3')?.name).toBe('Shop');
+    expect(out.places.map(p => p.path.join(' / '))).toEqual(['Acme', 'Acme / Warehouse', 'Acme / Warehouse / Tills', 'Acme / Shop', 'Beta', 'Beta / Warehouse']);
   });
 
   it('does not ask for the places again on every refresh', async () => {
@@ -133,6 +135,15 @@ describe('useMachines', () => {
     await tick(MACHINES_POLL_MS);
     expect(calls.filter(c => c === '/machines')).toHaveLength(2);
     expect(calls.filter(c => c === '/companies')).toHaveLength(1);
+  });
+
+  it('finds a place somebody made later, with no machine in it', async () => {
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    routes['/companies'] = () => json([{ id: 'c1', name: 'Acme' }, { id: 'c2', name: 'Beta' }, { id: 'c3', name: 'New' }]);
+    routes['/companies/c3/locations'] = () => json([]);
+    await tick(PLACES_EVERY_MS + MACHINES_POLL_MS);
+    expect(out.places[out.places.length - 1].name).toBe('New');
   });
 
   it('keeps the list when a refresh fails, and recovers', async () => {

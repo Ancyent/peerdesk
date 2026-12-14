@@ -7,7 +7,7 @@ import { useServerReachable } from '../hooks/useServerReachable';
 import { addRecent, getRecents } from '../lib/recents';
 import type { SessionStart } from '../types';
 import { useMachineList } from './MachinesContext';
-import { ListEmpty, buildRows, connectTarget, countFor, filterRows, type Scope } from '@pd/machines';
+import { ListEmpty, buildRows, connectTarget, countFor, filterRows, NO_PLACE, placesOf, scopeOf, type Scope } from '@pd/machines';
 
 /** Everything a home screen shows, whatever it looks like: the machines of the
  *  account and those used lately, the lists they fall in, and the search. */
@@ -33,11 +33,7 @@ export function useHomeList(onConnect: (peerId: string, start?: SessionStart) =>
   const down = reachable === false;
   const stale = down || listStatus === 'error';
 
-  const placeEntries: NavEntry[] = signedIn
-    ? places
-        .map(p => ({ scope: `place:${p.id}` as Scope, label: p.name, count: countFor(rows, `place:${p.id}`), icon: 'folder' as const }))
-        .filter(e => e.count > 0)
-    : [];
+  const tree = signedIn ? places : [];
   const scopes: NavEntry[] = [
     { scope: 'recent', label: t('home:list.recent'), count: countFor(rows, 'recent'), icon: 'clock' },
     ...(signedIn ? [
@@ -45,10 +41,20 @@ export function useHomeList(onConnect: (peerId: string, start?: SessionStart) =>
       { scope: 'all', label: t('home:list.all'), count: countFor(rows, 'all'), icon: 'stack' },
     ] satisfies NavEntry[] : []),
   ];
-  // A picked list can go away (signed out, the last machine of a place moved).
-  const entries = [...scopes, ...placeEntries];
+  const entries = [
+    ...scopes,
+    ...tree.map(p => ({ scope: scopeOf(p), label: p.path.join(' / ') })),
+    ...(tree.length > 0 && countFor(rows, NO_PLACE) > 0 ? [{ scope: NO_PLACE, label: t('home:edit.noPlace') }] : []),
+  ];
+  // A picked list can go away: signed out, or the place was deleted.
   const fallback: Scope = signedIn && countFor(rows, 'recent') === 0 ? 'all' : 'recent';
   const scope = picked && entries.some(e => e.scope === picked) ? picked : fallback;
+
+  /** For where a tree does not fit: the places with machines, side by side. */
+  const placeNames = () => {
+    const names = placesOf(tree);
+    return tree.filter(p => countFor(rows, scopeOf(p)) > 0).map(p => ({ scope: scopeOf(p), label: names.get(p.id)! }));
+  };
 
   const searching = query.trim() !== '';
   const visible = filterRows(rows, scope, query);
@@ -67,7 +73,8 @@ export function useHomeList(onConnect: (peerId: string, start?: SessionStart) =>
   return {
     server: status.server_url, user, signedIn, reachable, down, stale,
     retry: () => { check(); refresh(); },
-    rows, scopes, places: placeEntries, scope, pick: setPicked,
+    rows, scopes, places: tree, placeNames, scope,
+    pick: setPicked,
     query, setQuery, searching, visible, target, empty, connect,
     title: searching ? t('home:list.matches') : entries.find(e => e.scope === scope)!.label,
   };

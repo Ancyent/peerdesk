@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getStorageKind } from '@pd/auth';
-import { makeRecents, namePlaces, useLatestVersion, type Place } from '@pd/machines';
+import { loadPlaceTree, makeRecents, useLatestVersion, type Place } from '@pd/machines';
 import { api, type MachineOut } from '../api/client';
 import { useAuth } from '../auth/useAuth';
 import { DEFAULT_INACTIVE_AFTER_DAYS } from './lifecycle';
@@ -87,11 +87,14 @@ export function MachinesProvider({ userId, accountId, paused, children }: Props)
     const token = tokenRef.current;
     if (!token) return;
     try {
-      const companies = await api.companies.list(token);
-      const locations = (await Promise.all(companies.map(c => api.locations.list(token, c.id)))).flat();
+      const tree = await loadPlaceTree({
+        companies: () => api.companies.list(token),
+        locations: id => api.locations.list(token, id),
+        groups: id => api.groups.list(token, id),
+      });
       if (!live.current) return;
       pointedAt.forEach(id => known.current.add(id));
-      setPlaces(namePlaces(companies, locations));
+      setPlaces(tree);
     } catch { /* asked for again */ }
   }, []);
   const loadLimit = useCallback(async () => {
@@ -122,7 +125,7 @@ export function MachinesProvider({ userId, accountId, paused, children }: Props)
           if (asked !== changes.current) continue;
           setMachines(next);
           setStatus('ready');
-          const unseen = next.map(m => m.location_id ?? m.company_id).filter((id): id is string => !!id && !known.current.has(id));
+          const unseen = next.flatMap(m => [m.company_id, m.location_id, m.group_id]).filter((id): id is string => !!id && !known.current.has(id));
           if (unseen.length > 0) void loadPlaces(unseen);
           return;
         }

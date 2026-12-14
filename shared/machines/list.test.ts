@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildRows, connectTarget, countFor, filterRows, formatQuery, missingDigits, type ApiMachine, type Place } from './list';
+import { buildRows, connectTarget, countFor, filterRows, formatQuery, missingDigits, NO_PLACE, placesOf, type ApiMachine } from './list';
+import { buildPickerNodes } from './placeTree';
 
 const m = (over: Partial<ApiMachine>): ApiMachine => ({
   id: over.peer_id ?? 'x', peer_id: '111111111', name: 'PC', os: 'Windows 11', is_online: true,
@@ -7,10 +8,11 @@ const m = (over: Partial<ApiMachine>): ApiMachine => ({
   agent_version: '0.6.19', uninstalled_at: null, ...over,
 });
 
-const places: Place[] = [
-  { id: 'l1', name: 'Main office' },
-  { id: 'l2', name: 'Warehouse' },
-];
+const places = buildPickerNodes(
+  [{ id: 'c1', name: 'Acme' }, { id: 'c2', name: 'Bolt' }],
+  { c1: [{ id: 'l1', name: 'Main office' }, { id: 'l2', name: 'Warehouse' }], c2: [{ id: 'l3', name: 'Warehouse' }] },
+  { l1: [{ id: 'g1', name: 'Tills' }] },
+);
 
 const machines = [
   m({ peer_id: '987654321', name: 'Reception PC', location_id: 'l1' }),
@@ -23,7 +25,7 @@ describe('buildRows', () => {
   it('names the place and keeps the state of each machine', () => {
     const rows = build();
     expect(rows.map(r => r.name)).toEqual(['Ana laptop', 'Reception PC', 'Über storage']);
-    expect(rows[1]).toMatchObject({ peerId: '987654321', place: 'Main office', placeId: 'l1', online: true });
+    expect(rows[1]).toMatchObject({ peerId: '987654321', place: 'Main office', within: ['l1'], online: true });
     expect(rows[0]).toMatchObject({ online: false, lastSeenAt: '2026-12-13T08:00:00Z', place: null });
   });
 
@@ -47,7 +49,7 @@ describe('buildRows', () => {
 
   it('falls back to the company when a machine has no location', () => {
     const [row] = buildRows({
-      machines: [m({ company_id: 'c1' })], places: [{ id: 'c1', name: 'Acme' }], recents: [], ownPeerId: '',
+      machines: [m({ company_id: 'c1' })], places, recents: [], ownPeerId: '',
     });
     expect(row.place).toBe('Acme');
   });
@@ -64,6 +66,25 @@ describe('filterRows', () => {
     expect(filterRows(rows, 'online', '').map(r => r.name)).toEqual(['Reception PC', 'Über storage']);
     expect(filterRows(rows, 'place:l2', '').map(r => r.name)).toEqual(['Über storage']);
     expect(countFor(rows, 'all')).toBe(3);
+  });
+
+  it('finds a machine in its group, its location and its company', () => {
+    const rows = buildRows({
+      machines: [
+        m({ peer_id: '1', name: 'Till', company_id: 'c1', location_id: 'l1', group_id: 'g1' }),
+        m({ peer_id: '2', name: 'Desk', company_id: 'c1' }),
+        m({ peer_id: '3', name: 'Stray' }),
+      ], places, recents: ['555555555'], ownPeerId: '',
+    });
+    expect(filterRows(rows, 'place:c1', '').map(r => r.name)).toEqual(['Desk', 'Till']);
+    expect(filterRows(rows, 'place:l1', '').map(r => r.name)).toEqual(['Till']);
+    expect(filterRows(rows, 'place:g1', '').map(r => r.name)).toEqual(['Till']);
+    expect(filterRows(rows, NO_PLACE, '').map(r => r.name), 'a bare ID is not one of them').toEqual(['Stray']);
+  });
+
+  it('tells two places with one name apart', () => {
+    const names = placesOf(places);
+    expect([names.get('l1'), names.get('l2'), names.get('l3'), names.get('g1')]).toEqual(['Main office', 'Acme, Warehouse', 'Bolt, Warehouse', 'Tills']);
   });
 
   it('searches every machine whatever the scope, ignoring case and diacritics', () => {

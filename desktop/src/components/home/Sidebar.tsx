@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
-import { Icon, type IconName, type Scope } from '@pd/machines';
+import { Icon, PlaceTree, type IconName, type MachineRow, type Place, type Scope } from '@pd/machines';
 import { isMac } from '../../lib/platform';
 import { MAC_BAR } from '../macButtons';
 import { UpdateBadge } from '../UpdateBadge';
@@ -12,7 +12,8 @@ interface Props {
   /** The panel about this machine. */
   panel: ReactNode;
   scopes: NavEntry[];
-  places: NavEntry[];
+  places: Place[];
+  rows: MachineRow[];
   /** Null while a search is on: then no single list is open. */
   current: Scope | null;
   onPick: (scope: Scope) => void;
@@ -23,7 +24,7 @@ interface Props {
   onSettings: () => void;
 }
 
-export function Sidebar({ panel, scopes, places, current, onPick, userLabel, onSignIn, onSettings }: Props) {
+export function Sidebar({ panel, scopes, places, rows, current, onPick, userLabel, onSignIn, onSettings }: Props) {
   const { t } = useTranslation(['home', 'app']);
   const item = (e: NavEntry) => (
     <button key={e.scope} type="button" data-pd-nav-item aria-current={current === e.scope || undefined} onClick={() => onPick(e.scope)}>
@@ -47,7 +48,7 @@ export function Sidebar({ panel, scopes, places, current, onPick, userLabel, onS
         {places.length > 0 && (
           <h2 style={{ padding: '14px 10px 6px', fontSize: 12, fontWeight: 600, color: 'var(--text-3)' }}>{t('home:list.places')}</h2>
         )}
-        {places.map(item)}
+        {places.length > 0 && <PlaceTree t={t} places={places} rows={rows} item={item} />}
       </nav>
       <div data-pd-home-foot>
         {userLabel ? (

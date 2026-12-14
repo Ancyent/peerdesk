@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildPickerNodes } from '@pd/machines';
 import type { MachineOut } from '../api/client';
 import { listFor, sortMachines } from './lists';
 
@@ -38,7 +39,7 @@ describe('listFor', () => {
   it('opens what the address says', () => {
     expect(listFor('online', sorted, [])).toBe('online');
     expect(listFor('place:l1', sorted, [])).toBe('place:l1');
-    expect(listFor('place:l2', sorted, [{ id: 'l2', name: 'Empty' }])).toBe('place:l2');
+    expect(listFor('place:l2', sorted, buildPickerNodes([{ id: 'c1', name: 'Acme' }], { c1: [{ id: 'l2', name: 'Empty' }] }, {}))).toBe('place:l2');
   });
   it('stays on a list that just ran empty', () => {
     expect(listFor('pending', sorted, [])).toBe('pending');

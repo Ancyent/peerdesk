@@ -84,7 +84,7 @@ describe('the lists on the left', () => {
   it('hold every machine once where it belongs, and the pages under them', async () => {
     await open('/machines');
     expect(menu()).toEqual([
-      'Recent0', 'Online1', 'All machines4', 'Waiting for approval1', 'Inactive2', 'Uninstalled1', 'Front desk1',
+      'Recent0', 'Online1', 'All machines4', 'Waiting for approval1', 'Inactive2', 'Uninstalled1', 'Acme0', 'Front desk1', 'Tills0', 'No place3',
       'Team', 'Organization', 'API keys', 'Download PeerDesk', 'Appearance', 'Account settings',
     ]);
     expect(names()).toEqual(['Laptop', 'Old one', 'Old two', 'Reception']);

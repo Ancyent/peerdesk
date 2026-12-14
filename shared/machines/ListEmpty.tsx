@@ -25,5 +25,6 @@ export function ListEmpty({ t, query, scope, loading, failed }: {
   if (failed) return <Notice title={t('home:empty.failed')}>{t('home:empty.failedNote')}</Notice>;
   if (scope === 'online') return <Notice title={t('home:empty.noneOnline')} />;
   if (scope === 'recent') return <Notice title={t('home:empty.noRecent')}>{t('home:empty.noRecentNote')}</Notice>;
+  if (scope.startsWith('place:')) return <Notice title={t('home:empty.nonePlace')} />;
   return <Notice title={t('home:empty.noMachines')}>{t('home:empty.noMachinesNote')}</Notice>;
 }

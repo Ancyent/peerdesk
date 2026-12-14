@@ -3,7 +3,7 @@
 // take a `t` translate function; each app owns its `home:*` catalog.
 export { focusIsLost } from './focus';
 export {
-  PEER_ID_LENGTH, buildRows, connectTarget, countFor, filterRows, formatQuery, isPeerId, matchesQuery, missingDigits, namePlaces, placesOf, toRow,
+  NO_PLACE, PEER_ID_LENGTH, buildRows, connectTarget, countFor, filterRows, formatQuery, isPeerId, matchesQuery, missingDigits, placesOf, scopeOf, toRow,
   type ApiMachine, type ConnectTarget, type MachineRow, type Place, type Scope,
 } from './list';
 export { makeRecents, type RecentConnection, type Recents } from './recents';
@@ -15,6 +15,7 @@ export { MachineTable } from './MachineTable';
 export { MachineDetails, MachineFacts, MachineOptions, type MachineActions } from './MachineDetails';
 export { MachineEdit, type MachineEditActions } from './MachineEdit';
 export { buildPickerNodes, filterNodes, loadPlaceTree, placeKey, placementFor, type PickerNode, type Placement } from './placeTree';
+export { PlaceTree, type PlaceEntry } from './PlaceTree';
 export { AgentVersion, isOlder, useLatestVersion } from './version';
 export { ListEmpty, Notice } from './ListEmpty';
 export { ServerDown } from './ServerDown';

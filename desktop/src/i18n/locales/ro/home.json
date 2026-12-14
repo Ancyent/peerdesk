@@ -45,7 +45,8 @@
   },
   "list": {
     "machines": "Mașini",
-    "places": "Locații",
+    "places": "Organizație",
+    "inside": "Ce conține {{name}}",
     "recent": "Recente",
     "online": "Online",
     "all": "Toate mașinile",
@@ -107,6 +108,7 @@
     "noneOnline": "Nicio mașină online",
     "noRecent": "Nicio conexiune recentă",
     "noRecentNote": "Aici apar mașinile la care te conectezi.",
+    "nonePlace": "Nicio mașină aici",
     "noMachines": "Nicio mașină încă",
     "noMachinesNote": "Instalează PeerDesk pe o mașină și leag-o de contul tău."
   },

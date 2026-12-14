@@ -1,14 +1,14 @@
 import { accountIdFromToken } from '@pd/auth';
 import { toIceServers, type TurnCredentials } from '@pd/viewer';
 import { AuthHttpError } from '../auth/api';
-import { loadPlaceTree, namePlaces, type ApiMachine, type Place, type Placement } from '@pd/machines';
+import { loadPlaceTree, type ApiMachine, type Placement } from '@pd/machines';
 
 /** A request left hanging by a sleeping laptop or a changed network must not
  *  hold the list up for good. */
 export const REQUEST_TIMEOUT_MS = 10_000;
 
 interface Company { id: string; name: string; }
-interface Location { id: string; name: string; company_id: string; }
+interface Location { id: string; name: string; }
 interface Group { id: string; name: string; }
 
 /** The account's machines and places. Same shape as `makeAuthApi`: built per
@@ -86,13 +86,5 @@ export function makeMachinesApi(serverUrl: string) {
       toIceServers(await get<TurnCredentials>('/turn/credentials', accessToken)),
 
     machines: (accessToken: string) => get<ApiMachine[]>('/machines', accessToken),
-
-    async places(accessToken: string): Promise<Place[]> {
-      const companies = await get<Company[]>('/companies', accessToken);
-      const locations = (await Promise.all(
-        companies.map(c => get<Location[]>(`/companies/${c.id}/locations`, accessToken)),
-      )).flat();
-      return namePlaces(companies, locations);
-    },
   };
 }

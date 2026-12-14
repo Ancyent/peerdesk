@@ -1,6 +1,6 @@
 import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Icon, countFor, type IconName } from '@pd/machines';
+import { Icon, PlaceTree, countFor, type IconName } from '@pd/machines';
 import { useAuth } from '../auth/useAuth';
 import { TODO_LISTS, type ListId, type TodoList } from '../machines/lists';
 import { useMachinesData } from '../machines/MachinesContext';
@@ -52,10 +52,6 @@ export function SideNav({ page, list, onNavigate }: Props) {
   const listLink = (id: ListId, icon: IconName, label: string, count: number, due = false) =>
     link(id, pathFor('machines', null, { list: id }), icon, label, page === 'machines' && list === id, () => onNavigate('machines', { list: id }), status === 'loading' ? undefined : count, due);
 
-  const shownPlaces = places
-    .map(p => ({ ...p, id: `place:${p.id}` as const }))
-    .filter(p => countFor(usable, p.id) > 0 || list === p.id);
-
   return (
     <nav data-pd-nav-list aria-label={t('nav:menu')}>
       {listLink('recent', 'clock', t('home:list.recent'), countFor(usable, 'recent'))}
@@ -64,8 +60,12 @@ export function SideNav({ page, list, onNavigate }: Props) {
       {TODO_LISTS.filter(id => todo[id].length > 0 || list === id).map(id => (
         listLink(id, TODO_ICON[id], t(`machines:lists.${id}`), todo[id].length, id === 'pending' && todo.pending.length > 0)
       ))}
-      {shownPlaces.length > 0 && <><hr /><h2>{t('home:list.places')}</h2></>}
-      {shownPlaces.map(p => listLink(p.id, 'folder', p.name, countFor(usable, p.id)))}
+      {places.length > 0 && (
+        <>
+          <hr /><h2>{t('home:list.places')}</h2>
+          <PlaceTree t={t} places={places} rows={usable} item={e => listLink(e.scope, e.icon, e.label, e.count)} />
+        </>
+      )}
       <hr /><h2>{t('nav:manage')}</h2>
       {MANAGE.filter(m => !m.admin || role === 'admin').map(m => (
         link(m.page, pathFor(m.page), m.icon, t(m.label), page === m.page, () => onNavigate(m.page))

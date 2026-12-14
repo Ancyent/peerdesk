@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { ConfirmProvider, NotifyProvider } from '@pd/ui';
+import { buildPickerNodes } from '@pd/machines';
 import i18n from '../i18n';
 import { HomeScreen } from './HomeScreen';
 import { DEFAULT_SETTINGS, type AgentStatus } from '../types';
@@ -274,14 +275,14 @@ describe('This PC', () => {
 describe('Connecting', () => {
   const machine = (over: object) => ({
     id: 'm', peer_id: '987654321', name: 'Reception PC', os: 'Windows 11', is_online: true, last_seen_at: null,
-    company_id: null, location_id: 'l1', approval_status: 'approved', agent_version: '0.6.19', uninstalled_at: null, ...over,
+    company_id: 'c1', location_id: 'l1', approval_status: 'approved', agent_version: '0.6.19', uninstalled_at: null, ...over,
   });
   const signIn = () => {
     auth.user = { id: 'u', email: 'ana@example.com', name: 'Ana' };
     Object.assign(list, {
       status: 'ready',
-      places: [{ id: 'l1', name: 'Main office' }, { id: 'l9', name: 'Empty place' }],
-      machines: [machine({}), machine({ peer_id: '778402615', name: 'Ana laptop', is_online: false, location_id: null })],
+      places: buildPickerNodes([{ id: 'c1', name: 'Acme' }], { c1: [{ id: 'l1', name: 'Main office' }, { id: 'l9', name: 'Empty place' }] }, { l1: [{ id: 'g1', name: 'Tills' }] }),
+      machines: [machine({}), machine({ peer_id: '778402615', name: 'Ana laptop', is_online: false, company_id: null, location_id: null })],
     });
   };
   const field = () => document.body.querySelector('input') as HTMLInputElement;
@@ -317,15 +318,39 @@ describe('Connecting', () => {
     expect(onConnect).not.toHaveBeenCalled();
   });
 
-  it('lists the account, places that hold machines, and connects by name', () => {
+  it('lists the account and connects by name', () => {
     signIn();
     render();
-    expect(nav()).toEqual(['Recent0', 'Online1', 'All machines2', 'Main office1']);
+    expect(nav()).toEqual(['Recent0', 'Online1', 'All machines2', 'Acme1', 'Main office1', 'Tills0', 'Empty place0', 'No place1']);
     expect(rowNames()).toEqual(['Ana laptop778 402 615', 'Reception PC987 654 321']);
     expect(named('Connect to Ana laptop'), 'offline: no button').toBeUndefined();
     type('recep');
     enter();
     expect(onConnect).toHaveBeenCalledWith('987654321', undefined);
+  });
+
+  it('shows the organization as a tree: a company holds what is in its locations', () => {
+    signIn();
+    render();
+    act(() => { named('Acme1')!.click(); });
+    expect(rowNames()).toEqual(['Reception PC987 654 321']);
+    act(() => { named('Tills0')!.click(); });
+    expect(text()).toContain('Acme / Main office / Tills');
+    expect(text()).toContain('No machines here');
+    act(() => { named('No place1')!.click(); });
+    expect(rowNames()).toEqual(['Ana laptop778 402 615']);
+  });
+
+  it('folds a branch and keeps it folded', () => {
+    signIn();
+    render();
+    act(() => { named('What is in Acme')!.click(); });
+    const folded = ['Recent0', 'Online1', 'All machines2', 'Acme1', 'No place1'];
+    expect(nav()).toEqual(folded);
+    act(() => { root!.unmount(); });
+    render();
+    expect(nav()).toEqual(folded);
+    expect(named('What is in Acme')!.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('opens and closes the details, giving the focus back', () => {
