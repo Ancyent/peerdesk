@@ -152,6 +152,8 @@ fn session_helper() -> anyhow::Result<()> {
             permissions,
             // The service password is set by an administrator and never shown.
             password_kind: peerdesk_agent::permissions::PasswordKind::Permanent,
+            temporary: None,
+            temporary_works: None,
             host_mode: HostMode::ServiceHelper,
             // The Windows service owns updates (it can restart the helper).
             self_update: false,
@@ -424,6 +426,8 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         // Nobody is at a CLI host to hand a password out or to be asked: its
         // sessions always use the unattended profile.
         password_kind: peerdesk_agent::permissions::PasswordKind::Permanent,
+        temporary: None,
+        temporary_works: None,
         host_mode: HostMode::User,
         // CLI runs and the Linux service update themselves.
         self_update: true,

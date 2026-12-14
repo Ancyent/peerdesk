@@ -117,6 +117,14 @@ pub async fn run(
     let mut display_index = initial_display_index;
 
     loop {
+        if ON_DEMAND && tx.receiver_count() == 0 {
+            match switch_rx.try_recv() {
+                Ok(idx) => display_index = idx,
+                Err(TokTryRecv::Empty) => tokio::time::sleep(Duration::from_millis(50)).await,
+                Err(TokTryRecv::Disconnected) => return Ok(()),
+            }
+            continue;
+        }
         let monitors = match Monitor::all() {
             Ok(m) if !m.is_empty() => m,
             Ok(_) => {
@@ -146,6 +154,7 @@ pub async fn run(
                         display_index = new_index;
                         continue;
                     }
+                    None if ON_DEMAND && !switch_rx.is_closed() => continue,
                     None => return Ok(()), // switch channel closed -> shut down
                 }
             }
@@ -157,12 +166,22 @@ pub async fn run(
                     display_index = new_index;
                     continue;
                 }
+                None if ON_DEMAND && !switch_rx.is_closed() => continue,
                 None => return Ok(()),
             }
         }
 
         let mut next_index: Option<usize> = None;
+        // The picture as it is now: a still screen brings no new frame, and
+        // whoever just connected has to see it all the same.
+        let mut shown: Option<std::sync::Arc<FrameData>> = None;
+        let mut sent_at = std::time::Instant::now();
+        let mut blind = false;
         'capture: loop {
+            if ON_DEMAND && tx.receiver_count() == 0 {
+                tracing::info!("capture: nobody is watching any more");
+                break 'capture;
+            }
             // 1) Honour a display switch request.
             match switch_rx.try_recv() {
                 Ok(idx) => {
@@ -172,6 +191,7 @@ pub async fn run(
                 }
                 Err(TokTryRecv::Empty) => {}
                 Err(TokTryRecv::Disconnected) => {
+                    drop(frame_rx);
                     let _ = recorder.stop();
                     return Ok(());
                 }
@@ -198,23 +218,63 @@ pub async fn run(
                     } else {
                         (w, h, frame.raw)
                     };
-                    let _ = tx.send(std::sync::Arc::new(FrameData {
-                        width: out_w,
-                        height: out_h,
-                        data,
-                    }));
+                    if shown.is_none() {
+                        tracing::info!("capture: first frame {w}x{h}, sent as {out_w}x{out_h}");
+                    }
+                    let frame = std::sync::Arc::new(FrameData { width: out_w, height: out_h, data });
+                    shown = Some(std::sync::Arc::clone(&frame));
+                    let _ = tx.send(frame);
+                    sent_at = std::time::Instant::now();
                     tokio::time::sleep(frame_gap(q.fps, started)).await;
                 }
-                None => tokio::time::sleep(Duration::from_millis(8)).await,
+                None => {
+                    match &shown {
+                        Some(frame) if sent_at.elapsed() >= STILL_EVERY => {
+                            let _ = tx.send(std::sync::Arc::clone(frame));
+                            sent_at = std::time::Instant::now();
+                        }
+                        None if ON_DEMAND && sent_at.elapsed() >= NO_FRAME_AFTER => {
+                            blind = true;
+                            break 'capture;
+                        }
+                        _ => {}
+                    }
+                    tokio::time::sleep(Duration::from_millis(8)).await;
+                }
             }
         }
 
+        // Before stopping: the recorder may be handing over a frame, and its
+        // stop waits for that to end.
+        drop(frame_rx);
         let _ = recorder.stop();
+        if blind {
+            tracing::warn!("the screen recorder gives no frames; using screenshots");
+            match screenshot_capture(&monitor, &tx, &mut switch_rx, &quality_rx).await {
+                Some(idx) => next_index = Some(idx),
+                None if switch_rx.is_closed() => return Ok(()),
+                None => {}
+            }
+        }
         if let Some(idx) = next_index {
             display_index = idx;
         }
     }
 }
+
+/// Record only while someone watches. macOS shows that the screen is being
+/// recorded for as long as it is, and a recording started before it was
+/// allowed stays empty afterwards.
+#[cfg(feature = "gui-capture")]
+const ON_DEMAND: bool = cfg!(target_os = "macos");
+
+/// How often a screen on which nothing moves is sent again.
+#[cfg(feature = "gui-capture")]
+const STILL_EVERY: Duration = Duration::from_secs(1);
+
+/// A recorder that started and brought nothing for this long will not.
+#[cfg(feature = "gui-capture")]
+const NO_FRAME_AFTER: Duration = Duration::from_secs(3);
 
 /// Headless build: capture is never started (the agent runs in Terminal mode),
 /// but the symbol must exist for the GUI-mode call site in `lib.rs` to compile.
@@ -337,7 +397,7 @@ async fn gdi_capture(
 
 /// Paced screenshot fallback for platforms where `video_recorder()` fails.
 /// Returns `Some(new_index)` to switch displays, or `None` if the switch channel
-/// closed (shut down).
+/// closed (shut down) or, with `ON_DEMAND`, nobody watches any more.
 #[cfg(feature = "gui-capture")]
 async fn screenshot_capture(
     monitor: &Monitor,
@@ -351,6 +411,9 @@ async fn screenshot_capture(
             Ok(idx) => return Some(idx),
             Err(TokTryRecv::Empty) => {}
             Err(TokTryRecv::Disconnected) => return None,
+        }
+        if ON_DEMAND && tx.receiver_count() == 0 {
+            return None;
         }
         let started = std::time::Instant::now();
         match monitor.capture_image() {

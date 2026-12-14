@@ -13,6 +13,12 @@ pub fn can_control() -> bool {
     imp::can_control()
 }
 
+/// The mouse and keyboard were allowed while this program was running: macOS
+/// keeps giving it the old answer until it is opened again.
+pub fn control_needs_reopening() -> bool {
+    imp::is_trusted() && !imp::can_control()
+}
+
 /// Has macOS ask about the screen. It asks once; after that, only its settings
 /// page can change the answer.
 pub fn ask_to_show_screen() {
@@ -26,17 +32,42 @@ pub fn ask_to_control() {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    // macOS 10.15 and later. No crate in the tree wraps these four.
+    use std::ffi::c_void;
+
+    // macOS 10.15 and later. No crate in the tree wraps these.
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGPreflightScreenCaptureAccess() -> bool;
         fn CGRequestScreenCaptureAccess() -> bool;
         fn CGPreflightPostEventAccess() -> bool;
-        fn CGRequestPostEventAccess() -> bool;
     }
 
-    // SAFETY, all four: they take nothing, return a C bool and may be called
-    // from any thread.
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        static kAXTrustedCheckOptionPrompt: *const c_void;
+        fn AXIsProcessTrusted() -> u8;
+        fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFBooleanTrue: *const c_void;
+        // Structs, only ever passed by address.
+        static kCFTypeDictionaryKeyCallBacks: c_void;
+        static kCFTypeDictionaryValueCallBacks: c_void;
+        fn CFDictionaryCreate(
+            allocator: *const c_void,
+            keys: *const *const c_void,
+            values: *const *const c_void,
+            count: isize,
+            key_callbacks: *const c_void,
+            value_callbacks: *const c_void,
+        ) -> *const c_void;
+        fn CFRelease(what: *const c_void);
+    }
+
+    // SAFETY, of those that take nothing: they return a C bool (or Boolean, a
+    // byte) and may be called from any thread.
     pub fn can_show_screen() -> bool {
         unsafe { CGPreflightScreenCaptureAccess() }
     }
@@ -46,8 +77,29 @@ mod imp {
     pub fn ask_to_show_screen() {
         unsafe { CGRequestScreenCaptureAccess() };
     }
+    /// The answer as it is now, unlike `can_control`.
+    pub fn is_trusted() -> bool {
+        unsafe { AXIsProcessTrusted() != 0 }
+    }
+    /// Also puts this app on the Accessibility list.
     pub fn ask_to_control() {
-        unsafe { CGRequestPostEventAccess() };
+        // SAFETY: one key and one value, both constants of the system, which
+        // the dictionary keeps for itself; it is released once, here.
+        unsafe {
+            let (key, yes) = (kAXTrustedCheckOptionPrompt, kCFBooleanTrue);
+            let options = CFDictionaryCreate(
+                std::ptr::null(),
+                &key,
+                &yes,
+                1,
+                std::ptr::addr_of!(kCFTypeDictionaryKeyCallBacks),
+                std::ptr::addr_of!(kCFTypeDictionaryValueCallBacks),
+            );
+            AXIsProcessTrustedWithOptions(options);
+            if !options.is_null() {
+                CFRelease(options);
+            }
+        }
     }
 }
 
@@ -57,6 +109,9 @@ mod imp {
         true
     }
     pub fn can_control() -> bool {
+        true
+    }
+    pub fn is_trusted() -> bool {
         true
     }
     pub fn ask_to_show_screen() {}

@@ -171,6 +171,10 @@ impl PeerConnection {
         };
         let audio_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let audio_stop_state = Arc::clone(&audio_stop);
+        // This object outlives its viewer, until the next one comes; what
+        // captures the screen goes by who still takes frames.
+        let video_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let video_stop_state = Arc::clone(&video_stop);
 
         // A lost or closed connection must not leave keys or buttons held on
         // the host: the input loop is shared by every session and never sees
@@ -186,13 +190,19 @@ impl PeerConnection {
         let control_slot = Arc::clone(&control_dc);
         let clipboard_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let clipboard_stop_state = Arc::clone(&clipboard_stop);
+        pc.on_ice_connection_state_change(Box::new(|state| {
+            tracing::info!("link to the viewer: {state}");
+            Box::pin(async {})
+        }));
         pc.on_peer_connection_state_change(Box::new(move |state| {
+            tracing::info!("session with the viewer: {state}");
             if state == webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState::Connected {
                 session_active.connected(generation);
             } else if ends_session(state) {
                 session_active.ended(generation);
                 clipboard_stop_state.store(true, std::sync::atomic::Ordering::Release);
                 audio_stop_state.store(true, std::sync::atomic::Ordering::Release);
+                video_stop_state.store(true, std::sync::atomic::Ordering::Release);
             }
             if releases_input(state) {
                 request_release_all(&release_tx);
@@ -458,7 +468,7 @@ impl PeerConnection {
                 let track = Arc::clone(track);
                 let video_quality_rx = quality_tx.subscribe();
                 tokio::spawn(
-                    async move { send_video_frames(frame_rx, track, video_quality_rx, keyframe_wanted).await },
+                    async move { send_video_frames(frame_rx, track, video_quality_rx, keyframe_wanted, video_stop).await },
                 )
                 .abort_handle()
             }
@@ -476,6 +486,9 @@ impl PeerConnection {
             let tx = to_sig.clone();
             Box::pin(async move {
                 if let Some(candidate) = c {
+                    // The kind, not the address: no "relay" here is why two
+                    // networks do not find each other.
+                    tracing::info!("this side can be reached by: {} ({})", candidate.typ, candidate.protocol);
                     if let Ok(json) = candidate.to_json() {
                         let val = serde_json::to_value(json).unwrap_or_default();
                         let _ = tx
@@ -565,6 +578,8 @@ impl PeerConnection {
     pub async fn add_ice_candidate(&self, candidate: serde_json::Value) -> Result<()> {
         use webrtc::ice_transport::ice_candidate::RTCIceCandidateInit;
         let init: RTCIceCandidateInit = serde_json::from_value(candidate)?;
+        let kind = init.candidate.split(" typ ").nth(1).and_then(|rest| rest.split(' ').next());
+        tracing::info!("the viewer can be reached by: {}", kind.unwrap_or("unknown"));
         self.pc.add_ice_candidate(init).await?;
         Ok(())
     }
@@ -714,6 +729,7 @@ async fn send_video_frames(
     track: Arc<TrackLocalStaticSample>,
     quality_rx: tokio::sync::watch::Receiver<crate::quality::QualitySettings>,
     keyframe_wanted: Arc<std::sync::atomic::AtomicBool>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
 ) {
     let mut encoder: Option<H264Encoder> = None;
     let mut enc_key: (u32, u32, u32, u32) = (0, 0, 0, 0); // w,h,fps,bitrate_bps
@@ -723,6 +739,9 @@ async fn send_video_frames(
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
             Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
         };
+        if stop.load(std::sync::atomic::Ordering::Acquire) {
+            break;
+        }
         let q = *quality_rx.borrow();
         let key = (frame.width, frame.height, q.fps, q.bitrate_bps());
         if enc_key != key {
@@ -780,6 +799,28 @@ mod tests {
         assert!(!releases_input(S::Connected));
         assert!(!releases_input(S::Connecting));
         assert!(!releases_input(S::New));
+    }
+
+    #[cfg(feature = "gui-capture")]
+    #[tokio::test]
+    async fn no_more_frames_are_taken_once_the_viewer_is_gone() {
+        let (frames, rx) = tokio::sync::broadcast::channel(4);
+        let track = Arc::new(TrackLocalStaticSample::new(
+            RTCRtpCodecCapability { mime_type: "video/H264".to_owned(), ..Default::default() },
+            "video".to_owned(),
+            "peerdesk".to_owned(),
+        ));
+        let quality = tokio::sync::watch::channel(crate::quality::QualitySettings::default()).1;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let sending = tokio::spawn(send_video_frames(rx, track, quality, Arc::default(), Arc::clone(&stop)));
+        let frame = || Arc::new(FrameData { width: 64, height: 64, data: vec![0; 64 * 64 * 4] });
+        assert!(frames.send(frame()).is_ok());
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(frames.receiver_count(), 1);
+        stop.store(true, std::sync::atomic::Ordering::Release);
+        assert!(frames.send(frame()).is_ok());
+        tokio::time::timeout(std::time::Duration::from_secs(2), sending).await.unwrap().unwrap();
+        assert_eq!(frames.receiver_count(), 0);
     }
 
     #[test]
