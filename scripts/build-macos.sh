@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Needs macOS 13 or newer and Xcode's command line tools. What it signs with is
+# build-macos.sh              for every Mac, Intel and Apple Silicon
+# build-macos.sh --this-mac   for this Mac's processor only: half the time
+#
+# Needs macOS 13 or newer, Xcode's command line tools, Rust and Node.js. What it signs with is
 # read from the environment, under the names Tauri knows:
 #   APPLE_SIGNING_IDENTITY   "Developer ID Application: ..." from your keychain
 #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID   to have Apple notarize the result
@@ -16,11 +19,22 @@ info() { echo -e "${GREEN}[INFO]${NC} $*"; }
 
 cd "$(dirname "$0")/.."
 
-info "Building PeerDesk for macOS (Universal: Intel + Apple Silicon)..."
-
 [ "$(uname -s)" = Darwin ] || { echo "This has to run on a Mac." >&2; exit 1; }
 
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
+missing() { echo "Missing: $1. Install: $2" >&2; exit 1; }
+xcode-select -p &>/dev/null || missing "Xcode's command line tools" "xcode-select --install"
+command -v rustup &>/dev/null || missing "Rust (rustup)" "curl https://sh.rustup.rs -sSf | sh   (then open a new terminal)"
+command -v npm &>/dev/null || missing "Node.js 20, 22 or newer" "the installer from https://nodejs.org"
+
+case "${1:-}" in
+  "")
+    target=universal-apple-darwin
+    rustup target add aarch64-apple-darwin x86_64-apple-darwin
+    ;;
+  --this-mac) target=$(rustc -vV | sed -n 's/^host: //p') ;;
+  *) echo "Unknown option: $1" >&2; exit 1 ;;
+esac
+info "Building PeerDesk for macOS ($target)..."
 
 if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
   info "No APPLE_SIGNING_IDENTITY: the app will run on this Mac only."
@@ -45,11 +59,11 @@ npm ci --silent
 npm run build
 
 # The long form: an empty list is an error in the bash that macOS has.
-cargo tauri build --target universal-apple-darwin ${args[@]+"${args[@]}"}
+cargo tauri build --target "$target" ${args[@]+"${args[@]}"}
 
 echo ""
 echo -e "${BOLD}Build complete!${NC}"
-find src-tauri/target/universal-apple-darwin/release/bundle -name "*.dmg" 2>/dev/null | while read f; do
+find "src-tauri/target/$target/release/bundle" -name "*.dmg" 2>/dev/null | while read f; do
   size=$(du -sh "$f" | cut -f1)
   echo "  $size  $f"
 done

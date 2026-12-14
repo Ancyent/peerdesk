@@ -421,6 +421,8 @@ bash scripts/build-windows-agent.sh
 bash scripts/build-macos.sh
 ```
 
+Add `--this-mac` to build for this Mac's processor only, in half the time.
+
 Runs on macOS 13 and newer. To sign and notarize it, set the variables listed at the
 top of the script. To let others see and control a Mac, allow PeerDesk under
 **Screen Recording** (*Screen & System Audio Recording* since macOS 15) and **Accessibility** in System Settings → Privacy & Security;
