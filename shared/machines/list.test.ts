@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildRows, connectTarget, countFor, filterRows, formatQuery, missingDigits, NO_PLACE, placesOf, type ApiMachine } from './list';
-import { buildPickerNodes } from './placeTree';
+import { buildPickerNodes } from './placeNodes';
 
 const m = (over: Partial<ApiMachine>): ApiMachine => ({
   id: over.peer_id ?? 'x', peer_id: '111111111', name: 'PC', os: 'Windows 11', is_online: true,

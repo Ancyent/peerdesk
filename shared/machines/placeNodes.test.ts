@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPickerNodes, filterNodes, loadPlaceTree, placeKey, placementFor, type PickerNode } from './placeTree';
+import { buildPickerNodes, filterNodes, loadPlaceTree, placeKey, placementFor, type PickerNode } from './placeNodes';
 import type { CompanyOut, LocationOut, GroupOut } from '../api/client';
 
 const co = (id: string, name: string): CompanyOut => ({ id, name, created_at: '' });

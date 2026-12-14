@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeInterval } from './updateInterval';
+import { normalizeInterval } from './intervalHours';
 
 describe('normalizeInterval', () => {
   it('takes a number with a unit, from 5 minutes to 90 days', () => {

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, InlineError, Input } from '@pd/ui';
 import { ApiError, type MachineOut } from '../api/client';
 import { localizeError } from '../api/errors';
-import { normalizeInterval } from './updateInterval';
+import { normalizeInterval } from './intervalHours';
 
 /** How often the machine looks for updates. What is being typed is kept apart
  *  from what the list says, so a refresh under it changes nothing. */

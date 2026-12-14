@@ -5,7 +5,7 @@ import { Input } from '../ui/Input';
 import { useNotify } from '../ui/NotifyProvider';
 import type { T } from '../viewer/t';
 import type { ApiMachine } from './list';
-import { placeKey, placementFor, type PickerNode, type Placement } from './placeTree';
+import { placeKey, placementFor, type PickerNode, type Placement } from './placeNodes';
 
 /** What can be edited. Name and place are the account's, for administrators;
  *  the saved password is each person's own. */

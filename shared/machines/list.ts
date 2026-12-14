@@ -1,5 +1,5 @@
 import { formatPeerId } from '../viewer/peerId';
-import type { PickerNode } from './placeTree';
+import type { PickerNode } from './placeNodes';
 
 /** What the machine list on the home screen shows, worked out with no React and
  *  no network: merging the account's machines with the IDs used recently on
