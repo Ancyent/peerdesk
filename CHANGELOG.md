@@ -2,7 +2,38 @@
 
 All notable changes to PeerDesk are documented here.
 
-## [Unreleased]
+## [0.7.0] — 2026-12-14
+
+### Added
+- **A new app, on Windows, Linux, macOS and Android, and the same on the web.**
+  This computer, the machine list with search, the organization as a tree, and
+  the details of a machine in one window; every session in its own window; a
+  layout made for phones.
+- **macOS app** (macOS 13 or newer, Intel and Apple Silicon). Not signed with an
+  Apple certificate yet, so macOS asks to allow it the first time.
+- **AV1 video where both computers keep up with it.** The format is agreed while
+  connecting and changes by itself, without interrupting the picture, when the
+  other computer turns out too slow. H.264 is now set up for screens: the same
+  picture in fewer bits. Settings has a choice to always use H.264.
+- **A machine can be edited**: its name, place, group and saved password.
+- **Whoever is at the machine sees the visitor**, can let them only watch, take
+  the control back or end the session. A history of connections.
+- **A temporary password beside your own**, each with its own answer to asking
+  first. Idle sessions end, and the screen can lock behind one that is over.
+- **A separate pointer for the visitor**, off by default.
+
+### Changed
+- Agents get fresh relay credentials for every session. Until now they expired
+  an hour after the agent started, and connections that need the relay failed.
+- Lost connections are noticed sooner, keep the last picture and come back by
+  themselves.
+- Building the agent from source now needs `cmake` and, on x86, `nasm`.
+
+### Compatibility
+- The browser viewer was tried with agents 0.4.33, 0.5.5 and 0.6.x, and the new
+  agent with the browser viewers of those versions.
+
+## Before 0.7.0, since 0.4.33
 
 ### Added
 - **Two-way clipboard sync (text).** Text copied on the host during a session

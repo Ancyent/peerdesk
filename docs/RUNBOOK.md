@@ -14,7 +14,7 @@ Practical guide to what runs where, how to bring it up, and how to connect a mac
                          │  postgres :5432   redis :6379   coturn (TURN relay)   │
                          └──────────────────────────────────────────────────────┘
 
-  Agent (host side)  ── screen capture → H.264 → WebRTC ──►  Viewer (browser or desktop)
+  Agent (host side)  ── screen capture → AV1/H.264 → WebRTC ─►  Viewer (browser or desktop)
        registers with /api, brokers the handshake over /ws, then streams P2P.
 ```
 
