@@ -158,5 +158,31 @@
     "server": "Which server do you use?",
     "serverNote": "PeerDesk connects through your organization's server. Its address is the one you open PeerDesk at in a browser.",
     "setServer": "Set the server"
+  },
+  "mac": {
+    "title": "Allowed by macOS",
+    "allowed": "Allowed",
+    "open": "Open System Settings",
+    "openFor": "Open System Settings for {{what}}",
+    "screen": "Screen Recording",
+    "screenOn": "Others can see this screen.",
+    "screenOff": "Until you allow it, others cannot see this screen. macOS may ask you to open PeerDesk again.",
+    "control": "Accessibility",
+    "controlOn": "Others can use the mouse and keyboard.",
+    "controlOff": "Until you allow it, others can only watch. It counts from the next connection.",
+    "needsControl": "Needs Accessibility, below.",
+    "cannotSee": "They cannot see this Mac yet",
+    "onlyWatch": "They can only watch for now"
+  },
+  "first": {
+    "title": "What will you use PeerDesk for?",
+    "note": "You can change this at any time.",
+    "view": "Connect to other machines",
+    "viewNote": "Work on them from this Mac.",
+    "host": "Also let others connect here",
+    "hostNote": "Get help, or reach this Mac from away.",
+    "nothing": "Nothing to set up. macOS asks for no permission when you only connect to other machines.",
+    "later": "You can allow the rest later.",
+    "continue": "Continue"
   }
 }

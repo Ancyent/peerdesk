@@ -12,8 +12,11 @@
   "general": {
     "atLogin": "Open PeerDesk when you log in",
     "atLoginNote": "It waits in the tray, without opening a window.",
+    "atLoginNote_mac": "It waits in the menu bar, without opening a window.",
     "atLoginWindow": "Its window opens too, because it does not keep running in the tray.",
+    "atLoginWindow_mac": "Its window opens too, because it does not keep running in the menu bar.",
     "tray": "Keep running in the tray",
+    "tray_mac": "Keep running in the menu bar",
     "trayNote": "This PC stays reachable with the window closed.",
     "appearance": "Appearance",
     "system": "System",
@@ -101,6 +104,7 @@
   "sessions": {
     "picture": "Picture",
     "pictureNote": "What a session starts with. You can change it during the session.",
+    "cmdAsCtrl": "Use ⌘ as Ctrl on Windows and Linux",
     "fullScreen": "Open sessions in full screen",
     "sound": "Play sound from the other machine",
     "soundNote": "If that machine sends it.",

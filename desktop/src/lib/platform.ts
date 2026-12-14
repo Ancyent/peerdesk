@@ -11,3 +11,6 @@ export function systemName(agent = navigator.userAgent): string {
   if (/mac os/i.test(agent)) return 'macOS';
   return /linux/i.test(agent) ? 'Linux' : '–';
 }
+
+/** The system draws the window's buttons, and says what others may do here. */
+export const isMac = systemName() === 'macOS';

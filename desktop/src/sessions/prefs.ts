@@ -18,6 +18,8 @@ export interface SessionPrefs {
   /** Off only on a phone, where it is a choice: elsewhere the other machine
    *  decides. */
   clipboard: boolean;
+  /** Command on a Mac's keyboard is Ctrl on the other machine. */
+  cmdAsCtrl: boolean;
 }
 
 /** The names the settings file has always used for the pictures. */
@@ -25,7 +27,7 @@ const PICTURES: Record<string, QualitySettings | undefined> = {
   best: PRESETS.good, balanced: PRESETS.balanced, performance: PRESETS.reaction,
 };
 
-export const DEFAULT_PREFS: SessionPrefs = { quality: PRESETS.balanced, viewMode: 'fit', fullScreen: false, sound: true, clipboard: true };
+export const DEFAULT_PREFS: SessionPrefs = { quality: PRESETS.balanced, viewMode: 'fit', fullScreen: false, sound: true, clipboard: true, cmdAsCtrl: true };
 
 /** The file can be edited by hand: anything unknown reads as the default. */
 export function sessionPrefs(s: AppSettings): SessionPrefs {
@@ -35,5 +37,6 @@ export function sessionPrefs(s: AppSettings): SessionPrefs {
     fullScreen: s.open_sessions_full_screen,
     sound: s.play_sound,
     clipboard: canHost || s.allow_clipboard,
+    cmdAsCtrl: s.cmd_as_ctrl,
   };
 }

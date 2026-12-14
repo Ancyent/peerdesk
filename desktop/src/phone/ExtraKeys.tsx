@@ -3,6 +3,8 @@ import type { Modifier, T } from '@pd/viewer';
 
 /** As printed on the keys, the same in every language. */
 const MODS: Array<[Modifier, string]> = [['Control', 'Ctrl'], ['Alt', 'Alt'], ['Shift', 'Shift'], ['Meta', 'Win']];
+/** A Mac being viewed takes Ctrl as Command and the other way round. */
+const MAC_MODS: typeof MODS = [['Control', '⌘'], ['Alt', '⌥'], ['Shift', 'Shift'], ['Meta', 'Ctrl']];
 const ARROWS = [['ArrowLeft', '←', 'left'], ['ArrowUp', '↑', 'up'], ['ArrowDown', '↓', 'down'], ['ArrowRight', '→', 'right']] as const;
 const REST: Array<[string, string]> = [
   ['Delete', 'Del'], ['Home', 'Home'], ['End', 'End'], ['PageUp', 'PgUp'], ['PageDown', 'PgDn'],
@@ -13,8 +15,8 @@ const REPEAT_MS = 60;
 
 /** The keys a phone's keyboard lacks, in a row above it. Ctrl, Alt, Shift and
  *  Win stay lit and count for the next key; Win twice is the key by itself. */
-export function ExtraKeys({ t, modifiers, onModifier, onKey }: {
-  t: T; modifiers: ReadonlySet<Modifier>; onModifier: (m: Modifier) => void; onKey: (key: string) => void;
+export function ExtraKeys({ t, toMac = false, modifiers, onModifier, onKey }: {
+  t: T; toMac?: boolean; modifiers: ReadonlySet<Modifier>; onModifier: (m: Modifier) => void; onKey: (key: string) => void;
 }) {
   return (
     <div
@@ -24,7 +26,7 @@ export function ExtraKeys({ t, modifiers, onModifier, onKey }: {
     >
       <Key name="Escape" onKey={onKey}>Esc</Key>
       <Key name="Tab" onKey={onKey}>Tab</Key>
-      {MODS.map(([m, label]) => (
+      {(toMac ? MAC_MODS : MODS).map(([m, label]) => (
         <button key={m} type="button" aria-pressed={modifiers.has(m)} onClick={() => onModifier(m)}>{label}</button>
       ))}
       {ARROWS.map(([name, label, word]) => <Key key={name} name={name} label={t(`viewer:phone.${word}`)} onKey={onKey}>{label}</Key>)}

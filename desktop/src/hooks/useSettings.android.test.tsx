@@ -9,7 +9,7 @@ import { useSettings } from './useSettings';
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-vi.mock('../lib/platform', () => ({ canHost: false, isAndroid: true }));
+vi.mock('../lib/platform', () => ({ canHost: false, isAndroid: true, isMac: false }));
 
 let now: ReturnType<typeof useSettings>;
 function Probe() { now = useSettings(); return null; }

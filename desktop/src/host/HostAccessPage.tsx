@@ -1,15 +1,19 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
-import { Button } from '@pd/ui';
+import { Button, Group } from '@pd/ui';
 import { useSessionStyles } from '@pd/viewer';
 import { useAgentContext, useSettingsContext } from '../context/AppContext';
 import { asks, profileInUseFor } from '../settings/PermissionTable';
 import type { AppSettings } from '../types';
+import { MacPermissionRows } from './MacPermissionRows';
+import type { MacPermissions } from './macPermissions';
 import { canControl, formatDuration, formatWhen, useNow, type PastConnection, type Visitor } from './visitor';
 
 interface Props {
   visitor: Visitor | null;
+  /** What macOS allows; null on other systems. */
+  mac?: MacPermissions | null;
   onSetUp: () => void;
 }
 
@@ -37,7 +41,7 @@ function Row({ when, from, could, lasted, live }: { when: string; from: ReactNod
 }
 
 /** Who can use this machine, and who did. */
-export function HostAccessPage({ visitor, onSetUp }: Props) {
+export function HostAccessPage({ visitor, mac = null, onSetUp }: Props) {
   useSessionStyles();
   const { t, i18n } = useTranslation('home');
   const { status } = useAgentContext();
@@ -90,8 +94,15 @@ export function HostAccessPage({ visitor, onSetUp }: Props) {
                 </button>
               ))}
             </div>
-            <span style={{ flex: '1 1 220px', color: 'var(--text-2)' }}>{t(mode[2])}</span>
+            <span style={{ flex: '1 1 220px', color: 'var(--text-2)' }}>{t(mode[0] === 'full' && mac && !mac.control ? 'home:mac.needsControl' : mode[2])}</span>
           </div>
+        </section>
+      )}
+
+      {mac && (
+        <section>
+          <h2 style={{ ...H2, marginBottom: 10 }}>{t('home:mac.title')}</h2>
+          <Group><MacPermissionRows now={mac} /></Group>
         </section>
       )}
 

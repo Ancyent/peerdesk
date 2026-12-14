@@ -2,6 +2,9 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
 import { Icon, type IconName, type Scope } from '@pd/machines';
+import { isMac } from '../../lib/platform';
+import { MAC_BAR } from '../macButtons';
+import { UpdateBadge } from '../UpdateBadge';
 
 export interface NavEntry { scope: Scope; label: string; count: number; icon: IconName; }
 
@@ -31,6 +34,13 @@ export function Sidebar({ panel, scopes, places, current, onPick, userLabel, onS
   );
   return (
     <aside data-pd-home-side>
+      {/* A Mac window has no title bar: its buttons are over this, and it is
+          what the window is moved by. */}
+      {isMac && (
+        <div data-tauri-drag-region style={{ display: 'flex', flex: 'none', alignItems: 'center', justifyContent: 'flex-end', height: MAC_BAR, margin: '-12px -12px 0', paddingRight: 12 }}>
+          <UpdateBadge short />
+        </div>
+      )}
       {panel}
       <nav data-pd-nav-list aria-label={t('home:list.machines')}>
         {scopes.map(item)}

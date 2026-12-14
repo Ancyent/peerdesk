@@ -158,5 +158,31 @@
     "server": "Ce server folosești?",
     "serverNote": "PeerDesk se conectează prin serverul organizației tale. Adresa este cea la care deschizi PeerDesk în browser.",
     "setServer": "Setează serverul"
+  },
+  "mac": {
+    "title": "Permis de macOS",
+    "allowed": "Permis",
+    "open": "Deschide Configurări sistem",
+    "openFor": "Deschide Configurări sistem pentru {{what}}",
+    "screen": "Înregistrare ecran",
+    "screenOn": "Ceilalți pot vedea acest ecran.",
+    "screenOff": "Până nu permiți, ceilalți nu pot vedea acest ecran. macOS poate cere să deschizi din nou PeerDesk.",
+    "control": "Accesibilitate",
+    "controlOn": "Ceilalți pot folosi mouse-ul și tastatura.",
+    "controlOff": "Până nu permiți, ceilalți pot doar privi. Contează de la următoarea conexiune.",
+    "needsControl": "Are nevoie de Accesibilitate, mai jos.",
+    "cannotSee": "Încă nu pot vedea acest Mac",
+    "onlyWatch": "Deocamdată pot doar privi"
+  },
+  "first": {
+    "title": "Pentru ce vei folosi PeerDesk?",
+    "note": "Poți schimba asta oricând.",
+    "view": "Mă conectez la alte mașini",
+    "viewNote": "Lucrezi pe ele de pe acest Mac.",
+    "host": "Și alții se conectează aici",
+    "hostNote": "Primești ajutor sau ajungi la acest Mac de la distanță.",
+    "nothing": "Nimic de configurat. macOS nu cere nicio permisiune dacă doar te conectezi la alte mașini.",
+    "later": "Poți permite restul mai târziu.",
+    "continue": "Continuă"
   }
 }

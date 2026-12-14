@@ -9,5 +9,6 @@
   "settingsSaveFailed": "Could not save your settings",
   "passwordResetFailed": "Could not generate a new password",
   "endSessionFailed": "That could not be sent to the connection",
-  "sessionWindowFailed": "The session window could not be opened"
+  "sessionWindowFailed": "The session window could not be opened",
+  "macSettingsFailed": "System Settings could not be opened"
 }

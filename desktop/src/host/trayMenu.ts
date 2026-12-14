@@ -7,7 +7,7 @@ import { canControl, type Visitor } from './visitor';
 
 /** `TrayItem` in src-tauri/src/windows.rs. Without a label it is a line
  *  between groups. `show` and `quit` never come back here: Rust does those. */
-export interface TrayItem { id: string; label?: string; disabled?: boolean; checked?: boolean }
+export interface TrayItem { id: string; label?: string; disabled?: boolean; checked?: boolean; /** Used on a Mac only. */ shortcut?: string }
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
@@ -38,9 +38,9 @@ export function trayItems({ status, settings, visitor, recent }: TrayState, t: T
     ] : [],
     recent.map(m => ({ id: `open:${m.peerId}`, label: t('home:list.connectTo', { name: m.name }) })),
     [
-      { id: 'show', label: t('app:tray.show', { name: '{name}' }) },
-      { id: 'settings', label: t('app:tabbar.settings') },
-      { id: 'quit', label: t('app:tray.quit') },
+      { id: 'show', label: t('app:tray.show', { name: '{name}' }), shortcut: 'Cmd+O' },
+      { id: 'settings', label: t('app:tabbar.settings'), shortcut: 'Cmd+,' },
+      { id: 'quit', label: t('app:tray.quit'), shortcut: 'Cmd+Q' },
     ],
   ];
   return groups.filter(g => g.length > 0).flatMap((g, i) => (i === 0 ? g : [{ id: `line-${i}` }, ...g]));

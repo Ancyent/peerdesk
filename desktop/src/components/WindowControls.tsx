@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { styleOnce } from '@pd/ui';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { isMac } from '../lib/platform';
 
 /* Window controls keep their own look (flat, full bar height) rather than the
  * shared Button. Hover and focus live in a stylesheet, not in mouse handlers. */
@@ -28,8 +29,11 @@ const CSS = `
 }
 `;
 
-/** Minimize, maximize and close, for windows without the system's own frame. */
-export function WindowControls() {
+/** Minimize, maximize and close, for windows without the system's own frame. A
+ *  Mac window has its own (macButtons.ts). */
+export const WindowControls = isMac ? () => null : Controls;
+
+function Controls() {
   styleOnce('pd-desktop-winctl', CSS);
   const { t } = useTranslation('app');
   const [maximized, setMaximized] = useState(false);

@@ -71,7 +71,7 @@ export function PhoneBar(p: Props) {
       </nav>
 
       {p.keyboardOpen && !watching && up && (
-        <ExtraKeys t={t} modifiers={p.modifiers} onModifier={p.onModifier} onKey={p.onKey} />
+        <ExtraKeys t={t} toMac={p.toMac} modifiers={p.modifiers} onModifier={p.onModifier} onKey={p.onKey} />
       )}
 
       {pop && (

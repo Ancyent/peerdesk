@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
 import { HostAccessPage } from '../host/HostAccessPage';
 import type { Visitor } from '../host/visitor';
+import { useMacPermissions } from '../host/macPermissions';
+import { isMac } from '../lib/platform';
 import { useMachineList } from '../machines/MachinesContext';
 import { useHomeList } from '../machines/useHomeList';
 import type { SettingsPage } from './SettingsScreen';
@@ -27,6 +29,7 @@ export function HomeScreen({ visitor = null, onConnect, onSignIn, onSettings }: 
   const home = useHomeList(onConnect);
   const { user, signedIn, stale, scope, searching, visible, connect, setQuery } = home;
   const [hostOpen, setHostOpen] = useState(false);
+  const mac = useMacPermissions();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = hostOpen ? null : home.rows.find(r => r.peerId === selectedId && r.name !== null) ?? null;
 
@@ -39,7 +42,7 @@ export function HomeScreen({ visitor = null, onConnect, onSignIn, onSettings }: 
   return (
     <div data-pd-home data-details={selected ? '' : undefined}>
       <Sidebar
-        panel={<ThisMachinePanel serverReachable={home.reachable} visitor={visitor} open={hostOpen} onDetails={() => setHostOpen(true)} />}
+        panel={<ThisMachinePanel serverReachable={home.reachable} visitor={visitor} mac={mac} open={hostOpen} onDetails={() => setHostOpen(true)} />}
         scopes={home.scopes}
         places={home.places}
         current={searching || hostOpen ? null : scope}
@@ -50,7 +53,9 @@ export function HomeScreen({ visitor = null, onConnect, onSignIn, onSettings }: 
       />
 
       <main data-pd-home-main>
-        {hostOpen && <div data-pd-home-body><HostAccessPage visitor={visitor} onSetUp={() => onSettings('access')} /></div>}
+        {/* Nothing is drawn this high: the page starts below it. */}
+        {isMac && <div data-tauri-drag-region aria-hidden style={{ position: 'sticky', top: 0, zIndex: 1, height: 22, marginBottom: -22 }} />}
+        {hostOpen && <div data-pd-home-body><HostAccessPage visitor={visitor} mac={mac} onSetUp={() => onSettings('access')} /></div>}
         <div data-pd-home-body hidden={hostOpen}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em', color: 'var(--text-1)' }}>{t('home:connect.title')}</h1>

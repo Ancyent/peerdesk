@@ -18,6 +18,7 @@ const CSS = `
 [data-pd-select] option { color: var(--text-1); background: var(--bg-surface); }
 
 [data-pd-link] { padding: 3px 6px; font: inherit; font-weight: 500; color: var(--accent); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+[data-pd-held] { display: flex; align-items: center; gap: 8px; padding: 7px 10px; font: inherit; font-weight: 500; text-align: left; color: var(--yellow); background: color-mix(in srgb, var(--yellow) 13%, transparent); border: 0; border-radius: 9px; cursor: pointer; }
 [data-pd-visitor] { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 10px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
 [data-pd-visitor] > span { flex: 1; min-width: 0; }
 [data-pd-visitor] > span > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

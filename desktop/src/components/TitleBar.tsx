@@ -1,16 +1,19 @@
 import type { ReactNode } from 'react';
 import { UpdateBadge } from './UpdateBadge';
+import { isMac } from '../lib/platform';
+import { MAC_BAR, MAC_BUTTONS, useMacButtons } from './macButtons';
 import { WindowControls } from './WindowControls';
 
 /** Custom frameless title bar — replaces the native OS chrome with the
  *  PeerDesk dark theme. Window controls are wired to the Tauri window API;
  *  the bar background is a Tauri drag region so the window stays movable. */
 export function TitleFrame({ children, extra }: { children: ReactNode; extra?: ReactNode }) {
+  const macButtons = useMacButtons();
   return (
     <div
       data-tauri-drag-region
       style={{
-        height: 34,
+        height: isMac ? MAC_BAR : 34,
         flexShrink: 0,
         display: 'flex',
         alignItems: 'center',
@@ -22,7 +25,7 @@ export function TitleFrame({ children, extra }: { children: ReactNode; extra?: R
       }}
     >
       {/* pointerEvents none: the bar itself is what gets dragged. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, paddingLeft: 12, pointerEvents: 'none' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, paddingLeft: macButtons ? MAC_BUTTONS : 12, pointerEvents: 'none' }}>
         {children}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', alignSelf: 'stretch' }}>

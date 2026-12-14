@@ -7,7 +7,7 @@ import { sendsTo, sentTo, server } from './testServer';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-vi.mock('../lib/platform', () => ({ isAndroid: true, canHost: false, systemName: () => 'Android' }));
+vi.mock('../lib/platform', () => ({ isAndroid: true, canHost: false, isMac: false, systemName: () => 'Android' }));
 const invoke = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '0.6.19' }));

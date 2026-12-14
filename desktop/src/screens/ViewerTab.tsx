@@ -3,16 +3,17 @@ import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { useNotify } from '@pd/ui';
 import { useRemoteAudio } from '@pd/audio';
-import { ClipboardPanel, KeyGate, isPasteShortcut, useClipboardSync } from '@pd/clipboard';
+import { ClipboardPanel, useClipboardSync } from '@pd/clipboard';
 import {
   ConnectSheet, FullscreenPill, SessionBar, SessionNotice, StatsOverlay,
   formatAgo, formatPeerId, normToPx, pxToNorm, sendKeyCombo, sessionFlexDirection, toToolbarPosition,
-  useLastPicture, useSavedPassword, useSessionFullscreen, useStats, useViewerSession, useWheel, type SendFn, type SessionBarProps, type SessionPhase,
+  useLastPicture, useRemoteKeys, useSavedPassword, useSessionFullscreen, useStats, useViewerSession, useWheel, type SendFn, type SessionBarProps, type SessionPhase,
 } from '@pd/viewer';
 import { TitleFrame } from '../components/TitleBar';
+import { MAC_BUTTONS, useMacButtons } from '../components/macButtons';
 import { FileTransferModal } from '../components/FileTransferModal';
 import { isTouchDevice, useTouchInput } from '../hooks/useTouchInput';
-import { canHost } from '../lib/platform';
+import { canHost, isMac } from '../lib/platform';
 import { useBack } from '../phone/back';
 import { PhoneBar } from '../phone/PhoneBar';
 import { TouchHint } from '../phone/TouchHint';
@@ -151,13 +152,23 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
   const [keepNumbers, setKeepNumbers] = useState(false);
   const [showCursor, setShowCursor] = useState(true);
   const [watchOnly, setWatchOnly] = useState(false);
+  const [cmdAsCtrl, setCmdAsCtrl] = useState(prefs.cmdAsCtrl);
   // The whole session (bar + remote screen): what fullscreen covers.
   const sessionRef = useRef<HTMLDivElement>(null);
   // The whole session, not the <video>: a fullscreen video element gets the
   // webview's native media controls, which swallow clicks meant for the
   // remote machine, and leaves no way back to the bar.
-  const full = useSessionFullscreen(sessionRef, focusScreen, coverScreen, !canHost);
-  const keyGate = useRef(new KeyGate()).current;
+  // On a Mac the window covers the screen instead: its web view gives the page
+  // full screen too, but takes Esc, meant for the other machine, to leave it.
+  const full = useSessionFullscreen(sessionRef, focusScreen, coverScreen, !canHost || isMac);
+  // There the green button can also end it, without asking the page.
+  const macButtons = useMacButtons();
+  const hadButtons = useRef(macButtons);
+  useEffect(() => {
+    const back = macButtons && !hadButtons.current;
+    hadButtons.current = macButtons;
+    if (back) full.leave();
+  }, [macButtons, full.leave]);
 
   // Two-way clipboard sync through the system clipboard (no focus or prompt
   // needed), only where the host announced it: an agent older than the
@@ -180,6 +191,11 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
   // (an agent older than this feature) still injects input, so silence is not
   // denial. Same reading, same behaviour as the web viewer.
   const canInput = connected && s.capabilities?.input !== false && !watchOnly;
+
+  const keys = useRemoteKeys({
+    enabled: canInput, send: link.sendInput, toMac: s.capabilities?.mac === true, cmdAsCtrl,
+    beforePaste: clipboardOn ? clipboard.beforePaste : undefined,
+  });
 
   // Phones and tablets (the Android build): fingers on the remote screen and
   // the on-screen keyboard behind a button of the bar.
@@ -260,7 +276,8 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
     showCursor, onShowCursor: setShowCursor,
     keepNumbers, onKeepNumbers: setKeepNumbers,
     canInput: s.capabilities?.input, watchOnly, onWatchOnly: setWatchOnly,
-    canCtrlAltDel: s.capabilities?.ctrlAltDel,
+    canCtrlAltDel: s.capabilities?.ctrlAltDel, toMac: s.capabilities?.mac,
+    cmdAsCtrl, onCmdAsCtrl: isMac ? setCmdAsCtrl : undefined,
     onKeys: (combo) => { sendKeyCombo(combo, link.sendInput); focusScreen(); },
     onKeyboard: isTouchDevice() ? touch.toggleKeyboard : undefined, keyboardOpen: touch.keyboardOpen,
     canFiles: s.capabilities?.file_transfer, filesOpen: showFiles, onFiles: () => {
@@ -272,6 +289,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
     onClipboard: () => setShowClipboard(v => !v),
     canAudio: audioOn, audioMuted: audio.muted, audioBlocked: audio.blocked, onAudio: audio.toggle,
     windowControls: onBar && !full.on ? windowControls : undefined,
+    lead: onBar && windowControls && macButtons ? MAC_BUTTONS : undefined,
     isFullscreen: full.on, onFullscreen: full.toggle,
     onDisconnect: end,
   };
@@ -329,20 +347,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
           onMouseDown={e => { if (clipboardOn) clipboard.flushPending(); if (!canInput) return; e.preventDefault(); focusScreen(); link.sendInput({ type: 'mouse_down', button: e.button }); }}
           onMouseUp={e => { if (!canInput) return; e.preventDefault(); link.sendInput({ type: 'mouse_up', button: e.button }); }}
           onContextMenu={e => e.preventDefault()}
-          onKeyDown={e => {
-            if (!canInput) return;
-            e.preventDefault();
-            const ev = { type: 'key_down', key: e.key, code: e.code };
-            // A paste waits until the local clipboard has reached the host.
-            if (clipboardOn && isPasteShortcut(e)) keyGate.hold(clipboard.beforePaste(), () => link.sendInput(ev));
-            else keyGate.run(() => link.sendInput(ev));
-          }}
-          onKeyUp={e => {
-            if (!canInput) return;
-            e.preventDefault();
-            const ev = { type: 'key_up', key: e.key, code: e.code };
-            keyGate.run(() => link.sendInput(ev));
-          }}
+          {...keys}
         />
         {last.picture}
         {showCursor && link.cursor && videoRef.current && (() => {

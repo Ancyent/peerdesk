@@ -2,6 +2,7 @@
 mod autostart;
 mod clipboard;
 mod host;
+mod permissions;
 #[cfg(not(target_os = "android"))]
 mod theme_cache;
 mod update_state;
@@ -1302,12 +1303,15 @@ pub fn run() {
             theme_css_cached,
             theme_css_refresh,
             windows::set_tray_menu,
+            windows::set_app_menu,
             windows::open_session_window,
             windows::focus_main_window,
             host::get_visitor,
             host::end_visitor_session,
             host::set_visitor_paused,
             host::connection_history,
+            permissions::mac_permissions,
+            permissions::mac_allow,
         ])
         .setup(|app| {
             #[cfg(desktop)]
@@ -1331,8 +1335,11 @@ pub fn run() {
         .expect("error while running PeerDesk")
         .run(|_app, _event| {
             #[cfg(desktop)]
-            if let tauri::RunEvent::Exit = _event {
-                host::lock_before_leaving(_app);
+            match _event {
+                tauri::RunEvent::Exit => host::lock_before_leaving(_app),
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Reopen { .. } => windows::reopened(_app),
+                _ => {}
             }
         });
 }

@@ -12,8 +12,11 @@
   "general": {
     "atLogin": "Deschide PeerDesk când intri în cont",
     "atLoginNote": "Așteaptă lângă ceas, fără să deschidă o fereastră.",
+    "atLoginNote_mac": "Așteaptă în bara de meniu, fără să deschidă o fereastră.",
     "atLoginWindow": "Se deschide și fereastra, pentru că nu rămâne pornit lângă ceas.",
+    "atLoginWindow_mac": "Se deschide și fereastra, pentru că nu rămâne pornit în bara de meniu.",
     "tray": "Rămâi pornit lângă ceas",
+    "tray_mac": "Rămâi pornit în bara de meniu",
     "trayNote": "Acest PC rămâne accesibil și cu fereastra închisă.",
     "appearance": "Aspect",
     "system": "Sistem",
@@ -101,6 +104,7 @@
   "sessions": {
     "picture": "Imagine",
     "pictureNote": "Cu ce începe o sesiune. O poți schimba în timpul ei.",
+    "cmdAsCtrl": "Folosește ⌘ ca Ctrl pe Windows și Linux",
     "fullScreen": "Deschide sesiunile pe tot ecranul",
     "sound": "Redă sunetul celeilalte mașini",
     "soundNote": "Dacă mașina aceea îl trimite.",

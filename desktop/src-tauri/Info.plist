@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Others connect while no window is open, and macOS would put us to sleep. -->
+  <key>LSAppNapIsDisabled</key>
+  <true/>
+  <!-- Two machines on one network talk to each other directly. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Connects directly to the other machines on your network.</string>
+  <!-- A server of your own may have no certificate, as on the other systems. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoads</key>
+    <true/>
+  </dict>
+</dict>
+</plist>

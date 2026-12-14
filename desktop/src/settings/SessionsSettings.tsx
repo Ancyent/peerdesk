@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { canHost } from '../lib/platform';
+import { canHost, isMac } from '../lib/platform';
 import type { PageProps } from './AccessSettings';
 import { ChoiceRow, Group, SwitchRow } from '@pd/ui';
 
@@ -17,6 +17,12 @@ export function SessionsSettings({ settings, updateSetting }: Omit<PageProps, 's
         ]}
         onChange={v => updateSetting('image_quality', v)}
       />
+      {isMac && (
+        <SwitchRow
+          label={t('settings:sessions.cmdAsCtrl')} note={t('viewer:keys.cmdAsCtrlNote')} value={settings.cmd_as_ctrl}
+          onChange={v => updateSetting('cmd_as_ctrl', v)}
+        />
+      )}
       {/* A phone has no window to make larger. */}
       {canHost && (
         <SwitchRow

@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@pd/ui';
 import { Icon, type IconName } from '@pd/machines';
 import { useAgentContext, useSettingsContext } from '../context/AppContext';
-import { canHost } from '../lib/platform';
+import { MAC_BUTTONS, useMacButtons } from '../components/macButtons';
+import { canHost, isMac } from '../lib/platform';
 import { AccessSettings } from '../settings/AccessSettings';
 import { AccountSettings } from '../settings/AccountSettings';
 import { AdvancedSettings } from '../settings/AdvancedSettings';
@@ -29,6 +30,8 @@ export function SettingsScreen({ onBack, onSignIn, initialPage = 'general' }: Pr
   const { status, refresh } = useAgentContext();
   const { t } = useTranslation(['settings', 'common']);
   useSettingsStyles();
+  const macButtons = useMacButtons();
+  const drag = isMac ? { 'data-tauri-drag-region': true } : undefined;
 
   if (!loaded) return null;
   const props = { settings, updateSetting, status };
@@ -63,10 +66,10 @@ export function SettingsScreen({ onBack, onSignIn, initialPage = 'general' }: Pr
         if (e.key === 'Escape' && here && !e.defaultPrevented) onBack();
       }}
     >
-      <header data-pd-settings-top>
-        <div>
+      <header data-pd-settings-top {...drag}>
+        <div {...drag} style={macButtons ? { paddingLeft: MAC_BUTTONS - 12 } : undefined}>
           <Button variant="icon" onClick={onBack} title={t('common:back')} aria-label={t('common:back')}><Icon name="back" /></Button>
-          <h1>{t('settings:title')}</h1>
+          <h1 {...drag}>{t('settings:title')}</h1>
         </div>
         <nav data-pd-settings-tabs aria-label={t('settings:pages')}>
           {PAGES.map(([id, icon]) => (

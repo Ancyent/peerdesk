@@ -81,6 +81,8 @@ export interface AppSettings {
   /// For the sessions opened from here.
   open_sessions_full_screen: boolean;
   play_sound: boolean;
+  /// On a Mac's keyboard.
+  cmd_as_ctrl: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -114,6 +116,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   show_host_bar: true,
   open_sessions_full_screen: false,
   play_sound: true,
+  cmd_as_ctrl: true,
 };
 
 export type SessionState = 'connecting' | 'negotiating' | 'connected' | 'error';

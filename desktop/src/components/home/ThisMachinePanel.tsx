@@ -7,6 +7,7 @@ import { useAgentContext, useSettingsContext } from '../../context/AppContext';
 import { useConfirmPasswordReset } from '../../settings/OwnPassword';
 import { formatPeerId } from '@pd/viewer';
 import type { AppSettings } from '../../types';
+import type { MacPermissions } from '../../host/macPermissions';
 import { endVisitorSession, formatDuration, useNow, type Visitor } from '../../host/visitor';
 import { CopyButton } from '../CopyButton';
 import { Icon } from '@pd/machines';
@@ -24,6 +25,8 @@ interface Props {
   serverReachable: boolean | null;
   /** Who is connected here now. */
   visitor: Visitor | null;
+  /** What macOS allows; null on other systems. */
+  mac?: MacPermissions | null;
   /** The main area shows the details of this panel. */
   open: boolean;
   onDetails: () => void;
@@ -52,7 +55,7 @@ function ServerLine({ tone, children }: { tone: Tone; children: ReactNode }) {
 
 /** Everything someone else needs to reach this machine, and whether they can:
  *  ID, password, access level and the state of the server connection. */
-export function ThisMachinePanel({ serverReachable, visitor, open, onDetails }: Props) {
+export function ThisMachinePanel({ serverReachable, visitor, mac = null, open, onDetails }: Props) {
   const { t } = useTranslation(['home', 'notify']);
   const { notify } = useNotify();
   const accessId = useId();
@@ -72,6 +75,10 @@ export function ThisMachinePanel({ serverReachable, visitor, open, onDetails }: 
   const managed = status.managed_by_service;
   const password = fresh ?? status.password;
   const accessOff = !managed && settings.access_mode === 'no_incoming';
+
+  // What is set here is not what they get while macOS says otherwise.
+  const held = managed || accessOff || !mac ? null
+    : !mac.screen ? t('home:mac.cannotSee') : !mac.control && settings.access_mode === 'full' ? t('home:mac.onlyWatch') : null;
 
   const toggleShown = () => {
     setShown(!shown);
@@ -226,6 +233,12 @@ export function ThisMachinePanel({ serverReachable, visitor, open, onDetails }: 
             <option value="no_incoming">{t('home:access.none')}</option>
           </select>
         </div>
+      )}
+
+      {held && (
+        <button type="button" data-pd-held onClick={onDetails}>
+          <Icon name="alert" size={16} /><span>{held}</span>
+        </button>
       )}
 
       {live}

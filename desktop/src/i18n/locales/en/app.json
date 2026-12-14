@@ -32,5 +32,27 @@
     "failed": "The update could not be installed. Nothing changed.",
     "downloading": "Downloading… {{percent}}%",
     "installing": "Installing. The app opens again by itself."
+  },
+  "menu": {
+    "about": "About {{name}}",
+    "settings": "Settings…",
+    "services": "Services",
+    "hide": "Hide {{name}}",
+    "hideOthers": "Hide Others",
+    "showAll": "Show All",
+    "quit": "Quit {{name}}",
+    "edit": "Edit",
+    "undo": "Undo",
+    "redo": "Redo",
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "selectAll": "Select All",
+    "window": "Window",
+    "open": "Open {{name}}",
+    "minimize": "Minimize",
+    "zoom": "Zoom",
+    "fullScreen": "Full Screen",
+    "close": "Close Window"
   }
 }

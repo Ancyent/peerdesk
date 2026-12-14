@@ -1,0 +1,30 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "PeerDesk",
+        "width": 1000,
+        "height": 700,
+        "minWidth": 800,
+        "minHeight": 600,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 18, "y": 24 },
+        "backgroundThrottling": "disabled",
+        "visible": false
+      }
+    ],
+    "trayIcon": {
+      "iconPath": "icons/menubar.png",
+      "iconAsTemplate": true,
+      "showMenuOnLeftClick": true
+    }
+  },
+  "bundle": {
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    }
+  }
+}

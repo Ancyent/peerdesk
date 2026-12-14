@@ -32,5 +32,27 @@
     "failed": "Actualizarea nu s-a putut instala. Nu s-a schimbat nimic.",
     "downloading": "Se descarcă… {{percent}}%",
     "installing": "Se instalează. Aplicația se redeschide singură."
+  },
+  "menu": {
+    "about": "Despre {{name}}",
+    "settings": "Setări…",
+    "services": "Servicii",
+    "hide": "Ascunde {{name}}",
+    "hideOthers": "Ascunde celelalte",
+    "showAll": "Arată tot",
+    "quit": "Ieșire din {{name}}",
+    "edit": "Editare",
+    "undo": "Anulează",
+    "redo": "Refă",
+    "cut": "Decupează",
+    "copy": "Copiază",
+    "paste": "Lipește",
+    "selectAll": "Selectează tot",
+    "window": "Fereastră",
+    "open": "Deschide {{name}}",
+    "minimize": "Minimizează",
+    "zoom": "Mărește",
+    "fullScreen": "Ecran complet",
+    "close": "Închide fereastra"
   }
 }

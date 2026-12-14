@@ -19,12 +19,14 @@ import { useConnectGate } from './auth/useConnectGate';
 import { createOsNotifier } from './lib/osNotify';
 import { addRecent, getRecents } from './lib/recents';
 import { desktopClipboard } from './lib/desktopClipboard';
-import { canHost } from './lib/platform';
+import { canHost, isMac } from './lib/platform';
 import { useBack } from './phone/back';
 import { PhoneHome } from './phone/PhoneHome';
 import { phoneShell } from './phone/shell';
 import { usePhoneStyles } from './phone/styles';
 import { endVisitorSession, pauseVisitor, useVisitor } from './host/visitor';
+import { useAppMenu } from './host/appMenu';
+import { FirstScreen, firstTime } from './screens/FirstScreen';
 import { trayItems, useTrayMenu } from './host/trayMenu';
 import { openSessionWindow, useServeSessions } from './sessions/bridge';
 import { sessionPrefs } from './sessions/prefs';
@@ -48,6 +50,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
   const [settingsPage, setSettingsPage] = useState<SettingsPage>('general');
   // Sign-in asked for from the menu, with no connection waiting behind it.
   const [signInOpen, setSignInOpen] = useState(false);
+  const [first, setFirst] = useState(firstTime);
   const { t, i18n } = useTranslation(['app', 'home', 'notify']);
   const { notify } = useNotify();
   const { status, start } = useAgentContext();
@@ -95,6 +98,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     useConnectGate(user, signIn, openSession);
 
   const openSettings = (page: SettingsPage) => {
+    setFirst(false);
     setSettingsPage(page);
     setShown('settings');
   };
@@ -123,6 +127,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     report: async (id, state) => handleStateChange(id, state),
   }, handleCloseSession);
 
+  useAppMenu();
   const hostFailed = (e: unknown) => notify.error(t('notify:endSessionFailed'), { detail: String(e) });
   useTrayMenu(
     trayItems({
@@ -236,17 +241,17 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     <div style={{ fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', background: 'var(--bg-base)', height: '100%', display: 'flex', flexDirection: 'column', color: 'var(--text-1)', overflow: 'hidden' }}>
       <ApprovalDialog />
       <UpdateDialog />
-      <TitleBar />
+      {!isMac && <TitleBar />}
 
       {/* Content area */}
-      <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
+      {first ? <FirstScreen onDone={() => setFirst(false)} /> : <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
         <div style={{ display: shown === 'home' ? 'flex' : 'none', height: '100%', flexDirection: 'column' }}>
           <HomeScreen visitor={visitor} onConnect={handleConnect} onSignIn={() => setSignInOpen(true)} onSettings={openSettings} />
         </div>
         {shown === 'settings' && (
           <SettingsScreen initialPage={settingsPage} onBack={() => setShown('home')} onSignIn={() => setSignInOpen(true)} />
         )}
-      </div>
+      </div>}
 
       {signInDialog}
     </div>
