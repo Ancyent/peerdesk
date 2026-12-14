@@ -224,8 +224,7 @@ fn send_pressed(
 ) -> Result<()> {
     match p {
         keymap::Pressed::Packet(c) => {
-            send_unicode_packet(c, dir == Release);
-            Ok(())
+            send_unicode_packet(enigo, c, dir == Release)
         }
         keymap::Pressed::Key(k) => enigo.key(k, dir).map_err(|e| anyhow::anyhow!("{e:?}")),
     }
@@ -248,7 +247,7 @@ fn wants_unicode_packet(c: char) -> bool {
 }
 
 #[cfg(all(feature = "gui-capture", windows))]
-fn send_unicode_packet(c: char, key_up: bool) {
+fn send_unicode_packet(_: &mut Enigo, c: char, key_up: bool) -> Result<()> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     };
@@ -271,15 +270,34 @@ fn send_unicode_packet(c: char, key_up: bool) {
             std::io::Error::last_os_error()
         );
     }
+    Ok(())
 }
 
-#[cfg(all(feature = "gui-capture", not(windows)))]
+/// Always, on a Mac: to find a character's key enigo asks the keyboard layout,
+/// which macOS answers on the main thread only and kills the app elsewhere.
+#[cfg(all(feature = "gui-capture", target_os = "macos"))]
+fn wants_unicode_packet(_c: char) -> bool {
+    true
+}
+
+/// The character as text: one event says it all, so letting go says nothing.
+#[cfg(all(feature = "gui-capture", target_os = "macos"))]
+fn send_unicode_packet(enigo: &mut Enigo, c: char, key_up: bool) -> Result<()> {
+    if key_up {
+        return Ok(());
+    }
+    enigo.text(&c.to_string()).map_err(|e| anyhow::anyhow!("{e:?}"))
+}
+
+#[cfg(all(feature = "gui-capture", not(any(windows, target_os = "macos"))))]
 fn wants_unicode_packet(_c: char) -> bool {
     false
 }
 
-#[cfg(all(feature = "gui-capture", not(windows)))]
-fn send_unicode_packet(_c: char, _key_up: bool) {}
+#[cfg(all(feature = "gui-capture", not(any(windows, target_os = "macos"))))]
+fn send_unicode_packet(_: &mut Enigo, _c: char, _key_up: bool) -> Result<()> {
+    Ok(())
+}
 
 /// Headless build: no input injection (no enigo/X11). Drains the channel so the
 /// sender never errors; the symbol exists only so the GUI-mode call site in

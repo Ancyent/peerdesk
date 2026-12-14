@@ -15,6 +15,7 @@ pub mod input;
 pub mod permissions;
 pub mod logging;
 pub mod machine;
+pub mod macos;
 pub mod mode;
 pub mod password;
 pub mod quality;
@@ -209,6 +210,7 @@ fn capabilities(
         clipboard: permissions.clipboard,
         audio: permissions.audio,
         ctrl_alt_del,
+        os: Some(std::env::consts::OS.to_string()),
     }
 }
 
@@ -297,6 +299,7 @@ fn session_grant(
 /// session (headless host, or the headless build) has no display to own one.
 /// Host audio likewise belongs to a GUI session, and only to a build that can
 /// capture it (`audio::SUPPORTED`: Linux and Windows with `gui-capture`).
+/// The mouse and keyboard need macOS to allow them (`macos::can_control`).
 /// Narrowing here — once, before anything is announced or wired — keeps the
 /// announcement, the audio track, the data-channel gate and the workers in
 /// agreement.
@@ -304,20 +307,22 @@ fn session_permissions(
     session_mode: crate::mode::SessionMode,
     host: crate::permissions::Permissions,
 ) -> crate::permissions::Permissions {
-    narrow_permissions(session_mode, host, crate::audio::SUPPORTED)
+    narrow_permissions(session_mode, host, crate::audio::SUPPORTED, crate::macos::can_control())
 }
 
-/// [`session_permissions`] with the build's audio support as a parameter, so
-/// both answers are testable on any build.
+/// [`session_permissions`] with the answers of the build and of the system as
+/// parameters, so all of them are testable on any build.
 fn narrow_permissions(
     session_mode: crate::mode::SessionMode,
     host: crate::permissions::Permissions,
     audio_supported: bool,
+    can_control: bool,
 ) -> crate::permissions::Permissions {
     let gui = session_mode == crate::mode::SessionMode::Gui;
     crate::permissions::Permissions {
         clipboard: host.clipboard && gui,
         audio: host.audio && gui && audio_supported,
+        input: host.input && can_control,
         ..host
     }
 }
@@ -1390,10 +1395,10 @@ mod announcement_tests {
 
     #[test]
     fn a_gui_session_on_a_capable_build_keeps_the_hosts_audio_permission() {
-        let on = super::narrow_permissions(SessionMode::Gui, all(), true);
+        let on = super::narrow_permissions(SessionMode::Gui, all(), true, true);
         assert!(on.audio);
         assert_eq!(on, all(), "nothing else is narrowed");
-        let off = super::narrow_permissions(SessionMode::Gui, only(true, true, true, true, false), true);
+        let off = super::narrow_permissions(SessionMode::Gui, only(true, true, true, true, false), true, true);
         assert!(!off.audio);
     }
 
@@ -1401,7 +1406,7 @@ mod announcement_tests {
     fn a_terminal_session_never_offers_audio() {
         // No desktop, no speakers to listen to: a terminal host announcing
         // audio would draw a mute button for a track that never comes.
-        let p = super::narrow_permissions(SessionMode::Terminal, all(), true);
+        let p = super::narrow_permissions(SessionMode::Terminal, all(), true, true);
         assert!(!p.audio);
         assert!(!capabilities_in(&session_announcements(SessionMode::Terminal, p, U, true, false)).4);
     }
@@ -1410,9 +1415,26 @@ mod announcement_tests {
     fn a_build_that_cannot_capture_audio_never_offers_it() {
         // macOS, or the headless build: the host may have audio switched on,
         // but there is nothing to capture it with.
-        let p = super::narrow_permissions(SessionMode::Gui, all(), false);
+        let p = super::narrow_permissions(SessionMode::Gui, all(), false, true);
         assert!(!p.audio);
         assert!(p.input && p.file_transfer && p.terminal && p.clipboard, "nothing else is narrowed");
+    }
+
+    #[test]
+    fn a_system_that_drops_input_never_offers_it() {
+        // macOS before someone allows Accessibility: the session would look
+        // like full control while nothing typed or clicked arrives.
+        let p = super::narrow_permissions(SessionMode::Gui, all(), true, false);
+        assert!(!p.input);
+        assert!(p.file_transfer && p.terminal && p.clipboard && p.audio, "nothing else is narrowed");
+        assert!(!capabilities_in(&session_announcements(SessionMode::Gui, p, U, true, false)).0);
+    }
+
+    #[test]
+    fn the_viewer_is_told_which_system_this_is() {
+        // It decides which keys a Mac's Command stands for.
+        let msgs = session_announcements(SessionMode::Gui, all(), U, true, false);
+        assert!(matches!(&msgs[1], SignalingMessage::Capabilities { os: Some(os), .. } if os == std::env::consts::OS));
     }
 
     #[test]
@@ -1427,7 +1449,7 @@ mod announcement_tests {
         let profiles = crate::permissions::Profiles::default();
         for password in [PasswordKind::Generated, PasswordKind::Permanent] {
             let (profile, granted) = session_grant(&profiles, password);
-            let narrowed = super::narrow_permissions(SessionMode::Gui, granted, true);
+            let narrowed = super::narrow_permissions(SessionMode::Gui, granted, true, true);
             let msgs = session_announcements(SessionMode::Gui, narrowed, profile, true, false);
             assert!(!capabilities_in(&msgs).4, "{password:?} announced audio by default");
         }

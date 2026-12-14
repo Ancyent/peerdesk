@@ -1286,6 +1286,7 @@ mod tests {
                 clipboard: false,
                 audio: false,
                 ctrl_alt_del: false,
+                os: None,
             },
         ));
         // Connected is reported on its own, a moment around the channel opening.

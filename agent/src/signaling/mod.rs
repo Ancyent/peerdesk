@@ -95,6 +95,10 @@ pub enum SignalingMessage {
         audio: bool,
         #[serde(default)]
         ctrl_alt_del: bool,
+        /// The system here, as `std::env::consts::OS` names it. A viewer on a
+        /// Mac sends other keys to another Mac. Absent: an older agent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        os: Option<String>,
     },
     /// Someone at this machine ended the session, or (`idle`) the machine did
     /// because nothing was done in it. The viewer must not come back by
@@ -314,6 +318,7 @@ mod tests {
             clipboard: false,
             audio: false,
             ctrl_alt_del: true,
+            os: None,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["type"], "capabilities");
@@ -324,6 +329,7 @@ mod tests {
         assert_eq!(v["clipboard"], false);
         assert_eq!(v["audio"], false);
         assert_eq!(v["ctrl_alt_del"], true);
+        assert!(v.get("os").is_none(), "unknown is left out, not null");
     }
 
     #[test]
@@ -336,6 +342,7 @@ mod tests {
             clipboard: false,
             audio: true,
             ctrl_alt_del: true,
+            os: None,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["audio"], true);
@@ -359,6 +366,7 @@ mod tests {
             clipboard: true,
             audio: false,
             ctrl_alt_del: true,
+            os: None,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["profile"], "unattended");

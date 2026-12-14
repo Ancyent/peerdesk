@@ -568,6 +568,10 @@ pub struct AppSettings {
     pub open_sessions_full_screen: bool,
     #[serde(default = "default_true")]
     pub play_sound: bool,
+    /// Desktop app on a Mac: Command counts as Ctrl on Windows and Linux
+    /// machines.
+    #[serde(default = "default_true")]
+    pub cmd_as_ctrl: bool,
 }
 
 fn default_true() -> bool {
@@ -616,6 +620,7 @@ impl Default for AppSettings {
             show_host_bar: true,
             open_sessions_full_screen: false,
             play_sound: true,
+            cmd_as_ctrl: true,
         }
     }
 }
