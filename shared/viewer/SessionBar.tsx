@@ -38,6 +38,9 @@ export interface SessionBarProps {
   canInput?: boolean;
   watchOnly: boolean;
   onWatchOnly: (on: boolean) => void;
+  /** This viewer has a pointer of its own. Given only where it can. */
+  ownPointer?: boolean;
+  onOwnPointer?: (on: boolean) => void;
   onKeys: (combo: KeyCombo) => void;
   /** Same reading as `canInput`. Windows brings up its security screen only for
    *  the PeerDesk service, not for the app someone runs there. */
@@ -355,7 +358,7 @@ export function PictureSettings({ t, quality, onQuality, stats, showCursor, onSh
   );
 }
 
-export function KeysSettings({ t, onKeys, canCtrlAltDel, toMac = false, cmdAsCtrl = true, onCmdAsCtrl, watchOnly, onWatchOnly, onSent, watchNote }: SessionBarProps & {
+export function KeysSettings({ t, onKeys, canCtrlAltDel, toMac = false, cmdAsCtrl = true, onCmdAsCtrl, ownPointer = false, onOwnPointer, watchOnly, onWatchOnly, onSent, watchNote }: SessionBarProps & {
   onSent: () => void; watchNote?: string;
 }) {
   const note = useId();
@@ -378,6 +381,9 @@ export function KeysSettings({ t, onKeys, canCtrlAltDel, toMac = false, cmdAsCtr
       {/* Between two Macs Command is always Command. */}
       {onCmdAsCtrl && !toMac && (
         <Switch label={t('viewer:keys.cmdAsCtrl')} note={t('viewer:keys.cmdAsCtrlNote')} on={cmdAsCtrl} disabled={watchOnly} onChange={onCmdAsCtrl} />
+      )}
+      {onOwnPointer && (
+        <Switch label={t('viewer:keys.ownPointer')} note={t('viewer:keys.ownPointerNote')} on={ownPointer} disabled={watchOnly} onChange={onOwnPointer} />
       )}
       <Switch label={t('viewer:keys.watchOnly')} note={watchNote ?? t('viewer:keys.watchOnlyNote')} on={watchOnly} onChange={onWatchOnly} />
     </>

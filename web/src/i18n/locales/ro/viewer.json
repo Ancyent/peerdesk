@@ -98,6 +98,8 @@
     "forceQuit": "Trimite ⌥ + ⌘ + Esc",
     "cmdAsCtrl": "Folosește ⌘ ca Ctrl",
     "cmdAsCtrlNote": "⌘C și ⌘V copiază și lipesc și acolo.",
+    "ownPointer": "Cursoare separate",
+    "ownPointerNote": "Al lor rămâne pe loc. Vine la al tău doar pentru clic, tras sau derulare, ori când stai pe loc două secunde.",
     "watchOnly": "Doar privește",
     "watchOnlyNote": "Mouse-ul și tastatura rămân pe acest computer."
   },

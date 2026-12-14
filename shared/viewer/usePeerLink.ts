@@ -163,12 +163,14 @@ export function usePeerLink(options: PeerLinkOptions) {
     return true;
   }, []);
 
-  const setQuality = useCallback((q: QualitySettings) => {
+  const tellHost = useCallback((what: object) => {
     const ch = linkRef.current?.control;
-    const msg = JSON.stringify({ type: 'set_quality', ...q });
+    const msg = JSON.stringify(what);
     if (ch?.readyState === 'open') ch.send(msg);
     else ch?.addEventListener('open', () => ch.send(msg), { once: true });
   }, []);
+  const setQuality = useCallback((q: QualitySettings) => tellHost({ type: 'set_quality', ...q }), [tellHost]);
+  const setOwnPointer = useCallback((on: boolean) => tellHost({ type: 'own_pointer', on }), [tellHost]);
 
   const getPc = useCallback(() => linkRef.current?.pc ?? null, []);
   const getFtChannel = useCallback(() => linkRef.current?.files ?? null, []);
@@ -176,6 +178,6 @@ export function usePeerLink(options: PeerLinkOptions) {
 
   return {
     startOffer, close, disconnect, handleAnswer, handleIceCandidate, stream, audioStream, cursor,
-    sendInput, sendClipboard, setQuality, getPc, getFtChannel, getTerminalChannel,
+    sendInput, sendClipboard, setQuality, setOwnPointer, getPc, getFtChannel, getTerminalChannel,
   };
 }

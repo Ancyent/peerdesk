@@ -1,10 +1,12 @@
 pub mod keymap;
 pub mod mouse;
+pub mod own_pointer;
 
 use anyhow::Result;
+#[cfg(all(feature = "gui-capture", not(windows)))]
+use enigo::Coordinate;
 #[cfg(feature = "gui-capture")]
 use enigo::{
-    Coordinate,
     Direction::{Press, Release},
     Enigo, Keyboard, Mouse, Settings,
 };
@@ -28,6 +30,13 @@ pub enum InputEvent {
         code: String,
     },
     Scroll { delta_x: i32, delta_y: i32 },
+    /// The viewer's pointer is no longer over the picture. Only from a viewer
+    /// with a pointer of its own.
+    PointerLeft,
+    /// Whether the viewer has a pointer of its own (`own_pointer`). It comes
+    /// over the `control` channel, and as `false` with every new session.
+    #[serde(skip)]
+    OwnPointer(bool),
     /// Sent by the agent itself when the viewer goes away (input channel
     /// closed, connection lost): release every key the session still holds.
     /// The input loop outlives sessions, so it cannot wait for its own end.
@@ -40,6 +49,7 @@ pub async fn run(
     mut rx: Receiver<InputEvent>,
     bounds_rx: tokio::sync::watch::Receiver<crate::display::DisplayBounds>,
     secure_desktop: bool,
+    gate: std::sync::Arc<crate::session_gate::SessionGate>,
 ) -> Result<()> {
     let mut enigo = Enigo::new(&Settings::default())?;
     let mut held_mods: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -48,7 +58,16 @@ pub async fn run(
     let mut held: keymap::HeldKeys<enigo::Key> = keymap::HeldKeys::default();
     let mut held_buttons = HeldButtons::default();
     let mut refused = false;
-    while let Some(event) = rx.recv().await {
+    let mut own = own_pointer::OwnPointer::default();
+    loop {
+        let event = tokio::select! {
+            event = rx.recv() => match event {
+                Some(event) => Some(event),
+                None => break,
+            },
+            _ = tokio::time::sleep(own_pointer::TICK), if own.waits() => None,
+        };
+        let now = std::time::Instant::now();
         // Service helper: inject into whichever desktop has the input (the
         // lock, sign-in and UAC screens are on Winlogon).
         if secure_desktop {
@@ -56,25 +75,48 @@ pub async fn run(
                 tracing::info!("input: input desktop is now {name}");
             }
         }
+        // With every event too: a mouse that keeps moving leaves no pause.
+        if own.waits() {
+            own.tick(now, &mut Pointer(&mut enigo));
+        }
+        let Some(event) = event else { continue };
         let done = match event {
+            InputEvent::MouseMove { x, y } if own.is_on() => {
+                let b = *bounds_rx.borrow();
+                own.moved(mouse::target_pixel(b.ox, b.oy, b.w, b.h, x, y), now, &mut Pointer(&mut enigo));
+                Ok(())
+            }
+            InputEvent::PointerLeft => {
+                own.left(&mut Pointer(&mut enigo));
+                Ok(())
+            }
+            InputEvent::OwnPointer(on) => {
+                own.set(on, &mut Pointer(&mut enigo));
+                Ok(())
+            }
             InputEvent::MouseMove { x, y } => {
                 let b = *bounds_rx.borrow();
+                let (px, py) = mouse::target_pixel(b.ox, b.oy, b.w, b.h, x, y);
                 #[cfg(windows)]
                 {
-                    mouse::move_abs(b.ox, b.oy, b.w, b.h, x, y);
+                    mouse::move_to(px, py);
                     Ok::<(), anyhow::Error>(())
                 }
                 #[cfg(not(windows))]
                 {
-                    let (px, py) = mouse::target_pixel(b.ox, b.oy, b.w, b.h, x, y);
                     enigo
                         .move_mouse(px, py, Coordinate::Abs)
                         .map_err(|e| anyhow::anyhow!("{e:?}"))
                 }
             }
+            // It would land wherever the person here has theirs.
+            InputEvent::MouseDown { .. } | InputEvent::Scroll { .. } if own.is_on() && own.spot().is_none() => Ok(()),
             // Browser MouseEvent.button is the W3C standard: 0=left, 1=middle, 2=right.
             InputEvent::MouseDown { button } => match enigo_button(button) {
                 Some(b) => {
+                    if own.is_on() {
+                        own.take(&mut Pointer(&mut enigo));
+                    }
                     held_buttons.press(button);
                     enigo.button(b, Press).map_err(|e| anyhow::anyhow!("{e:?}"))
                 }
@@ -83,7 +125,11 @@ pub async fn run(
             InputEvent::MouseUp { button } => match enigo_button(button) {
                 Some(b) => {
                     held_buttons.release(button);
-                    enigo.button(b, Release).map_err(|e| anyhow::anyhow!("{e:?}"))
+                    let up = enigo.button(b, Release).map_err(|e| anyhow::anyhow!("{e:?}"));
+                    if held_buttons.is_empty() {
+                        own.done(now);
+                    }
+                    up
                 }
                 None => Ok(()),
             },
@@ -139,21 +185,31 @@ pub async fn run(
                 res
             }
             InputEvent::Scroll { delta_x, delta_y } => {
+                if own.is_on() {
+                    own.take(&mut Pointer(&mut enigo));
+                }
                 if delta_x != 0 {
                     let _ = enigo
                         .scroll(delta_x, enigo::Axis::Horizontal)
                         .map_err(|e| anyhow::anyhow!("{e:?}"));
                 }
-                enigo
+                let turned = enigo
                     .scroll(delta_y, enigo::Axis::Vertical)
-                    .map_err(|e| anyhow::anyhow!("{e:?}"))
+                    .map_err(|e| anyhow::anyhow!("{e:?}"));
+                if held_buttons.is_empty() {
+                    own.done(now);
+                }
+                turned
             }
             InputEvent::ReleaseAll => {
                 release_all(&mut enigo, &mut held, &mut held_buttons);
                 held_mods.clear();
+                // The session may go on: the choice stays.
+                own.set(own.is_on(), &mut Pointer(&mut enigo));
                 Ok(())
             }
         };
+        gate.show_pointer(own.spot());
         // Once: a system that refuses one event mostly refuses them all.
         if let Err(e) = done {
             if !std::mem::replace(&mut refused, true) {
@@ -164,7 +220,47 @@ pub async fn run(
     // Input stopped (the agent is shutting down): release whatever is still held so no
     // key or button stays down on the host.
     release_all(&mut enigo, &mut held, &mut held_buttons);
+    own.give_back(&mut Pointer(&mut enigo));
+    gate.show_pointer(None);
     Ok(())
+}
+
+#[cfg(feature = "gui-capture")]
+struct Pointer<'a>(&'a mut Enigo);
+
+#[cfg(feature = "gui-capture")]
+impl own_pointer::Hand for Pointer<'_> {
+    fn at(&self) -> Option<own_pointer::Point> {
+        self.0.location().ok()
+    }
+
+    fn go(&mut self, to: own_pointer::Point) {
+        #[cfg(windows)]
+        mouse::move_to(to.0, to.1);
+        #[cfg(not(windows))]
+        let _ = self.0.move_mouse(to.0, to.1, Coordinate::Abs);
+        // A click lands where the system says the pointer is, and it says so a
+        // moment after the move.
+        for _ in 0..20 {
+            match self.at() {
+                Some(at) if (at.0 - to.0).abs() > 1 || (at.1 - to.1).abs() > 1 => {
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                _ => return,
+            }
+        }
+    }
+
+    fn put_back(&mut self, to: own_pointer::Point) {
+        // To the pixel: `move_to` rounds, and it would creep away click by click.
+        #[cfg(windows)]
+        // SAFETY: two numbers.
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos(to.0, to.1);
+        }
+        #[cfg(not(windows))]
+        let _ = self.0.move_mouse(to.0, to.1, Coordinate::Abs);
+    }
 }
 
 /// Releases every key and mouse button this input path still holds.
@@ -213,6 +309,10 @@ impl HeldButtons {
 
     pub fn release(&mut self, button: u8) {
         self.0 &= !Self::bit(button);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0 == 0
     }
 
     /// Takes every held button (ascending), for releasing them all.
@@ -314,6 +414,7 @@ pub async fn run(
     mut rx: Receiver<InputEvent>,
     _bounds_rx: tokio::sync::watch::Receiver<crate::display::DisplayBounds>,
     _secure_desktop: bool,
+    _gate: std::sync::Arc<crate::session_gate::SessionGate>,
 ) -> Result<()> {
     while rx.recv().await.is_some() {}
     Ok(())
@@ -333,6 +434,7 @@ mod tests {
     #[test]
     fn viewers_cannot_send_release_all() {
         assert!(serde_json::from_str::<InputEvent>(r#"{"type":"release_all"}"#).is_err());
+        assert!(matches!(serde_json::from_str(r#"{"type":"pointer_left"}"#), Ok(InputEvent::PointerLeft)));
     }
 
     #[test]

@@ -218,6 +218,7 @@ fn capabilities(
         clipboard: permissions.clipboard,
         audio: permissions.audio,
         ctrl_alt_del,
+        own_pointer: permissions.input,
         os: Some(std::env::consts::OS.to_string()),
     }
 }
@@ -824,12 +825,13 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
         // Whether a session may use it is decided per session (`permissions.input`):
         // the setting can change while this runs.
         let input_secure = capture_secure_desktop;
+        let input_gate = std::sync::Arc::clone(&agent_cfg.sessions);
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .expect("input runtime");
-            if let Err(e) = rt.block_on(input::run(input_rx, bounds_rx, input_secure)) {
+            if let Err(e) = rt.block_on(input::run(input_rx, bounds_rx, input_secure, input_gate)) {
                 tracing::warn!("Input error: {}", e);
             }
         });
@@ -1111,6 +1113,10 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     let _ = to_sig_tx
                         .send(signaling::SignalingMessage::DisplayList { displays })
                         .await;
+                }
+                // This viewer says for itself whether it has a pointer of its own.
+                if session_mode == crate::mode::SessionMode::Gui {
+                    let _ = input_tx.try_send(input::InputEvent::OwnPointer(false));
                 }
                 // Tear down any previous session so a reconnecting viewer doesn't
                 // land on a stale PeerConnection (whose DTLS can't renegotiate).

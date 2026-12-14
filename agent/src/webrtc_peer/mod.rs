@@ -381,23 +381,19 @@ impl PeerConnection {
                         }));
                         dc.on_message(Box::new(move |msg| {
                             let qtx = qtx.clone();
+                            let input_tx = input_tx.clone();
                             let data = msg.data.to_vec();
                             Box::pin(async move {
-                                if let Ok(text) = std::str::from_utf8(&data) {
-                                    if let Ok(crate::quality::ControlMessage::SetQuality {
-                                        bitrate_kbps,
-                                        fps,
-                                        max_height,
-                                    }) = serde_json::from_str(text)
-                                    {
-                                        let q = crate::quality::QualitySettings {
-                                            bitrate_kbps,
-                                            fps,
-                                            max_height,
-                                        }
-                                        .clamped();
-                                        let _ = qtx.send(q);
+                                use crate::quality::{ControlMessage, QualitySettings};
+                                match serde_json::from_slice(&data) {
+                                    Ok(ControlMessage::SetQuality { bitrate_kbps, fps, max_height }) => {
+                                        let q = QualitySettings { bitrate_kbps, fps, max_height };
+                                        let _ = qtx.send(q.clamped());
                                     }
+                                    Ok(ControlMessage::OwnPointer { on }) if perms_dc.input => {
+                                        let _ = input_tx.send(InputEvent::OwnPointer(on)).await;
+                                    }
+                                    _ => {}
                                 }
                             })
                         }));
@@ -1327,6 +1323,7 @@ mod tests {
                 clipboard: false,
                 audio: false,
                 ctrl_alt_del: false,
+                own_pointer: false,
                 os: None,
             },
         ));

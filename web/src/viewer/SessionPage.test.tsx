@@ -14,6 +14,7 @@ const wire = vi.hoisted(() => ({
   onMessage: (() => {}) as (m: unknown) => void,
   onLink: (() => {}) as (e: 'up' | 'lost') => void,
   sendInput: vi.fn(),
+  setOwnPointer: vi.fn(),
 }));
 vi.mock('../../../shared/viewer/useSignaling', () => ({
   useSignaling: (_url: string, onMessage: (m: unknown) => void) => {
@@ -27,7 +28,7 @@ vi.mock('../../../shared/viewer/usePeerLink', () => ({
     const none = () => {};
     return {
       startOffer: async () => {}, close: none, disconnect: none, handleAnswer: async () => {}, handleIceCandidate: async () => {},
-      stream: null, audioStream: null, cursor: null, sendInput: wire.sendInput, sendClipboard: () => true, setQuality: none,
+      stream: null, audioStream: null, cursor: null, sendInput: wire.sendInput, sendClipboard: () => true, setQuality: none, setOwnPointer: wire.setOwnPointer,
       getPc: () => null, getFtChannel: () => null, getTerminalChannel: () => null,
     };
   },
@@ -56,7 +57,8 @@ const joins = () => wire.sent.filter(m => m.type === 'join');
 beforeEach(async () => {
   await i18n.changeLanguage('en');
   wire.sent = [];
-  wire.sendInput.mockReset(); onClose.mockReset(); auth.setSessionActive.mockReset();
+  localStorage.clear();
+  wire.setOwnPointer.mockReset(); wire.sendInput.mockReset(); onClose.mockReset(); auth.setSessionActive.mockReset();
   vi.spyOn(api.connect, 'ticket').mockResolvedValue({ ticket: 'v1.p.s' } as never);
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -119,6 +121,41 @@ describe('SessionPage', () => {
     expect(wire.sendInput).not.toHaveBeenCalled();
     act(() => { named('Disconnect').click(); });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('keeps the pointers apart where the host can, also the next time', async () => {
+    const open = async (own_pointer?: boolean) => {
+      await mount();
+      fill(password(), 'pw'); await submit();
+      await say({ type: 'joined' });
+      await say({ type: 'capabilities', input: true, file_transfer: true, terminal: true, own_pointer });
+      await act(async () => { wire.onLink('up'); });
+      act(() => named('Keys').click());
+    };
+    const surface = () => host.querySelector<HTMLElement>('[data-testid="viewer-stage"] [tabindex="0"]')!;
+    const leave = () => act(() => { surface().dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
+    await open();
+    expect(named('Keep our mouse pointers apart')).toBeUndefined();
+    expect(wire.setOwnPointer).not.toHaveBeenCalled();
+    await say({ type: 'capabilities', input: true, file_transfer: true, terminal: true, own_pointer: true });
+    expect(wire.setOwnPointer).toHaveBeenLastCalledWith(false);
+    leave();
+    expect(wire.sendInput).not.toHaveBeenCalled();
+    act(() => named('Keep our mouse pointers apart').click());
+    expect(wire.setOwnPointer).toHaveBeenLastCalledWith(true);
+    leave();
+    expect(wire.sendInput).toHaveBeenLastCalledWith({ type: 'pointer_left' });
+
+    // A connection that came back starts without one at the host.
+    wire.setOwnPointer.mockReset();
+    await act(async () => { wire.onLink('lost'); });
+    await act(async () => { wire.onLink('up'); });
+    expect(wire.setOwnPointer).toHaveBeenCalledWith(true);
+
+    act(() => root.unmount());
+    root = createRoot(host);
+    await open(true);
+    expect(named('Keep our mouse pointers apart').getAttribute('aria-checked')).toBe('true');
   });
 
   it('explains a machine without a screen whose terminal is turned off', async () => {

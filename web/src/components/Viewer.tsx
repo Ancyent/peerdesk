@@ -1,5 +1,5 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
-import { normToPx, useLastPicture, useRemoteKeys, useWheel } from '@pd/viewer';
+import { RemotePointer, normToPx, useLastPicture, useRemoteKeys, useWheel } from '@pd/viewer';
 
 interface Props {
   stream: MediaStream | null;
@@ -15,6 +15,10 @@ interface Props {
   cmdAsCtrl?: boolean;
   onScroll: (dx: number, dy: number) => void;
   cursor?: { x: number; y: number } | null;
+  /** This computer's pointer does not move the remote one. */
+  ownPointer?: boolean;
+  /** It went off the picture. */
+  onMouseAway?: () => void;
   /** Clipboard sync: run before a paste shortcut is forwarded, so the local
    *  clipboard reaches the host before the keystroke that pastes it. */
   onBeforePaste?: () => Promise<void>;
@@ -32,7 +36,7 @@ export interface ViewerHandle {
 }
 
 export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
-  { stream, connected, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, toMac = false, cmdAsCtrl = true, onScroll, cursor, onBeforePaste, onUserGesture },
+  { stream, connected, isViewOnly = false, onMouseMove, onMouseDown, onMouseUp, onKeyDown, onKeyUp, toMac = false, cmdAsCtrl = true, onScroll, cursor, ownPointer = false, onMouseAway, onBeforePaste, onUserGesture },
   ref
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -86,9 +90,11 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
       <div ref={wrapRef} style={{ position: 'relative', width: '100%', height: '100%' }}>
         <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', display: 'block', objectFit: 'contain', background: '#000' }} />
         {last.picture}
-        {/* This computer's pointer hides only when the remote one is drawn. */}
-        <div ref={surfaceRef} tabIndex={0} style={{ position: 'absolute', inset: 0, outline: 'none', cursor: isViewOnly || !cursor ? 'default' : 'none' }}
-          onMouseMove={e => { if (isViewOnly) return; const p = relPos(e); if (p.inBounds) onMouseMove(p.x, p.y); }}
+        {/* This computer's pointer hides only when the remote one is drawn
+            in its place. */}
+        <div ref={surfaceRef} tabIndex={0} style={{ position: 'absolute', inset: 0, outline: 'none', cursor: isViewOnly || ownPointer || !cursor ? 'default' : 'none' }}
+          onMouseMove={e => { if (isViewOnly) return; const p = relPos(e); if (p.inBounds) onMouseMove(p.x, p.y); else onMouseAway?.(); }}
+          onMouseLeave={() => { if (!isViewOnly) onMouseAway?.(); }}
           onMouseDown={e => { onUserGesture?.(); if (isViewOnly) return; e.preventDefault(); const p = relPos(e); if (p.inBounds) onMouseDown(e.button); }}
           // Letting go counts wherever it happens, or the button stays held there.
           onPointerDown={e => { if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture?.(e.pointerId); }}
@@ -104,13 +110,7 @@ export const Viewer = forwardRef<ViewerHandle, Props>(function Viewer(
           const p = normToPx(cursor.x, cursor.y, { width: r.width, height: r.height },
             videoRef.current.videoWidth, videoRef.current.videoHeight);
           if (!p) return null;
-          return (
-            <svg width="20" height="20" viewBox="0 0 24 24" style={{ position: 'absolute',
-              left: p.left, top: p.top, pointerEvents: 'none', zIndex: 6,
-              filter: 'drop-shadow(0 1px 1px rgba(0,0,0,0.7))' }}>
-              <path d="M3 2 L3 20 L8 15 L11 21 L14 20 L11 14 L18 14 Z" fill="#fff" stroke="#000" strokeWidth="1.5" />
-            </svg>
-          );
+          return <RemotePointer left={p.left} top={p.top} theirs={ownPointer && !isViewOnly} />;
         })()}
       </div>
     </div>

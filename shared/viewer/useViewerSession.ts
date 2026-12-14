@@ -27,12 +27,14 @@ export type ViewerMessage =
   | { type: 'session_mode'; mode: 'gui' | 'terminal' }
   // `clipboard` and `audio` are absent from agents older than those features,
   // which never had them: absence means no, unlike for the other three.
-  | { type: 'capabilities'; input: boolean; file_transfer: boolean; terminal: boolean; clipboard?: boolean; audio?: boolean; ctrl_alt_del?: boolean; os?: string };
+  | { type: 'capabilities'; input: boolean; file_transfer: boolean; terminal: boolean; clipboard?: boolean; audio?: boolean; ctrl_alt_del?: boolean; own_pointer?: boolean; os?: string };
 
 export interface Capabilities {
   input: boolean; file_transfer: boolean; terminal: boolean; clipboard: boolean; audio: boolean;
   /** Undefined for an older agent, which never said. */
   ctrlAltDel?: boolean;
+  /** A viewer can have a pointer of its own there. */
+  ownPointer: boolean;
   /** The machine is a Mac. False too for an older agent, which never said. */
   mac: boolean;
 }
@@ -276,7 +278,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
       case 'capabilities':
         setCapabilities({
           input: msg.input, file_transfer: msg.file_transfer, terminal: msg.terminal,
-          clipboard: msg.clipboard === true, audio: msg.audio === true, ctrlAltDel: msg.ctrl_alt_del, mac: msg.os === 'macos',
+          clipboard: msg.clipboard === true, audio: msg.audio === true, ctrlAltDel: msg.ctrl_alt_del, ownPointer: msg.own_pointer === true, mac: msg.os === 'macos',
         });
         break;
       case 'session_mode':

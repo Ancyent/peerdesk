@@ -5,9 +5,9 @@ import { useNotify } from '@pd/ui';
 import { useRemoteAudio } from '@pd/audio';
 import { ClipboardPanel, useClipboardSync } from '@pd/clipboard';
 import {
-  ConnectSheet, FullscreenPill, SessionBar, SessionNotice, StatsOverlay,
+  ConnectSheet, FullscreenPill, RemotePointer, SessionBar, SessionNotice, StatsOverlay,
   formatAgo, formatPeerId, normToPx, pxToNorm, sendKeyCombo, sessionFlexDirection, toToolbarPosition,
-  useLastPicture, useRemoteKeys, useSavedPassword, useSessionFullscreen, useStats, useViewerSession, useWheel, type SendFn, type SessionBarProps, type SessionPhase,
+  useLastPicture, useOwnPointer, useRemoteKeys, useSavedPassword, useSessionFullscreen, useStats, useViewerSession, useWheel, type SendFn, type SessionBarProps, type SessionPhase,
 } from '@pd/viewer';
 import { TitleFrame } from '../components/TitleBar';
 import { MAC_BUTTONS, useMacButtons } from '../components/macButtons';
@@ -192,6 +192,11 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
   // denial. Same reading, same behaviour as the web viewer.
   const canInput = connected && s.capabilities?.input !== false && !watchOnly;
 
+  // A finger is no pointer: on a phone the remote one is the only one there is.
+  const pointerOffered = !isTouchDevice() && s.capabilities?.ownPointer === true;
+  const ownPointer = useOwnPointer({ peerId: session.id, offered: pointerOffered, connected, watching: watchOnly, tell: link.setOwnPointer });
+  const pointerAway = () => { if (canInput && ownPointer.on) link.sendInput({ type: 'pointer_left' }); };
+
   const keys = useRemoteKeys({
     enabled: canInput, send: link.sendInput, toMac: s.capabilities?.mac === true, cmdAsCtrl,
     beforePaste: clipboardOn ? clipboard.beforePaste : undefined,
@@ -278,6 +283,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
     canInput: s.capabilities?.input, watchOnly, onWatchOnly: setWatchOnly,
     canCtrlAltDel: s.capabilities?.ctrlAltDel, toMac: s.capabilities?.mac,
     cmdAsCtrl, onCmdAsCtrl: isMac ? setCmdAsCtrl : undefined,
+    ownPointer: ownPointer.on, onOwnPointer: pointerOffered ? ownPointer.set : undefined,
     onKeys: (combo) => { sendKeyCombo(combo, link.sendInput); focusScreen(); },
     onKeyboard: isTouchDevice() ? touch.toggleKeyboard : undefined, keyboardOpen: touch.keyboardOpen,
     canFiles: s.capabilities?.file_transfer, filesOpen: showFiles, onFiles: () => {
@@ -333,15 +339,19 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
           // Pinned to its box. As a flex item with width:100% its minimum
           // height came from the frame's aspect ratio, so a 4:3 screen grew
           // taller than the window and lost its bottom rows.
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: stretched ? 'fill' : 'contain', display: 'block', cursor: canInput ? 'crosshair' : 'default', outline: 'none', touchAction: 'none' }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: stretched ? 'fill' : 'contain', display: 'block', cursor: canInput && !ownPointer.on ? 'crosshair' : 'default', outline: 'none', touchAction: 'none' }}
           {...touch.touchHandlers}
           onMouseMove={e => {
             if (!canInput) return;
             const rect = e.currentTarget.getBoundingClientRect();
             const shape = pictureShape(e.currentTarget, rect, stretched);
             const n = pxToNorm(e.clientX - rect.left, e.clientY - rect.top, rect, shape.width, shape.height);
-            if (n) link.sendInput({ type: 'mouse_move', x: n.x, y: n.y });
+            if (!n) return;
+            // Beside the picture, with nothing dragged there.
+            if (ownPointer.on && !e.buttons && (n.x < 0 || n.x > 1 || n.y < 0 || n.y > 1)) pointerAway();
+            else link.sendInput({ type: 'mouse_move', x: n.x, y: n.y });
           }}
+          onMouseLeave={pointerAway}
           // Letting go counts wherever it happens, or the button stays held there.
           onPointerDown={e => { if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture?.(e.pointerId); }}
           onMouseDown={e => { if (clipboardOn) clipboard.flushPending(); if (!canInput) return; e.preventDefault(); focusScreen(); link.sendInput({ type: 'mouse_down', button: e.button }); }}
@@ -357,13 +367,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
           const box = new DOMRect(0, 0, seen.width / zoomed, seen.height / zoomed);
           const shape = pictureShape(videoRef.current, box, stretched);
           const p = normToPx(link.cursor.x, link.cursor.y, box, shape.width, shape.height);
-          return p ? (
-            <svg width="20" height="20" viewBox="0 0 24 24" style={{ position: 'absolute', left: p.left, top: p.top, transformOrigin: '0 0', transform: `scale(${1 / zoomed})`,
-              pointerEvents: 'none', zIndex: 6,
-              filter: 'drop-shadow(0 1px 1px rgba(0,0,0,0.7))' }}>
-              <path d="M3 2 L3 20 L8 15 L11 21 L14 20 L11 14 L18 14 Z" fill="#fff" stroke="#000" strokeWidth="1.5" />
-            </svg>
-          ) : null;
+          return p ? <RemotePointer left={p.left} top={p.top} scale={zoomed} theirs={ownPointer.on && canInput} /> : null;
         })()}
         </div>
         </div>

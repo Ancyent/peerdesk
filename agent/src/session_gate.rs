@@ -97,6 +97,8 @@ pub struct SessionGate {
     /// The live session is being ended: nothing more from its viewer counts.
     ending: AtomicBool,
     visitor: watch::Sender<Option<Visitor>>,
+    /// Where the viewer points, when it has a pointer of its own.
+    pointer: watch::Sender<Option<(i32, i32)>>,
     /// The generation someone here asked to end.
     end: watch::Sender<u64>,
 }
@@ -108,6 +110,7 @@ impl Default for SessionGate {
             paused: AtomicBool::new(false),
             ending: AtomicBool::new(false),
             visitor: watch::channel(None).0,
+            pointer: watch::channel(None).0,
             end: watch::channel(0).0,
         }
     }
@@ -282,6 +285,15 @@ impl SessionGate {
     /// Nothing the viewer presses or types may reach this machine now.
     pub fn input_held(&self) -> bool {
         self.is_paused() || self.ending.load(Ordering::SeqCst)
+    }
+
+    /// Where the viewer points, in the units the system moves its pointer by.
+    pub fn show_pointer(&self, at: Option<(i32, i32)>) {
+        self.pointer.send_if_modified(|p| std::mem::replace(p, at) != at);
+    }
+
+    pub fn pointer(&self) -> watch::Receiver<Option<(i32, i32)>> {
+        self.pointer.subscribe()
     }
 
     /// Their mouse and keyboard are ignored.

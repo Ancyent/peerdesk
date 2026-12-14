@@ -47,6 +47,7 @@ vi.mock('../../../shared/viewer/usePeerLink', () => ({
       sendInput: sendInput.current,
       sendClipboard: (msgs: string[]) => { sendClipboard.current.push(...msgs); return true; },
       setQuality,
+      setOwnPointer,
       getPc: () => null,
       close: vi.fn(),
       disconnect: vi.fn(),
@@ -171,6 +172,7 @@ const stageOf = (video: Element) => video.closest<HTMLElement>('[data-testid="vi
 let prefs: Partial<SessionPrefs> = {};
 const coverScreen = vi.fn(async () => {});
 const setQuality = vi.hoisted(() => vi.fn());
+const setOwnPointer = vi.hoisted(() => vi.fn());
 
 function tab(toolbarPosition?: string) {
   return (
@@ -847,6 +849,22 @@ describe('ViewerTab with the preferences of this device', () => {
     act(() => { root!.render(tab()); });
     expect(video.style.objectFit).toBe('fill');
     expect(point(video, 250, 250)).toMatchObject({ x: 0.25, y: 0.5 });
+  });
+
+  it('with a pointer of its own, says when it is beside the picture', async () => {
+    localStorage.setItem('pd-own-pointer', JSON.stringify([session.id]));
+    onTestFinished(() => localStorage.removeItem('pd-own-pointer'));
+    const video = await reachSession({ input: true, file_transfer: true, terminal: true, own_pointer: true });
+    expect(setOwnPointer).toHaveBeenLastCalledWith(true);
+    expect(video.style.cursor).toBe('default');
+    await show(video, 500, 500);
+    const at = (clientX: number, buttons = 0) => {
+      act(() => { video.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX, clientY: 250, buttons })); });
+      return sendInput.current.mock.lastCall![0];
+    };
+    expect(at(500)).toEqual({ type: 'mouse_move', x: 0.5, y: 0.5 });
+    expect(at(100)).toEqual({ type: 'pointer_left' });
+    expect(at(100, 1).type).toBe('mouse_move');
   });
 
   it('in its original size the picture scrolls, and typing does not move it', async () => {

@@ -7,7 +7,7 @@ import { useNotify } from '@pd/ui';
 import {
   ConnectSheet, FullscreenPill, SessionBar, SessionNotice, StatsOverlay,
   formatAgo, formatPeerId, isMac, saveScreenshot, sendKeyCombo, sessionFlexDirection, toIceServers, toToolbarPosition,
-  useSavedPassword, useSessionFullscreen, useStats, useViewerSession,
+  useOwnPointer, useSavedPassword, useSessionFullscreen, useStats, useViewerSession,
 } from '@pd/viewer';
 import { api, type MachineOut } from '../api/client';
 import { useAuth } from '../auth/useAuth';
@@ -109,6 +109,9 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
   const [cmdAsCtrl, setCmdAsCtrl] = useState(() => localStorage.getItem(CMD_KEY) !== '0');
   const keepCmdAsCtrl = (on: boolean) => { setCmdAsCtrl(on); localStorage.setItem(CMD_KEY, on ? '1' : '0'); };
 
+  const pointerOffered = !terminal && s.capabilities?.ownPointer === true;
+  const ownPointer = useOwnPointer({ peerId, offered: pointerOffered, connected, watching: watchOnly, tell: link.setOwnPointer });
+
   const stats = useStats(link.getPc, connected);
 
   // Two-way clipboard sync, only where the host announced it: an agent older
@@ -196,6 +199,7 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
           canInput={s.capabilities?.input} watchOnly={watchOnly} onWatchOnly={setWatchOnly}
           canCtrlAltDel={s.capabilities?.ctrlAltDel} toMac={s.capabilities?.mac}
           cmdAsCtrl={cmdAsCtrl} onCmdAsCtrl={isMac ? keepCmdAsCtrl : undefined}
+          ownPointer={ownPointer.on} onOwnPointer={pointerOffered ? ownPointer.set : undefined}
           onKeys={(combo) => { sendKeyCombo(combo, link.sendInput); viewerRef.current?.focus(); }}
           canFiles={s.capabilities?.file_transfer} filesOpen={panel === 'files'} onFiles={() => togglePanel('files')}
           canClipboard={clipboardOn} clipboardOpen={panel === 'clipboard'} clipboardPending={clipboard.pendingWrite}
@@ -229,6 +233,8 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
               connected={connected}
               isViewOnly={viewOnly}
               cursor={showCursor ? link.cursor : null}
+              ownPointer={ownPointer.on}
+              onMouseAway={ownPointer.on ? () => link.sendInput({ type: 'pointer_left' }) : undefined}
               onMouseMove={(x, y) => link.sendInput({ type: 'mouse_move', x, y })}
               onMouseDown={b => link.sendInput({ type: 'mouse_down', button: b })}
               onMouseUp={b => link.sendInput({ type: 'mouse_up', button: b })}

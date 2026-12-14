@@ -22,10 +22,10 @@ pub fn to_abs_65535(px: i32, py: i32, vx: i32, vy: i32, vw: i32, vh: i32) -> (i3
     (nx, ny)
 }
 
-/// Move the cursor to a normalized point on the given display (virtual-desktop
-/// coords). Windows: Win32 SendInput over the virtual desktop.
+/// Move the cursor to a pixel of the virtual desktop. Windows: Win32 SendInput
+/// over the virtual desktop.
 #[cfg(windows)]
-pub fn move_abs(ox: i32, oy: i32, w: i32, h: i32, x: f32, y: f32) {
+pub fn move_to(px: i32, py: i32) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_MOUSE, MOUSEINPUT, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE,
         MOUSEEVENTF_VIRTUALDESK,
@@ -34,7 +34,6 @@ pub fn move_abs(ox: i32, oy: i32, w: i32, h: i32, x: f32, y: f32) {
         GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
         SM_YVIRTUALSCREEN,
     };
-    let (px, py) = target_pixel(ox, oy, w, h, x, y);
     let (vx, vy, vw, vh) = unsafe {
         (
             GetSystemMetrics(SM_XVIRTUALSCREEN),

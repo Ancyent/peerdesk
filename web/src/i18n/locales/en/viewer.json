@@ -98,6 +98,8 @@
     "forceQuit": "Send ⌥ + ⌘ + Esc",
     "cmdAsCtrl": "Use ⌘ as Ctrl",
     "cmdAsCtrlNote": "⌘C and ⌘V copy and paste there too.",
+    "ownPointer": "Keep our mouse pointers apart",
+    "ownPointerNote": "Theirs stays where it is. It comes to yours only to click, drag or scroll, or when you rest for two seconds.",
     "watchOnly": "Only watch",
     "watchOnlyNote": "Your mouse and keyboard stay on this computer."
   },

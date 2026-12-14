@@ -107,6 +107,9 @@ pub enum SignalingMessage {
         audio: bool,
         #[serde(default)]
         ctrl_alt_del: bool,
+        /// The viewer may ask for a pointer of its own. Absent: an older agent.
+        #[serde(default)]
+        own_pointer: bool,
         /// The system here, as `std::env::consts::OS` names it. A viewer on a
         /// Mac sends other keys to another Mac. Absent: an older agent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -369,6 +372,7 @@ mod tests {
             clipboard: false,
             audio: false,
             ctrl_alt_del: true,
+            own_pointer: true,
             os: None,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
@@ -380,6 +384,7 @@ mod tests {
         assert_eq!(v["clipboard"], false);
         assert_eq!(v["audio"], false);
         assert_eq!(v["ctrl_alt_del"], true);
+        assert_eq!(v["own_pointer"], true);
         assert!(v.get("os").is_none(), "unknown is left out, not null");
     }
 
@@ -393,6 +398,7 @@ mod tests {
             clipboard: false,
             audio: true,
             ctrl_alt_del: true,
+            own_pointer: true,
             os: None,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
@@ -417,6 +423,7 @@ mod tests {
             clipboard: true,
             audio: false,
             ctrl_alt_del: true,
+            own_pointer: true,
             os: None,
         };
         let v: serde_json::Value = serde_json::to_value(&msg).unwrap();

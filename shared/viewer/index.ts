@@ -35,6 +35,8 @@ export { useSessionStyles } from './sessionStyles';
 export { sendKeyCombo, type KeyCombo } from './keyCombos';
 export { isMac } from './remoteKeys';
 export { useRemoteKeys } from './useRemoteKeys';
+export { useOwnPointer } from './useOwnPointer';
+export { RemotePointer } from './RemotePointer';
 export { saveScreenshot } from './saveScreenshot';
 export { useSavedPassword } from './useSavedPassword';
 export { useSessionFullscreen } from './useSessionFullscreen';
