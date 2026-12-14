@@ -23,7 +23,7 @@ const auth = vi.hoisted(() => ({ user: null as unknown, ensureFreshToken: vi.fn(
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => auth }));
 const server = vi.hoisted(() => ({ reachable: true as boolean | null, check: vi.fn() }));
 vi.mock('../hooks/useServerReachable', () => ({ useServerReachable: () => server }));
-const list = vi.hoisted(() => ({ machines: [] as unknown[], places: [] as unknown[], status: 'signedOut', refresh: vi.fn(), isAdmin: false, forgetPassword: vi.fn(), setAutoUpdate: vi.fn() }));
+const list = vi.hoisted(() => ({ machines: [] as unknown[], places: [] as unknown[], status: 'signedOut', refresh: vi.fn(), isAdmin: false, latest: null, loadPlaces: vi.fn(async () => []), rename: vi.fn(), place: vi.fn(), savePassword: vi.fn(), forgetPassword: vi.fn(), setAutoUpdate: vi.fn() }));
 vi.mock('../machines/MachinesContext', () => ({ useMachineList: () => list }));
 
 const BASE: AgentStatus = {

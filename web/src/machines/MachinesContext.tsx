@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getStorageKind } from '@pd/auth';
-import { makeRecents, namePlaces, type Place } from '@pd/machines';
+import { makeRecents, namePlaces, useLatestVersion, type Place } from '@pd/machines';
 import { api, type MachineOut } from '../api/client';
 import { useAuth } from '../auth/useAuth';
 import { DEFAULT_INACTIVE_AFTER_DAYS } from './lifecycle';
@@ -23,6 +23,8 @@ export interface MachinesValue {
   status: 'loading' | 'ready' | 'error';
   inactiveAfterDays: number;
   sorted: Sorted;
+  /** The newest PeerDesk the server offers, once known. */
+  latest: string | null;
   /** Look again now, places and the inactive limit included. */
   refresh: () => Promise<void>;
   /** What was just changed shows at once, not at the next look. */
@@ -30,6 +32,8 @@ export interface MachinesValue {
   drop: (ids: string[]) => void;
   noteRecent: (peerId: string) => void;
 }
+
+const latestTag = async () => (await api.releases.latest()).tag_name;
 
 export const MachinesContext = createContext<MachinesValue | null>(null);
 
@@ -156,13 +160,14 @@ export function MachinesProvider({ userId, accountId, paused, children }: Props)
   }, []);
   const noteRecent = useCallback((peerId: string) => setRecents(recentStore.add(peerId)), [recentStore]);
 
+  const latest = useLatestVersion(latestTag);
   const sorted = useMemo(
     () => sortMachines({ machines, places, recents: recents.map(r => r.peerId), inactiveAfterDays }),
     [machines, places, recents, inactiveAfterDays],
   );
   const value = useMemo<MachinesValue>(
-    () => ({ machines, places, status, inactiveAfterDays, sorted, refresh, patch, drop, noteRecent }),
-    [machines, places, status, inactiveAfterDays, sorted, refresh, patch, drop, noteRecent],
+    () => ({ machines, places, status, inactiveAfterDays, sorted, latest, refresh, patch, drop, noteRecent }),
+    [machines, places, status, inactiveAfterDays, sorted, latest, refresh, patch, drop, noteRecent],
   );
   return <MachinesContext.Provider value={value}>{children}</MachinesContext.Provider>;
 }

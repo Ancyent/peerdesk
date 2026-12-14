@@ -6,6 +6,7 @@ import { HIDDEN_TEXT } from './homeStyles';
 import { Icon } from './Icon';
 import type { MachineRow } from './list';
 import { MachineState } from './MachineState';
+import { AgentVersion } from './version';
 
 interface Props {
   t: T;
@@ -13,6 +14,8 @@ interface Props {
   rows: MachineRow[];
   /** The server is not answering, so states shown are old news. */
   stale: boolean;
+  /** The newest PeerDesk there is, once known. */
+  latest?: string | null;
   selectedId: string | null;
   onSelect: (peerId: string) => void;
   onConnect: (peerId: string) => void;
@@ -24,9 +27,10 @@ interface Props {
   actionWidth?: number;
 }
 
-export function MachineTable({ t, language, rows, stale, selectedId, onSelect, onConnect, hrefFor, action, actionWidth = 112 }: Props) {
+export function MachineTable({ t, language, rows, stale, latest = null, selectedId, onSelect, onConnect, hrefFor, action, actionWidth = 112 }: Props) {
   // Bare IDs have no state to show; a column of nothing only raises questions.
   const showState = rows.some(r => r.online !== null);
+  const showVersion = rows.some(r => r.version);
   const connect = (r: MachineRow, label: string) => {
     if (!stale && r.online === false) return null;
     const look = {
@@ -40,8 +44,9 @@ export function MachineTable({ t, language, rows, stale, selectedId, onSelect, o
       <thead>
         <tr>
           <th scope="col">{t('home:list.machine')}</th>
-          <th scope="col" data-pd-optional style={{ width: '20%' }}>{t('home:list.place')}</th>
-          <th scope="col" data-pd-optional style={{ width: '18%' }}>{t('home:list.system')}</th>
+          <th scope="col" data-pd-optional style={{ width: '18%' }}>{t('home:list.place')}</th>
+          <th scope="col" data-pd-optional style={{ width: 82 }}>{t('home:list.system')}</th>
+          {showVersion && <th scope="col" data-pd-optional style={{ width: 104 }}>{t('home:list.version')}</th>}
           {showState && <th scope="col" data-pd-state>{t('home:list.state')}</th>}
           <th scope="col" data-pd-action style={{ width: actionWidth }}><span style={HIDDEN_TEXT}>{t('home:list.action')}</span></th>
         </tr>
@@ -68,8 +73,9 @@ export function MachineTable({ t, language, rows, stale, selectedId, onSelect, o
                 </div>
                 <MachineState t={t} language={language} row={r} stale={stale} small />
               </th>
-              <td data-pd-optional>{r.place}</td>
+              <td data-pd-optional>{r.place}{r.group && <small>{r.group}</small>}</td>
               <td data-pd-optional>{r.os}</td>
+              {showVersion && <td data-pd-optional>{r.version && <AgentVersion t={t} version={r.version} latest={latest} />}</td>}
               {showState && <td data-pd-state><MachineState t={t} language={language} row={r} stale={stale} /></td>}
               <td style={{ textAlign: 'right', paddingRight: 0 }}>{custom !== undefined ? custom : connect(r, r.name ?? id)}</td>
             </tr>

@@ -69,7 +69,7 @@ export function HomeScreen({ visitor = null, onConnect, onSignIn, onSettings }: 
               {home.title}
             </h2>
             {visible.length > 0
-              ? <MachineTable t={t} language={i18n.language} rows={visible} stale={stale} selectedId={selected?.peerId ?? null} onSelect={setSelectedId} onConnect={connect} />
+              ? <MachineTable t={t} language={i18n.language} rows={visible} stale={stale} latest={account.latest} selectedId={selected?.peerId ?? null} onSelect={setSelectedId} onConnect={connect} />
               : home.empty()}
           </section>
 
@@ -87,7 +87,7 @@ export function HomeScreen({ visitor = null, onConnect, onSignIn, onSettings }: 
 
       {selected && (
         <MachineDetails
-          t={t} language={i18n.language} row={selected} stale={stale} actions={account}
+          t={t} language={i18n.language} row={selected} stale={stale} latest={account.latest} actions={account}
           machine={account.machines.find(m => m.peer_id === selected.peerId)}
           onConnect={connect} onClose={closeDetails}
         />

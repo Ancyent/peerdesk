@@ -42,9 +42,10 @@ export function SessionWindow({ peerId }: { peerId: string }) {
     signIn: notHere, signOut: () => {},
   }, [shared, services]);
   const machines = useMemo(() => shared && {
-    machines: shared.machines, places: [], status: 'ready' as const, isAdmin: false, refresh: () => {},
+    machines: shared.machines, places: [], status: 'ready' as const, isAdmin: false, latest: null, refresh: () => {},
     iceServers: services.iceServers, savedPassword: services.savedPassword,
     savePassword: services.savePassword, forgetPassword: services.forgetPassword, setAutoUpdate: notHere,
+    loadPlaces: notHere, rename: notHere, place: notHere,
   }, [shared, services]);
 
   return (

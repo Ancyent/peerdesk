@@ -2,11 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '@pd/ui';
-import { Icon, type IconName } from '@pd/machines';
+import { Icon, buildPickerNodes, filterNodes, type IconName, type PickerNode } from '@pd/machines';
 import { useAuth } from '../auth/useAuth';
 import { api, type CompanyOut, type LocationOut, type GroupOut } from '../api/client';
 import { localizeError } from '../api/errors';
-import { buildPickerNodes, filterNodes, type PickerNode } from './treePicker';
 
 interface Props {
   /** The currently selected node, or null for "no placement". */

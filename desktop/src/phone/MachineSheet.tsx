@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Modal, Toggle } from '@pd/ui';
 import { formatPeerId } from '@pd/viewer';
-import { MachineFacts, MachineOptions, MachineState, type MachineRow } from '@pd/machines';
+import { MachineEdit, MachineFacts, MachineOptions, MachineState, type MachineRow } from '@pd/machines';
 import { useMachineList } from '../machines/MachinesContext';
 import type { SessionStart } from '../types';
 
@@ -60,9 +60,11 @@ export function MachineSheet({ row, stale, open, onConnect, onClose }: Props) {
         {offline
           ? <p>{t('home:phone.offline')}</p>
           : <Button type="submit" disabled={asks && !password}>{t(open ? 'home:phone.return' : 'home:connect.button')}</Button>}
-        {row.name !== null && <MachineFacts t={t} row={row} />}
+        {row.name !== null && <MachineFacts t={t} row={row} latest={account.latest} />}
         {machine && <MachineOptions t={t} machine={machine} actions={account} />}
       </form>
+      {/* Apart from the form above: it is one of its own. */}
+      {machine && <div data-pd-phone-edit><MachineEdit t={t} machine={machine} actions={account} /></div>}
     </Modal>
   );
 }

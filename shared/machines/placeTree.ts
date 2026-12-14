@@ -1,4 +1,4 @@
-import type { CompanyOut, LocationOut, GroupOut } from '../api/client';
+interface Named { id: string; name: string; }
 
 /** A single pickable node in the flattened placement tree. `path` is the chain
  *  of names from the root company down to and including this node, so the closed
@@ -31,9 +31,9 @@ const keyOf = (type: PickerNode['type'], id: string) => `${type}:${id}`;
  *  is: each company, then its locations, then each location's groups — the same
  *  order the tree renders, so the flat list and the visual tree agree. */
 export function buildPickerNodes(
-  companies: CompanyOut[],
-  locationsByCompany: Record<string, LocationOut[]>,
-  groupsByLocation: Record<string, GroupOut[]>,
+  companies: Named[],
+  locationsByCompany: Record<string, Named[]>,
+  groupsByLocation: Record<string, Named[]>,
 ): PickerNode[] {
   const nodes: PickerNode[] = [];
   for (const co of companies) {
@@ -96,4 +96,27 @@ export function placementFor(node: PickerNode): Placement {
   if (node.location_id) p.location_id = node.location_id;
   if (node.group_id) p.group_id = node.group_id;
   return p;
+}
+
+/** Where a machine is now, as a node's key; null when it has no place. */
+export function placeKey(m: { company_id: string | null; location_id: string | null; group_id?: string | null }): string | null {
+  if (m.group_id) return keyOf('group', m.group_id);
+  if (m.location_id) return keyOf('location', m.location_id);
+  return m.company_id ? keyOf('company', m.company_id) : null;
+}
+
+interface Source {
+  companies: () => Promise<Named[]>;
+  locations: (companyId: string) => Promise<Named[]>;
+  groups: (locationId: string) => Promise<Named[]>;
+}
+
+/** The whole tree, or an error: half of it would read as "no such group". */
+export async function loadPlaceTree({ companies, locations, groups }: Source): Promise<PickerNode[]> {
+  const all = await companies();
+  const locs = Object.fromEntries(await Promise.all(all.map(async c => [c.id, await locations(c.id)] as const)));
+  const grps = Object.fromEntries(await Promise.all(
+    Object.values(locs).flat().map(async l => [l.id, await groups(l.id)] as const),
+  ));
+  return buildPickerNodes(all, locs, grps);
 }

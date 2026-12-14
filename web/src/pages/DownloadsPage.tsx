@@ -9,7 +9,7 @@ import { localizeError } from '../api/errors';
 import { getConfig } from '../config';
 import { CodeBlock } from '../components/CodeBlock';
 import { TreePicker } from '../components/TreePicker';
-import { placementFor, type PickerNode } from '../components/treePicker';
+import { placementFor, type PickerNode } from '@pd/machines';
 import { OS_TABS, assetLabel, AGENT_ARGS, LINUX_DISTROS, AGENT_UNINSTALL_LINUX, AGENT_UNINSTALL_WINDOWS, formatSize, uninstallHint, DEFAULT_LINUX_PACKAGE, type OsId } from './downloads/osData';
 import { buildCommand, type InstallMode } from './downloads/commands';
 

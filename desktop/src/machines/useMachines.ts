@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { makeMachinesApi } from './api';
-import type { ApiMachine, Place } from '@pd/machines';
+import { useLatestVersion, type ApiMachine, type Place, type Placement } from '@pd/machines';
 
 export const MACHINES_POLL_MS = 20_000;
 
@@ -113,6 +113,17 @@ export function useMachines({ serverUrl, userId, getToken }: Options) {
         await withToken((a, token) => a.forgetPassword(token, id));
         patch(id, { has_saved_password: false });
       },
+      loadPlaces: () => withToken((a, token) => a.placeTree(token)),
+      async rename(id: string, name: string): Promise<void> {
+        const saved = await withToken((a, token) => a.rename(token, id, name));
+        patch(id, { name: saved.name });
+      },
+      async place(id: string, to: Placement): Promise<void> {
+        const { company_id, location_id, group_id, group_name } = await withToken((a, token) => a.place(token, id, to));
+        patch(id, { company_id, location_id, group_id, group_name });
+        // The place may be one nobody pointed at before: its name is needed.
+        loadRef.current();
+      },
       async setAutoUpdate(id: string, on: boolean): Promise<void> {
         await withToken((a, token) => a.setAutoUpdate(token, id, on));
         patch(id, { auto_update: on });
@@ -120,5 +131,12 @@ export function useMachines({ serverUrl, userId, getToken }: Options) {
     };
   }, [api]);
 
-  return { machines, places, status, isAdmin, refresh, ...actions };
+  const fetchTag = useMemo(() => (api && userId ? async () => {
+    const token = await getTokenRef.current();
+    if (!token) throw new Error('signed out');
+    return api.latestTag(token);
+  } : null), [api, userId]);
+  const latest = useLatestVersion(fetchTag);
+
+  return { machines, places, status, isAdmin, latest, refresh, ...actions };
 }

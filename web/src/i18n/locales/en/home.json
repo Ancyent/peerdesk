@@ -22,7 +22,9 @@
     "system": "System",
     "state": "Status",
     "action": "Action",
-    "connectTo": "Connect to {{name}}"
+    "connectTo": "Connect to {{name}}",
+    "version": "Version",
+    "newer": "newer: {{version}}"
   },
   "state": {
     "online": "Online",
@@ -32,7 +34,7 @@
   },
   "details": {
     "id": "ID",
-    "version": "PeerDesk",
+    "version": "Agent version",
     "savedPassword": "Saved password",
     "passwordSaved": "Connects without asking.",
     "passwordNone": "None. You type it each time.",
@@ -41,7 +43,23 @@
     "autoUpdate": "Update PeerDesk by itself",
     "autoUpdateOn": "On. An administrator can change it.",
     "autoUpdateOff": "Off. An administrator can change it.",
-    "autoUpdateFailed": "The update setting could not be changed. Try again."
+    "autoUpdateFailed": "The update setting could not be changed. Try again.",
+    "group": "Group"
+  },
+  "edit": {
+    "open": "Edit",
+    "title": "Edit {{name}}",
+    "name": "Name",
+    "place": "Place",
+    "noPlace": "No place",
+    "placesFailed": "Places could not be loaded",
+    "passwordKeep": "Saved. Type a new one to change it.",
+    "passwordNew": "Type it once and connect without it",
+    "passwordNote": "Only for you. It is not changed on the machine itself.",
+    "cancel": "Cancel",
+    "saved": "Saved",
+    "nameMissing": "Give the machine a name.",
+    "failed": "Not everything was saved. Try again."
   },
   "empty": {
     "unknownId": "Not in your list",

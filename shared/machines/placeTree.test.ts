@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPickerNodes, filterNodes, placementFor, type PickerNode } from './treePicker';
+import { buildPickerNodes, filterNodes, loadPlaceTree, placeKey, placementFor, type PickerNode } from './placeTree';
 import type { CompanyOut, LocationOut, GroupOut } from '../api/client';
 
 const co = (id: string, name: string): CompanyOut => ({ id, name, created_at: '' });
@@ -73,5 +73,28 @@ describe('filterNodes', () => {
     // node you pick, so descendants should not appear just because their parent
     // matched by name.
     expect(filterNodes(build(), 'Client A')).toEqual(new Set(['company:a']));
+  });
+});
+
+describe('placeKey', () => {
+  it('is the deepest place the machine is in', () => {
+    expect(placeKey({ company_id: 'c', location_id: 'l', group_id: 'g' })).toBe('group:g');
+    expect(placeKey({ company_id: 'c', location_id: 'l', group_id: null })).toBe('location:l');
+    expect(placeKey({ company_id: 'c', location_id: null })).toBe('company:c');
+    expect(placeKey({ company_id: null, location_id: null })).toBeNull();
+  });
+});
+
+describe('loadPlaceTree', () => {
+  const source = {
+    companies: async () => [{ id: 'c', name: 'Acme' }],
+    locations: async () => [{ id: 'l', name: 'Cluj' }],
+    groups: async () => [{ id: 'g', name: 'IT' }],
+  };
+  it('puts each group under its location and company', async () => {
+    expect((await loadPlaceTree(source)).map(n => n.path.join('/'))).toEqual(['Acme', 'Acme/Cluj', 'Acme/Cluj/IT']);
+  });
+  it('fails rather than leave a part out', async () => {
+    await expect(loadPlaceTree({ ...source, groups: async () => { throw new Error('down'); } })).rejects.toThrow('down');
   });
 });

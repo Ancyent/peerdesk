@@ -14,6 +14,9 @@ export interface ApiMachine {
   last_seen_at: string | null;
   company_id: string | null;
   location_id: string | null;
+  group_id?: string | null;
+  /** Absent from servers that cannot name it. */
+  group_name?: string | null;
   approval_status: string;
   agent_version: string | null;
   uninstalled_at?: string | null;
@@ -33,6 +36,7 @@ export interface MachineRow {
   os: string | null;
   placeId: string | null;
   place: string | null;
+  group: string | null;
   /** Null when nobody told us: not this account's machine, or signed out. */
   online: boolean | null;
   lastSeenAt: string | null;
@@ -85,7 +89,7 @@ export function toRow(m: ApiMachine, places: ReadonlyMap<string, string>, recent
   const placeId = m.location_id ?? m.company_id;
   return {
     peerId: m.peer_id, name: m.name, os: m.os,
-    placeId, place: (placeId && places.get(placeId)) || null,
+    placeId, place: (placeId && places.get(placeId)) || null, group: m.group_name ?? null,
     online: m.is_online, lastSeenAt: m.last_seen_at, version: m.agent_version, recentRank,
   };
 }
@@ -102,7 +106,7 @@ export function buildRows({ machines, places, recents, ownPeerId }: Input): Mach
   for (const peerId of recents) {
     if (known.has(peerId) || peerId === ownPeerId) continue;
     rows.push({
-      peerId, name: null, os: null, placeId: null, place: null,
+      peerId, name: null, os: null, placeId: null, place: null, group: null,
       online: null, lastSeenAt: null, version: null, recentRank: rank.get(peerId)!,
     });
   }

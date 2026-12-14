@@ -80,6 +80,28 @@ describe('useMachines', () => {
     expect(out.machines[0].has_saved_password).toBe(false);
   });
 
+  it('shows a new name and group at once, and looks the place up', async () => {
+    routes['/machines/m1'] = () => json({ ...MACHINE, name: 'Till' });
+    routes['/machines/m1/placement'] = () => json({ ...MACHINE, location_id: 'l2', company_id: 'c2', group_id: 'g1', group_name: 'IT' });
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    await act(async () => { await out.rename('m1', 'Till'); });
+    expect(out.machines[0].name).toBe('Till');
+    const before = calls.filter(c => c === '/machines').length;
+    await act(async () => { await out.place('m1', { company_id: 'c2', location_id: 'l2', group_id: 'g1' }); });
+    expect(calls.filter(c => c === '/machines').length).toBe(before + 1);
+  });
+
+  it('knows the newest release, and does without where there is none', async () => {
+    act(() => root.render(<Probe userId="u1" />));
+    await tick();
+    expect(out.latest).toBeNull();
+    routes['/releases/latest'] = () => json({ tag_name: 'v0.6.19' });
+    act(() => root.render(<Probe userId="u2" />));
+    await tick();
+    expect(out.latest).toBe('0.6.19');
+  });
+
   it('reads no saved password as none, and a failure as a failure', async () => {
     act(() => root.render(<Probe userId="u1" />));
     await tick();

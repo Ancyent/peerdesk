@@ -76,6 +76,9 @@ const CSS = `
 [data-pd-phone-machine] dl > div { display: flex; padding: 12px 0; border-bottom: 1px solid var(--border-dim); }
 [data-pd-phone-machine] dt { flex: none; width: 110px; color: var(--text-2); }
 [data-pd-phone-machine] dd { min-width: 0; overflow-wrap: anywhere; }
+[data-pd-phone-edit] { margin-top: 18px; }
+[data-pd-phone-edit] [data-pd-btn] { min-height: 44px; font-size: 15px !important; }
+[data-pd-phone-edit] [data-pd-input] { min-height: 48px; font-size: 16px; }
 [data-pd-phone-machine] [data-pd-options] { margin-top: -18px; }
 [data-pd-phone-machine] [data-pd-options] > div { min-height: 48px; padding: 12px 8px 12px 0; font-size: 14px; }
 [data-pd-phone-machine] [data-pd-options] > div:last-child { border-bottom: 0; }

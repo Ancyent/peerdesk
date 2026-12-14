@@ -55,7 +55,9 @@
     "system": "Sistem",
     "state": "Stare",
     "action": "Acțiune",
-    "connectTo": "Conectează-te la {{name}}"
+    "connectTo": "Conectează-te la {{name}}",
+    "version": "Versiune",
+    "newer": "nouă: {{version}}"
   },
   "state": {
     "online": "Online",
@@ -65,7 +67,7 @@
   },
   "details": {
     "id": "ID",
-    "version": "PeerDesk",
+    "version": "Versiune agent",
     "savedPassword": "Parolă salvată",
     "passwordSaved": "Se conectează fără să o ceară.",
     "passwordNone": "Niciuna. O scrii de fiecare dată.",
@@ -74,7 +76,23 @@
     "autoUpdate": "Actualizează singur PeerDesk",
     "autoUpdateOn": "Pornit. Îl poate schimba un administrator.",
     "autoUpdateOff": "Oprit. Îl poate schimba un administrator.",
-    "autoUpdateFailed": "Setarea de actualizare nu a putut fi schimbată. Încearcă din nou."
+    "autoUpdateFailed": "Setarea de actualizare nu a putut fi schimbată. Încearcă din nou.",
+    "group": "Grup"
+  },
+  "edit": {
+    "open": "Editează",
+    "title": "Editează {{name}}",
+    "name": "Nume",
+    "place": "Loc",
+    "noPlace": "Niciun loc",
+    "placesFailed": "Locurile nu s-au putut încărca",
+    "passwordKeep": "Salvată. Scrie alta ca să o schimbi.",
+    "passwordNew": "Scrie-o o dată și te conectezi fără ea",
+    "passwordNote": "Doar pentru tine. Pe mașină parola nu se schimbă.",
+    "cancel": "Renunță",
+    "saved": "Salvat",
+    "nameMissing": "Dă-i mașinii un nume.",
+    "failed": "Nu s-a salvat totul. Încearcă din nou."
   },
   "empty": {
     "unknownId": "Nu e în lista ta",

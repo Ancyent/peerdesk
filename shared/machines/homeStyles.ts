@@ -45,6 +45,9 @@ const CSS = `
 [data-pd-table] thead th { padding: 8px 8px 8px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--text-3); border-bottom: 1px solid var(--border-dim); }
 [data-pd-table] :is(tbody th, tbody td) { height: 58px; padding: 0 16px 0 0; text-align: left; font-weight: 400; color: var(--text-2); border-bottom: 1px solid var(--border-dim); overflow: hidden; text-overflow: ellipsis; }
 [data-pd-table] tbody tr:last-child > * { border-bottom: 0; }
+[data-pd-table] td > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
+[data-pd-newer] { color: var(--yellow) !important; }
+[data-pd-details] dd > [data-pd-newer] { display: block; font-size: 12px; }
 [data-pd-host-table] tbody td { height: 46px; font-variant-numeric: tabular-nums; }
 [data-pd-host-table] small { font-size: 12px; color: var(--text-3); }
 [data-pd-host-for] { width: 90px; }
@@ -64,6 +67,9 @@ const CSS = `
 [data-pd-details] dt { flex: none; width: 96px; color: var(--text-3); }
 [data-pd-details] dd { min-width: 0; color: var(--text-1); overflow-wrap: anywhere; }
 
+[data-pd-edit] { display: flex; flex-direction: column; gap: 14px; }
+[data-pd-edit] label { display: block; margin-bottom: 6px; font-weight: 500; color: var(--text-1); }
+[data-pd-edit] > div > p { margin-top: 6px; font-size: 12px; color: var(--text-3); }
 [data-pd-options] { display: flex; flex-direction: column; }
 [data-pd-options] > div { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 10px 0; border-bottom: 1px solid var(--border-dim); }
 [data-pd-options] > div > span { flex: 1; min-width: 0; color: var(--text-2); }

@@ -13,5 +13,8 @@ export { ConnectBar } from './ConnectBar';
 export { MachineState } from './MachineState';
 export { MachineTable } from './MachineTable';
 export { MachineDetails, MachineFacts, MachineOptions, type MachineActions } from './MachineDetails';
+export { MachineEdit, type MachineEditActions } from './MachineEdit';
+export { buildPickerNodes, filterNodes, loadPlaceTree, placeKey, placementFor, type PickerNode, type Placement } from './placeTree';
+export { AgentVersion, isOlder, useLatestVersion } from './version';
 export { ListEmpty, Notice } from './ListEmpty';
 export { ServerDown } from './ServerDown';

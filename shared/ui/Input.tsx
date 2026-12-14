@@ -53,13 +53,14 @@ interface Props {
   label?: string;
   id?: string;
   autoComplete?: string;
+  maxLength?: number;
   style?: CSSProperties;
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }
 
 export function Input({
   value, onChange, type = 'text', placeholder, error, disabled = false,
-  label, id, autoComplete, style, onKeyDown,
+  label, id, autoComplete, maxLength, style, onKeyDown,
 }: Props) {
   styleOnce('pd-input', CSS);
 
@@ -75,6 +76,7 @@ export function Input({
       placeholder={placeholder}
       disabled={disabled}
       autoComplete={autoComplete}
+      maxLength={maxLength}
       aria-invalid={invalid || undefined}
       style={style}
     />

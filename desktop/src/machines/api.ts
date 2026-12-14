@@ -1,7 +1,7 @@
 import { accountIdFromToken } from '@pd/auth';
 import { toIceServers, type TurnCredentials } from '@pd/viewer';
 import { AuthHttpError } from '../auth/api';
-import { namePlaces, type ApiMachine, type Place } from '@pd/machines';
+import { loadPlaceTree, namePlaces, type ApiMachine, type Place, type Placement } from '@pd/machines';
 
 /** A request left hanging by a sleeping laptop or a changed network must not
  *  hold the list up for good. */
@@ -9,6 +9,7 @@ export const REQUEST_TIMEOUT_MS = 10_000;
 
 interface Company { id: string; name: string; }
 interface Location { id: string; name: string; company_id: string; }
+interface Group { id: string; name: string; }
 
 /** The account's machines and places. Same shape as `makeAuthApi`: built per
  *  server URL, which is a setting of this app and not a build constant. */
@@ -65,6 +66,19 @@ export function makeMachinesApi(serverUrl: string) {
     async setAutoUpdate(accessToken: string, machineId: string, on: boolean): Promise<void> {
       await request(`/machines/${machineId}/update-policy`, accessToken, 'PATCH', { auto_update: on });
     },
+
+    /** Admins only, like the next one. */
+    rename: async (accessToken: string, machineId: string, name: string) =>
+      (await request(`/machines/${machineId}`, accessToken, 'PATCH', { name })).json() as Promise<ApiMachine>,
+    place: async (accessToken: string, machineId: string, to: Placement) =>
+      (await request(`/machines/${machineId}/placement`, accessToken, 'PATCH', to)).json() as Promise<ApiMachine>,
+    placeTree: (accessToken: string) => loadPlaceTree({
+      companies: () => get<Company[]>('/companies', accessToken),
+      locations: id => get<Location[]>(`/companies/${id}/locations`, accessToken),
+      groups: id => get<Group[]>(`/locations/${id}/groups`, accessToken),
+    }),
+    /** The release the server offers. Fails where it has none. */
+    latestTag: async (accessToken: string) => (await get<{ tag_name: string }>('/releases/latest', accessToken)).tag_name,
 
     /** STUN and relay servers. Without a relay, machines on different networks
      *  may connect and show nothing. */

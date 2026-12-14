@@ -158,6 +158,8 @@ export interface MachineOut {
   id: string; peer_id: string; name: string; os: string | null;
   is_online: boolean; last_seen_at: string | null; created_at: string;
   company_id: string | null; location_id: string | null; group_id: string | null;
+  /** Absent from servers older than the web page. */
+  group_name?: string | null;
   approval_status: string;   // "pending" | "approved" | "denied"
   api_key_id: string | null;
   has_saved_password: boolean;
@@ -475,6 +477,8 @@ export const api = {
         headers: authHeaders(token),
         body: JSON.stringify({ category, ids }),
       }),
+    rename: (token: string, machineId: string, name: string) =>
+      request<MachineOut>(`/machines/${machineId}`, { method: 'PATCH', headers: authHeaders(token), body: JSON.stringify({ name }) }),
     setUpdatePolicy: (token: string, machineId: string, body: { auto_update?: boolean; update_check_interval?: string }) =>
       request<MachineOut>(`/machines/${machineId}/update-policy`, {
         method: 'PATCH',

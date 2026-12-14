@@ -30,7 +30,7 @@ interface Props {
 export function MachineBrowser({ header, title, rows, empty, onConnect, clearing = false }: Props) {
   useHomeStyles();
   const { t, i18n } = useTranslation(['machines', 'home', 'common']);
-  const { machines, status, sorted, inactiveAfterDays, refresh } = useMachinesData();
+  const { machines, status, sorted, inactiveAfterDays, latest, refresh } = useMachinesData();
   const actions = useMachineActions();
   const { isAdmin } = actions;
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -92,7 +92,7 @@ export function MachineBrowser({ header, title, rows, empty, onConnect, clearing
             {title && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px', marginBottom: 6 }}>{title}</div>}
             {rows.length > 0 ? (
               <MachineTable
-                t={t} language={i18n.language} rows={rows} stale={stale}
+                t={t} language={i18n.language} rows={rows} stale={stale} latest={latest}
                 selectedId={selected?.peerId ?? null} onSelect={setSelectedId} onConnect={onConnect}
                 hrefFor={id => pathFor('viewer', byPeer.get(id)?.id ?? id)}
                 action={r => decide(r.peerId, false)} actionWidth={two ? 190 : 124}
@@ -104,7 +104,7 @@ export function MachineBrowser({ header, title, rows, empty, onConnect, clearing
 
       {selected && (
         <MachineDetails
-          t={t} language={i18n.language} row={selected} stale={stale} machine={machine} actions={actions}
+          t={t} language={i18n.language} row={selected} stale={stale} latest={latest} machine={machine} actions={actions}
           onConnect={onConnect} onClose={() => setSelectedId(null)}
           facts={machine && [[t('machines:details.added'), formatDate(machine.created_at)]]} lead={decide(selected.peerId, true)}
         >

@@ -71,6 +71,8 @@ beforeEach(async () => {
   vi.spyOn(api.machines, 'list').mockImplementation(async () => list);
   vi.spyOn(api.companies, 'list').mockResolvedValue([{ id: 'c1', name: 'Acme' }] as never);
   vi.spyOn(api.locations, 'list').mockResolvedValue([{ id: 'l1', name: 'Front desk', company_id: 'c1' }] as never);
+  vi.spyOn(api.groups, 'list').mockResolvedValue([{ id: 'g1', name: 'Tills', location_id: 'l1' }] as never);
+  vi.spyOn(api.releases, 'latest').mockResolvedValue({ tag_name: 'v0.6.19', html_url: '', assets: [] });
   vi.spyOn(api.accountSettings, 'get').mockResolvedValue({ inactive_after_days: 30 });
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -386,5 +388,92 @@ describe('the organization page', () => {
     await act(async () => { answer(); });
     expect(document.querySelector('main h1')!.textContent).toBe('All machines');
     expect(names()).toHaveLength(6);
+  });
+});
+
+describe('editing a machine', () => {
+  const field = (label: string) => {
+    const l = [...document.querySelectorAll('[data-pd-edit] label')].find(e => e.textContent === label);
+    return l && document.getElementById(l.getAttribute('for')!) as HTMLInputElement & HTMLSelectElement;
+  };
+  const choose = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(field('Place'), value);
+    field('Place')!.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const spies = () => ({
+    rename: vi.spyOn(api.machines, 'rename').mockImplementation(async (_t, _id, name) => ({ ...LAPTOP, name })),
+    place: vi.spyOn(api.placement, 'set').mockResolvedValue({ ...LAPTOP, company_id: 'c1', location_id: 'l1', group_id: 'g1', group_name: 'Tills' }),
+    password: vi.spyOn(api.machines, 'saveSavedPassword').mockResolvedValue(undefined),
+  });
+
+  it('saves the name, the group and the password, and only what changed', async () => {
+    const { rename, place, password } = spies();
+    await open('/machines/all');
+    await details(LAPTOP.peer_id);
+    await click('Edit');
+    expect(document.activeElement).toBe(field('Name'));
+    expect([...field('Place')!.options].map(o => o.textContent)).toEqual(['No place', 'Acme', 'Acme / Front desk', 'Acme / Front desk / Tills']);
+
+    await type('  Boss laptop ', field('Name')!);
+    await click('Save');
+    expect(rename).toHaveBeenCalledWith('tok', 'm2', 'Boss laptop');
+    expect(place).not.toHaveBeenCalled();
+    expect(password).not.toHaveBeenCalled();
+
+    list = list.map(m => (m.id === 'm2' ? { ...m, name: 'Boss laptop' } : m));
+    await click('Edit');
+    await choose('group:g1');
+    await type('s3cret', field('Saved password')!);
+    list = list.map(m => (m.id === 'm2' ? { ...m, company_id: 'c1', location_id: 'l1', group_id: 'g1', group_name: 'Tills', has_saved_password: true } : m));
+    await click('Save');
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect(place).toHaveBeenCalledWith('tok', 'm2', { company_id: 'c1', location_id: 'l1', group_id: 'g1' });
+    expect(password).toHaveBeenCalledWith('tok', 'm2', 's3cret');
+    expect(document.querySelector('[data-pd-edit]')).toBeNull();
+    expect(document.querySelector('[data-pd-details] dl')!.textContent).toContain('GroupTills');
+  });
+
+  it('keeps the form open when a part fails, and then sends only the rest', async () => {
+    const { rename, password } = spies();
+    password.mockRejectedValueOnce(new ApiError(500, 'down'));
+    await open('/machines/all');
+    await details(LAPTOP.peer_id);
+    await click('Edit');
+    await type('Boss laptop', field('Name')!);
+    await type('s3cret', field('Saved password')!);
+    list = list.map(m => (m.id === 'm2' ? { ...m, name: 'Boss laptop' } : m));
+    await click('Save');
+    expect(document.querySelector('[data-pd-edit] [role="alert"]')!.textContent).toContain('Not everything was saved');
+    await click('Save');
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect(password).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[data-pd-edit]')).toBeNull();
+  });
+
+  it('leaves a member their own password only', async () => {
+    auth.role = 'member';
+    spies();
+    await open('/machines/all');
+    await details(LAPTOP.peer_id);
+    await click('Edit');
+    expect(field('Name')).toBeUndefined();
+    expect(field('Place')).toBeUndefined();
+    expect(field('Saved password')).toBeDefined();
+  });
+
+  it('Escape leaves the form, not the details', async () => {
+    await open('/machines/all');
+    await details(LAPTOP.peer_id);
+    await click('Edit');
+    await act(async () => { field('Name')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(document.querySelector('[data-pd-edit]')).toBeNull();
+    expect(document.querySelector('[data-pd-details]')).not.toBeNull();
+  });
+
+  it('marks a machine with an older version, and no other', async () => {
+    list = [RECEPTION, { ...LAPTOP, agent_version: '0.6.9' }];
+    await open('/machines/all');
+    const marks = [...document.querySelectorAll('tbody [data-pd-newer]')];
+    expect(marks.map(m => m.closest('td')!.textContent)).toEqual(['0.6.9newer: 0.6.19']);
   });
 });

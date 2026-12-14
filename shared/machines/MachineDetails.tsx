@@ -7,11 +7,12 @@ import type { T } from '../viewer/t';
 import { Icon } from './Icon';
 import type { ApiMachine, MachineRow } from './list';
 import { focusIsLost } from './focus';
+import { MachineEdit, type MachineEditActions } from './MachineEdit';
 import { MachineState } from './MachineState';
+import { AgentVersion } from './version';
 
 /** What can be changed about a machine from its details. */
-export interface MachineActions {
-  isAdmin: boolean;
+export interface MachineActions extends MachineEditActions {
   forgetPassword: (machineId: string) => Promise<unknown>;
   setAutoUpdate: (machineId: string, on: boolean) => Promise<unknown>;
 }
@@ -24,6 +25,8 @@ interface Props {
   machine?: ApiMachine;
   actions: MachineActions;
   stale: boolean;
+  /** The newest PeerDesk there is, once known. */
+  latest?: string | null;
   onConnect: (peerId: string) => void;
   onClose: () => void;
   /** Instead of Connect, for a machine that cannot be connected to. */
@@ -34,9 +37,12 @@ interface Props {
   children?: ReactNode;
 }
 
-export function MachineDetails({ t, language, row, machine, actions, stale, onConnect, onClose, lead, facts, children }: Props) {
+export function MachineDetails({ t, language, row, machine, actions, stale, latest = null, onConnect, onClose, lead, facts, children }: Props) {
   const titleId = useId();
   const ref = useRef<HTMLElement>(null);
+  // The form stands alone while it is open.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = machine !== undefined && !lead && editingId === machine.id;
 
   // Opened from a row: take the focus there, so the keyboard continues here.
   useEffect(() => { ref.current?.focus(); }, [row.peerId]);
@@ -64,28 +70,30 @@ export function MachineDetails({ t, language, row, machine, actions, stale, onCo
         </div>
         <Button variant="icon" onClick={onClose} title={t('common:close')} aria-label={t('common:close')}><Icon name="close" size={16} /></Button>
       </div>
-      {lead ?? (
+      {!editing && (lead ?? (
         <>
           <Button onClick={() => onConnect(row.peerId)} disabled={offline} style={{ padding: '11px 16px' }}>
             {t('home:connect.button')}
           </Button>
           {offline && <p style={{ marginTop: -8, color: 'var(--text-2)' }}>{t('home:connect.matchOffline')}</p>}
         </>
-      )}
-      <MachineFacts t={t} row={row} more={facts} />
-      {/* Keyed: a request for one machine must not show on the next one. */}
-      {machine && !lead && <MachineOptions key={machine.id} t={t} machine={machine} actions={actions} />}
-      {children}
+      ))}
+      {/* Keyed: what was typed or asked for one machine must not show on the next. */}
+      {machine && !lead && <MachineEdit key={`edit:${machine.id}`} t={t} machine={machine} actions={actions} onEditing={on => setEditingId(on ? machine.id : null)} />}
+      {!editing && <MachineFacts t={t} row={row} latest={latest} more={facts} />}
+      {machine && !lead && !editing && <MachineOptions key={machine.id} t={t} machine={machine} actions={actions} />}
+      {!editing && children}
     </aside>
   );
 }
 
-export function MachineFacts({ t, row, more = [] }: { t: T; row: MachineRow; more?: Array<[string, string]> }) {
-  const facts: Array<[string, string | null]> = [
+export function MachineFacts({ t, row, latest = null, more = [] }: { t: T; row: MachineRow; latest?: string | null; more?: Array<[string, string]> }) {
+  const facts: Array<[string, ReactNode]> = [
     [t('home:details.id'), formatPeerId(row.peerId)],
     [t('home:list.place'), row.place],
+    [t('home:details.group'), row.group],
     [t('home:list.system'), row.os],
-    [t('home:details.version'), row.version],
+    [t('home:details.version'), row.version && <AgentVersion t={t} version={row.version} latest={latest} />],
     ...more,
   ];
   return (

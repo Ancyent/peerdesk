@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm, useNotify } from '@pd/ui';
+import { loadPlaceTree, type Placement } from '@pd/machines';
 import { api, type MachineOut } from '../api/client';
 import { localizeError } from '../api/errors';
 import { useAuth } from '../auth/useAuth';
@@ -70,6 +71,25 @@ export function useMachineActions() {
         } catch (e) { tell(t('notify:machines.deleteFailed'), e); }
       },
       // The details panel says when these fail.
+      loadPlaces: () => call(token => loadPlaceTree({
+        companies: () => api.companies.list(token),
+        locations: id => api.locations.list(token, id),
+        groups: id => api.groups.list(token, id),
+      })),
+      async rename(id: string, name: string) {
+        const saved = await call(token => api.machines.rename(token, id, name));
+        patch(id, { name: saved.name });
+      },
+      async place(id: string, to: Placement) {
+        const { company_id, location_id, group_id, group_name } = await call(token => api.placement.set(token, id, to));
+        patch(id, { company_id, location_id, group_id, group_name });
+        // The place may be one nobody pointed at before: its name is needed.
+        void refresh();
+      },
+      async savePassword(id: string, password: string) {
+        await call(token => api.machines.saveSavedPassword(token, id, password));
+        patch(id, { has_saved_password: true });
+      },
       async forgetPassword(id: string) {
         await call(token => api.machines.clearSavedPassword(token, id));
         patch(id, { has_saved_password: false });
