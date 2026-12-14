@@ -57,6 +57,12 @@ mod tests {
     }
 
     #[test]
+    fn parses_own_pointer_message() {
+        let m = serde_json::from_slice(br#"{"type":"own_pointer","on":true}"#).unwrap();
+        assert!(matches!(m, ControlMessage::OwnPointer { on: true }));
+    }
+
+    #[test]
     fn parses_set_quality_message() {
         let m: ControlMessage =
             serde_json::from_str(r#"{"type":"set_quality","bitrate_kbps":800,"fps":24,"max_height":720}"#).unwrap();

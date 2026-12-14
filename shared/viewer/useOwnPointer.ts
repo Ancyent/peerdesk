@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 const KEY = 'pd-own-pointer';
 
@@ -23,12 +23,14 @@ export function useOwnPointer({ peerId, offered, connected, watching, tell }: {
   watching: boolean;
   tell: (on: boolean) => void;
 }) {
-  const [on, setOn] = useState(() => kept().includes(peerId));
+  const before = useMemo(() => kept().includes(peerId), [peerId]);
+  const [chosen, setChosen] = useState<{ peerId: string; on: boolean } | null>(null);
+  const on = chosen?.peerId === peerId ? chosen.on : before;
   // Every connection starts without one.
   useEffect(() => { if (connected && offered) tell(on && !watching); }, [connected, offered, on, watching, tell]);
 
   const set = (next: boolean) => {
-    setOn(next);
+    setChosen({ peerId, on: next });
     try {
       const others = kept().filter(id => id !== peerId);
       localStorage.setItem(KEY, JSON.stringify(next ? [...others, peerId] : others));
