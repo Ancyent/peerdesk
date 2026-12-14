@@ -23,7 +23,7 @@ export const OS_TABS: OsTab[] = [
     match: (n) => /android|\.apk$/i.test(n),
   },
   {
-    id: 'macos', label: 'downloads:osTabs.macos', enabled: false, hasDeploy: false,
+    id: 'macos', label: 'downloads:osTabs.macos', enabled: true, hasDeploy: false,
     match: (n) => /\.dmg$|macos/i.test(n),
   },
 ];

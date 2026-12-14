@@ -163,7 +163,7 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
             options={OS_TABS.map(x => ({ value: x.id, label: t(x.label), disabled: !x.enabled }))}
           />
 
-          {release && <Group title={t('downloads:page.app')} note={t(tab.hasDeploy ? 'downloads:page.appNote' : 'downloads:page.appNoteViewer')}>
+          {release && <Group title={t('downloads:page.app')} note={t(tab.id === 'android' ? 'downloads:page.appNoteViewer' : tab.id === 'macos' ? 'downloads:page.appNoteMac' : 'downloads:page.appNote')}>
             {isLinux && (
               <div style={{ padding: '12px 16px' }}>
                 <Choice
@@ -176,6 +176,7 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
             {appAssets.length === 0 && none(isLinux
               ? t('downloads:page.noPackageForDistro', { distro: t(d.label), tag: release.tag_name })
               : t('downloads:page.noFileForOs', { os: t(tab.label), tag: release.tag_name }))}
+            {tab.id === 'macos' && appAssets.length > 0 && <Row label={t('downloads:page.firstOpenMac')} />}
             {viewerAsset && (
               <Command label={t('downloads:page.installWith')}>
                 <CodeBlock code={d.installHint.replace(/<file>/g, viewerAsset.name)} />
@@ -261,6 +262,7 @@ export function DownloadsPage({ os, onOsChange }: { os: OsId; onOsChange: (os: O
               </>
             )}
             {tab.id === 'android' && <Row label={t('downloads:page.uninstallAndroid')} />}
+            {tab.id === 'macos' && <Row label={t('downloads:page.uninstallMac')} />}
           </Group>
 
           {tab.hasDeploy && (

@@ -40,6 +40,9 @@
     "app": "Aplicația PeerDesk",
     "appNote": "Te conectezi din ea la alte calculatoare și îi lași pe alții să se conecteze la acesta.",
     "appNoteViewer": "Te conectezi din ea la alte calculatoare. Instalează fișierul APK, apoi deschide aplicația.",
+    "appNoteMac": "Te conectezi din ea la alte calculatoare și îi lași pe alții să se conecteze la acesta. Pentru macOS 13 sau mai nou, Intel și Apple Silicon.",
+    "firstOpenMac": "Prima dată macOS nu o deschide, pentru că nu e semnată încă cu un certificat Apple. Deschide Configurări sistem → Intimitate și securitate și apasă Deschide oricum lângă PeerDesk.",
+    "uninstallMac": "Închide PeerDesk, apoi trage aplicația din Aplicații în Coș.",
     "installWith": "Ca să o instalezi, rulează:",
     "agent": "Doar agentul",
     "agentNote": "Pentru un server sau un calculator la care vrei doar să ajungi: rulează în fundal și nu are fereastră. Fă un token, apoi rulează comanda pe mașina respectivă.",
@@ -52,7 +55,7 @@
     "linux": "Linux",
     "windows": "Windows",
     "android": "Android",
-    "macos": "macOS (în curând)"
+    "macos": "macOS"
   },
   "linuxDistros": {
     "ubuntu": "Ubuntu / Debian",
