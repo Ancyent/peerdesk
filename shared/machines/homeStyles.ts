@@ -46,8 +46,7 @@ const CSS = `
 [data-pd-table] :is(tbody th, tbody td) { height: 58px; padding: 0 16px 0 0; text-align: left; font-weight: 400; color: var(--text-2); border-bottom: 1px solid var(--border-dim); overflow: hidden; text-overflow: ellipsis; }
 [data-pd-table] tbody tr:last-child > * { border-bottom: 0; }
 [data-pd-table] td > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
-[data-pd-newer] { color: var(--yellow) !important; }
-[data-pd-details] dd > [data-pd-newer] { display: block; font-size: 12px; }
+[data-pd-newer] { display: block; font-size: 12px; color: var(--yellow) !important; }
 [data-pd-host-table] tbody td { height: 46px; font-variant-numeric: tabular-nums; }
 [data-pd-host-table] small { font-size: 12px; color: var(--text-3); }
 [data-pd-host-for] { width: 90px; }
