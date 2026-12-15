@@ -61,7 +61,7 @@ export function PhoneBar(p: Props) {
           would move from under the finger before the tap is over. */}
       <nav ref={bar} data-pd-phone-bar onMouseDown={e => e.preventDefault()} aria-label={t('viewer:bar.label', { name: p.name })}>
         {p.onKeyboard && !watching && button('keys', t('viewer:phone.keyboard'), () => { close(); p.onKeyboard?.(); }, { pressed: p.keyboardOpen === true })}
-        {popButton('picture', 'picture', t('viewer:bar.picture'))}
+        {!p.terminal && popButton('picture', 'picture', t('viewer:bar.picture'))}
         {p.canFiles !== false && button('files', t('viewer:bar.files'), p.onFiles)}
         {p.canAudio && button(p.audioMuted ? 'mute' : 'sound', t('viewer:bar.sound'), p.onAudio, {
           pressed: !p.audioMuted, dot: p.audioBlocked ? t('viewer:audio.blockedTitle') : undefined,

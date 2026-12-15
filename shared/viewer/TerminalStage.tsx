@@ -2,12 +2,10 @@ import { useEffect, useRef } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
+import type { T } from './t';
 
-interface Props {
-  channel: RTCDataChannel | null;
-}
-
-export function TerminalView({ channel }: Props) {
+/** A shell on the host, over the session's terminal channel. */
+export function TerminalView({ channel }: { channel: RTCDataChannel | null }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -38,6 +36,7 @@ export function TerminalView({ channel }: Props) {
     window.addEventListener('resize', onWinResize);
     if (channel.readyState === 'open') sendResize();
     else channel.addEventListener('open', sendResize, { once: true });
+    term.focus();
 
     return () => {
       channel.removeEventListener('message', onMsg);
@@ -51,8 +50,25 @@ export function TerminalView({ channel }: Props) {
   // The padding sits on a wrapper: the fit addon sizes the terminal from its
   // direct parent, so padding there would be counted as usable width.
   return (
-    <div style={{ width: '100%', height: '100%', boxSizing: 'border-box', padding: '0 10px', background: '#0d1117' }}>
+    <div data-testid="terminal-view" style={{ width: '100%', height: '100%', boxSizing: 'border-box', padding: '0 10px', background: '#0d1117' }}>
       <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
+    </div>
+  );
+}
+
+/** What a session with a host that has no screen shows: its shell, or why
+ *  there is none. With the terminal denied the agent refuses the channel, so
+ *  an empty terminal would sit there forever with no explanation. */
+export function TerminalStage({ t, channel, allowed }: { t: T; channel: RTCDataChannel | null; allowed: boolean }) {
+  if (allowed) return <TerminalView channel={channel} />;
+  return (
+    <div style={{
+      height: '100%', display: 'flex', flexDirection: 'column',
+      alignItems: 'center', justifyContent: 'center', gap: 10,
+      padding: 24, textAlign: 'center', background: 'var(--bg-base)',
+    }}>
+      <div style={{ fontSize: 15, color: 'var(--text-1)' }}>{t('viewer:terminal.disabledTitle')}</div>
+      <div style={{ fontSize: 13, color: 'var(--text-2)', maxWidth: 420 }}>{t('viewer:terminal.disabledBody')}</div>
     </div>
   );
 }

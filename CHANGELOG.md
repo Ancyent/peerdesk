@@ -2,6 +2,13 @@
 
 All notable changes to PeerDesk are documented here.
 
+## [0.7.3] — 2026-12-15
+
+### Fixed
+- **The app opens a shell on a computer without a screen**, such as a server
+  or a container, as the browser already did. It used to wait for a picture
+  that never came, so the connection seemed not to start.
+
 ## [0.7.2] — 2026-12-15
 
 ### Fixed

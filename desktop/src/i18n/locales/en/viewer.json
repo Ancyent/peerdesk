@@ -222,5 +222,9 @@
     "hint": "Tap to click. Hold for right click. Two fingers to scroll. Spread them to look closer.",
     "gotIt": "Got it",
     "pending": "Text from the other machine is waiting to be copied here"
+  },
+  "terminal": {
+    "disabledTitle": "Terminal access is turned off",
+    "disabledBody": "The host has disabled terminal access on this machine, so there is no shell to show. Ask them to allow it in PeerDesk settings."
   }
 }

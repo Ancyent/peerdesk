@@ -30,6 +30,7 @@ export { pressWith, type Modifier, type KeyEventOut } from './stickyKeys';
 export { SENTINEL as SOFT_KEYBOARD_SENTINEL, typedKeys, rearm as rearmSoftKeyboard, type KeyPress } from './softKeyboard';
 export { SessionBar, FullscreenPill, PictureSettings, KeysSettings, type SessionBarProps } from './SessionBar';
 export { SessionNotice, type SessionNoticeProps } from './SessionNotice';
+export { TerminalStage, TerminalView } from './TerminalStage';
 export { ConnectSheet, type ConnectSheetProps } from './ConnectSheet';
 export { SessionIcon, type SessionIconName } from './SessionIcon';
 export { useSessionStyles } from './sessionStyles';

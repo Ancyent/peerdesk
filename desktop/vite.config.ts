@@ -25,7 +25,7 @@ export default defineConfig({
     // pinning a fixed list of exact resolved files. See web/vite.config.ts
     // for the full rationale (works today only by the classic resolver's
     // root fallback; a rolldown-resolver upgrade would break it silently).
-    dedupe: ['react', 'react-dom'],
+    dedupe: ['react', 'react-dom', '@xterm/xterm', '@xterm/addon-fit'],
   },
   server: {
     port: 1420,

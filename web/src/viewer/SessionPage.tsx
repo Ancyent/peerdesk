@@ -8,13 +8,12 @@ import {
   ConnectSheet, FullscreenPill, SessionBar, SessionNotice, StatsOverlay,
   formatAgo, formatPeerId, isMac, saveScreenshot, sendKeyCombo, sessionFlexDirection, toIceServers, toToolbarPosition,
   useOwnPointer, useSavedPassword, useSessionFullscreen, useStats, useViewerSession,
-  VIDEO_FORMAT_KEY, toVideoFormat,
+  TerminalStage, VIDEO_FORMAT_KEY, toVideoFormat,
 } from '@pd/viewer';
 import { api, type MachineOut } from '../api/client';
 import { useAuth } from '../auth/useAuth';
 import { useBrandingContext } from '../branding/BrandingContext';
 import { FilesPanel } from '../components/FilesPanel';
-import { TerminalView } from '../components/TerminalView';
 import { Viewer, type ViewerHandle } from '../components/Viewer';
 import { getConfig } from '../config';
 import { brandLogo } from '../hooks/useBranding';
@@ -213,21 +212,7 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
       )}
       <div data-testid="viewer-stage" style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', background: '#000' }}>
         {terminal
-          ? (s.capabilities?.terminal === false
-              // A terminal session with the terminal denied has nothing to
-              // show: the agent refuses the channel, so TerminalView would sit
-              // empty forever with no explanation. Say what happened instead.
-              ? (
-                <div style={{
-                  height: '100%', display: 'flex', flexDirection: 'column',
-                  alignItems: 'center', justifyContent: 'center', gap: 10,
-                  padding: 24, textAlign: 'center', background: 'var(--bg-base)',
-                }}>
-                  <div style={{ fontSize: 15, color: 'var(--text-1)' }}>{t('viewer:terminal.disabledTitle')}</div>
-                  <div style={{ fontSize: 13, color: 'var(--text-2)', maxWidth: 420 }}>{t('viewer:terminal.disabledBody')}</div>
-                </div>
-              )
-              : <TerminalView channel={link.getTerminalChannel()} />)
+          ? <TerminalStage t={t} channel={link.getTerminalChannel()} allowed={s.capabilities?.terminal !== false} />
           : (
             <Viewer
               ref={viewerRef}

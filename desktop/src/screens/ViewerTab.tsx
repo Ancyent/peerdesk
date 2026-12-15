@@ -5,7 +5,7 @@ import { useNotify } from '@pd/ui';
 import { useRemoteAudio } from '@pd/audio';
 import { ClipboardPanel, useClipboardSync } from '@pd/clipboard';
 import {
-  ConnectSheet, FullscreenPill, RemotePointer, SessionBar, SessionNotice, StatsOverlay,
+  ConnectSheet, FullscreenPill, RemotePointer, SessionBar, SessionNotice, StatsOverlay, TerminalStage,
   formatAgo, formatPeerId, normToPx, pxToNorm, sendKeyCombo, sessionFlexDirection, toToolbarPosition,
   useLastPicture, useOwnPointer, useRemoteKeys, useSavedPassword, useSessionFullscreen, useStats, useViewerSession, useWheel, type SendFn, type SessionBarProps, type SessionPhase,
 } from '@pd/viewer';
@@ -118,6 +118,9 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
   });
   const { phase, link } = s;
   const connected = phase === 'connected';
+  // A host without a screen (a server, a container) gives a shell instead of
+  // a picture: everything that belongs to the picture stays out of the way.
+  const terminal = s.mode === 'terminal';
   const videoRef = useRef<HTMLVideoElement>(null);
   const stretched = prefs.viewMode === 'stretch';
   // No scrolling to it: the part of a larger picture someone looks at stays.
@@ -176,13 +179,13 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
   // feature never sends `clipboard`, and never synced. A write that still
   // fails (Android's webview fallback) leaves the host text pending, shown on
   // the bar's button, instead of a toast per remote copy.
-  const clipboardOn = connected && prefs.clipboard && s.capabilities?.clipboard === true;
+  const clipboardOn = connected && !terminal && prefs.clipboard && s.capabilities?.clipboard === true;
   const clipboard = useClipboardSync({ enabled: clipboardOn, paused: !inFront, send: link.sendClipboard, local: desktopClipboard, pollMs: 1000 });
   clipboardReceiveRef.current = clipboard.receive;
 
   // The host's sound, when it announced audio. Hosts that keep it off, and
   // agents older than the feature, send no `audio` and no track.
-  const audioOn = connected && s.capabilities?.audio === true;
+  const audioOn = connected && !terminal && s.capabilities?.audio === true;
   const audio = useRemoteAudio({ enabled: audioOn, stream: link.audioStream, startMuted: !prefs.sound });
 
   const stats = useStats(link.getPc, connected);
@@ -191,10 +194,10 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
   // them and stop drawing the crosshair that promises they land. `undefined`
   // (an agent older than this feature) still injects input, so silence is not
   // denial. Same reading, same behaviour as the web viewer.
-  const canInput = connected && s.capabilities?.input !== false && !watchOnly;
+  const canInput = connected && !terminal && s.capabilities?.input !== false && !watchOnly;
 
   // A finger is no pointer: on a phone the remote one is the only one there is.
-  const pointerOffered = !isTouchDevice() && s.capabilities?.ownPointer === true;
+  const pointerOffered = !terminal && !isTouchDevice() && s.capabilities?.ownPointer === true;
   const ownPointer = useOwnPointer({ peerId: session.id, offered: pointerOffered, connected, watching: watchOnly, tell: link.setOwnPointer });
   const pointerAway = () => { if (canInput && ownPointer.on) link.sendInput({ type: 'pointer_left' }); };
 
@@ -231,8 +234,8 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
   }, [inSession, link.stream]);
 
   // Typing goes to the remote screen from the moment it is there, again after
-  // it came back.
-  useEffect(() => { if (connected) focusScreen(); }, [connected]);
+  // it came back. A shell takes it by itself.
+  useEffect(() => { if (connected && !terminal) focusScreen(); }, [connected, terminal]);
 
   const original = useOriginalSize(videoRef, inSession && prefs.viewMode === 'original', link.stream, s.displays.find(d => d.index === s.display));
 
@@ -274,7 +277,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
   const showBar = !full.on || full.barOpen;
   const onBar = position === 'top';
   const bar: SessionBarProps = {
-    t, name, position, stats,
+    t, name, position, stats, terminal,
     link: connected ? 'up' : phase === 'lost' && !s.gaveUp ? 'trying' : 'ended',
     displays: s.displays, display: s.display, displaysHeld: !s.serverLink,
     onDisplay: (i) => { s.switchDisplay(i); focusScreen(); },
@@ -286,7 +289,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
     cmdAsCtrl, onCmdAsCtrl: isMac ? setCmdAsCtrl : undefined,
     ownPointer: ownPointer.on, onOwnPointer: pointerOffered ? ownPointer.set : undefined,
     onKeys: (combo) => { sendKeyCombo(combo, link.sendInput); focusScreen(); },
-    onKeyboard: isTouchDevice() ? touch.toggleKeyboard : undefined, keyboardOpen: touch.keyboardOpen,
+    onKeyboard: isTouchDevice() && !terminal ? touch.toggleKeyboard : undefined, keyboardOpen: touch.keyboardOpen,
     canFiles: s.capabilities?.file_transfer, filesOpen: showFiles, onFiles: () => {
       // The dialog is outside the session, so full screen would hide it.
       if (full.on) full.toggle();
@@ -329,8 +332,9 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
         style={{ position: 'fixed', left: 0, bottom: 0, width: 1, height: 1, opacity: 0, border: 0, padding: 0, resize: 'none', pointerEvents: 'none' }}
       />
       <div data-testid="viewer-stage" style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', background: '#000' }}>
+        {terminal && <TerminalStage t={t} channel={link.getTerminalChannel()} allowed={s.capabilities?.terminal !== false} />}
         {/* Scrolls only for a picture in its original size that does not fit. */}
-        <div data-testid="viewer-scroll" style={{ position: 'absolute', inset: 0, display: 'flex', overflow: original ? 'auto' : 'hidden' }}>
+        {!terminal && <div data-testid="viewer-scroll" style={{ position: 'absolute', inset: 0, display: 'flex', overflow: original ? 'auto' : 'hidden' }}>
         <div style={{ position: 'relative', flex: 'none', margin: 'auto', width: original?.width ?? '100%', height: original?.height ?? '100%', ...(touch.zoom.scale > 1 ? { transformOrigin: '0 0', transform: `translate(${touch.zoom.x}px, ${touch.zoom.y}px) scale(${touch.zoom.scale})` } : {}) }}>
         <video
           ref={videoRef}
@@ -371,9 +375,9 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
           return p ? <RemotePointer left={p.left} top={p.top} scale={zoomed} theirs={ownPointer.on && canInput} /> : null;
         })()}
         </div>
-        </div>
+        </div>}
         {/* In the stage, so it can never cover the docked bar. */}
-        {keepNumbers && connected && <StatsOverlay stats={stats} targetKbps={s.quality.bitrate_kbps} t={t} corner="bottom-left" />}
+        {keepNumbers && connected && !terminal && <StatsOverlay stats={stats} targetKbps={s.quality.bitrate_kbps} t={t} corner="bottom-left" />}
         {clipboardOn && showClipboard && (
           <ClipboardPanel
             sync={clipboard}

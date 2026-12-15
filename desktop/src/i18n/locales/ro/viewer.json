@@ -222,5 +222,9 @@
     "hint": "Atinge pentru clic. Ține apăsat pentru clic dreapta. Două degete pentru derulare. Depărtează-le ca să vezi mai de aproape.",
     "gotIt": "Am înțeles",
     "pending": "Un text de pe cealaltă mașină așteaptă să fie copiat aici"
+  },
+  "terminal": {
+    "disabledTitle": "Accesul la terminal este dezactivat",
+    "disabledBody": "Gazda a dezactivat accesul la terminal pe această mașină, deci nu există niciun shell de afișat. Cere-i să îl permită din setările PeerDesk."
   }
 }

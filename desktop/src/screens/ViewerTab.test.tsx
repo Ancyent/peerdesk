@@ -472,6 +472,40 @@ describe('ViewerTab input capability gate', () => {
   });
 });
 
+describe('ViewerTab with a host that has no screen', () => {
+  // A server or a container: the agent says so and offers a shell instead.
+  async function reachShell(terminal: boolean) {
+    mount();
+    await askToConnect();
+    await signal({ type: 'joined' });
+    await signal({ type: 'session_mode', mode: 'terminal' });
+    await signal({ type: 'capabilities', input: true, file_transfer: true, terminal });
+    await act(async () => { linkEvent.current('up'); });
+  }
+
+  it('shows the shell where the picture would be, and nothing that belongs to a picture', async () => {
+    await reachShell(true);
+    const stage = container!.querySelector('[data-testid="viewer-stage"]')!;
+    expect(stage.querySelector('[data-testid="terminal-view"]')).not.toBeNull();
+    expect(container!.querySelector('video')).toBeNull();
+    expect(button('Picture')).toBeUndefined();
+    // Still connected: not a session that never started.
+    expect(onStateChange).toHaveBeenLastCalledWith(session.id, 'connected');
+  });
+
+  it('says why there is nothing when the host turned the terminal off', async () => {
+    await reachShell(false);
+    expect(container!.querySelector('[data-testid="terminal-view"]')).toBeNull();
+    expect(container!.textContent).toContain('Terminal access is turned off');
+  });
+
+  it('shows the picture as before for a host with a screen', async () => {
+    const video = await reachSession();
+    expect(video).not.toBeNull();
+    expect(container!.querySelector('[data-testid="terminal-view"]')).toBeNull();
+  });
+});
+
 describe('ViewerTab video stage', () => {
   const mountConnected = () => reachSession();
 

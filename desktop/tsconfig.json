@@ -30,7 +30,9 @@
       "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
       "react/jsx-dev-runtime": ["./node_modules/@types/react/jsx-dev-runtime"],
       "react-dom": ["./node_modules/@types/react-dom"],
-      "react-dom/client": ["./node_modules/@types/react-dom/client"]
+      "react-dom/client": ["./node_modules/@types/react-dom/client"],
+      "@xterm/xterm": ["./node_modules/@xterm/xterm"],
+      "@xterm/addon-fit": ["./node_modules/@xterm/addon-fit"]
     }
   },
   "include": ["src", "../shared/ui", "../shared/auth", "../shared/clipboard", "../shared/audio", "../shared/viewer"],

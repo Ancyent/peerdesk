@@ -36,7 +36,7 @@ export default defineConfig({
     // resolver failing to walk up past web/. `dedupe` handles this for every
     // subpath via the package's normal `exports` conditions, unlike pinning
     // a fixed list of exact resolved files.
-    dedupe: ['react', 'react-dom'],
+    dedupe: ['react', 'react-dom', '@xterm/xterm', '@xterm/addon-fit'],
   },
   test: {
     include: [
