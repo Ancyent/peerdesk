@@ -1,18 +1,18 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionStart } from '../types';
 
-/** Gates opening a session behind sign-in, and survives a cancel that lands
- *  while the sign-in request is still in flight.
+/** Holds a connection back only while there is no server to reach the machine
+ *  through. With a server known, no account is needed: the machine itself asks
+ *  for its password or for someone there to accept. Signed out on a phone that
+ *  has no server yet, the peer id waits while the sign-in dialog asks for one,
+ *  and the session opens as soon as either a server or an account is there.
  *
- *  `pendingConnect` (state) is what the modal renders from. `pendingConnectRef`
- *  is what `handleSignIn` reads once `signIn` resolves — not the `peerId`
- *  argument closed over at call time, because that capture is a `const` from
- *  the render that started the request: it is always truthy inside its own
- *  closure and can never observe a `cancel()` that runs later, in a
- *  different render. The ref is the one piece of state both the cancel path
- *  and the async continuation can actually see live. */
+ *  `pendingConnect` (state) is what the dialog renders from.
+ *  `pendingConnectRef` is what the opening effect reads: a cancel that lands
+ *  while a sign-in request is still in flight clears it, and that is the one
+ *  piece of state both the cancel and the later render can see live. */
 export function useConnectGate(
-  user: unknown,
+  canConnect: boolean,
   signIn: (email: string, password: string, code?: string) => Promise<void>,
   openSession: (peerId: string, start?: SessionStart) => void,
 ) {
@@ -20,13 +20,22 @@ export function useConnectGate(
   const pendingConnectRef = useRef<string | null>(null);
 
   const requestConnect = useCallback((peerId: string, start?: SessionStart) => {
-    if (!user) {
+    if (!canConnect) {
       pendingConnectRef.current = peerId;
       setPendingConnect(peerId);
       return;
     }
     openSession(peerId, start);
-  }, [user, openSession]);
+  }, [canConnect, openSession]);
+
+  // A server typed in, or an account signed into, lets the waiting one through.
+  useEffect(() => {
+    const peerId = pendingConnectRef.current;
+    if (!canConnect || !peerId) return;
+    pendingConnectRef.current = null;
+    setPendingConnect(null);
+    openSession(peerId);
+  }, [canConnect, openSession]);
 
   // Fires on Cancel, Esc, and an overlay click alike (Modal routes all three
   // to onClose). Clearing the ref here is what makes a cancel during an
@@ -38,13 +47,7 @@ export function useConnectGate(
 
   const handleSignIn = useCallback(async (email: string, password: string, code?: string) => {
     await signIn(email, password, code);
-    const peerId = pendingConnectRef.current;
-    if (peerId) {
-      pendingConnectRef.current = null;
-      setPendingConnect(null);
-      openSession(peerId);
-    }
-  }, [signIn, openSession]);
+  }, [signIn]);
 
   return { pendingConnect, requestConnect, cancel, handleSignIn };
 }

@@ -10,84 +10,78 @@ import { useConnectGate } from './useConnectGate';
 let root: Root | null = null;
 let host: HTMLDivElement;
 beforeEach(() => { host = document.createElement('div'); document.body.appendChild(host); });
-afterEach(() => { act(() => { root?.unmount(); }); host.remove(); vi.restoreAllMocks(); });
+afterEach(() => { act(() => { root?.unmount(); }); root = null; host.remove(); vi.restoreAllMocks(); });
 
-function Probe({ user, signIn, openSession, onReady }: {
-  user: unknown;
+function Probe({ canConnect, signIn, openSession, onReady }: {
+  canConnect: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   openSession: (peerId: string) => void;
   onReady: (gate: ReturnType<typeof useConnectGate>) => void;
 }) {
-  const gate = useConnectGate(user, signIn, openSession);
+  const gate = useConnectGate(canConnect, signIn, openSession);
   onReady(gate);
   return null;
 }
 
 function mount(
-  user: unknown,
+  canConnect: boolean,
   signIn: (email: string, password: string) => Promise<void>,
   openSession: (peerId: string) => void,
 ) {
   let latest!: ReturnType<typeof useConnectGate>;
-  act(() => {
-    root = createRoot(host);
-    root.render(<Probe user={user} signIn={signIn} openSession={openSession} onReady={g => { latest = g; }} />);
+  const draw = (can: boolean) => act(() => {
+    root ??= createRoot(host);
+    root.render(<Probe canConnect={can} signIn={signIn} openSession={openSession} onReady={g => { latest = g; }} />);
   });
-  return () => latest;
+  draw(canConnect);
+  return { gate: () => latest, redraw: draw };
 }
 
 describe('useConnectGate', () => {
-  it('opens the session immediately when already signed in', () => {
+  // The case people hit: set up with a server, nobody signed in, the ID and
+  // the machine's password known. The machine asks; no account does.
+  it('opens the session at once when a server is known, signed in or not', () => {
     const openSession = vi.fn();
-    const gate = mount({ id: '1' }, async () => {}, openSession);
+    const { gate } = mount(true, async () => {}, openSession);
     act(() => { gate().requestConnect('123456789'); });
     expect(openSession).toHaveBeenCalledWith('123456789', undefined);
     expect(gate().pendingConnect).toBeNull();
   });
 
-  it('parks the peer id and defers to sign-in when signed out', () => {
+  it('holds the peer id while there is no server and nobody signed in', () => {
     const openSession = vi.fn();
-    const gate = mount(null, async () => {}, openSession);
+    const { gate } = mount(false, async () => {}, openSession);
     act(() => { gate().requestConnect('123456789'); });
     expect(openSession).not.toHaveBeenCalled();
     expect(gate().pendingConnect).toBe('123456789');
   });
 
-  // The mirror of the race test below: the ordinary, un-cancelled path must
-  // still open the session once sign-in resolves, so the pair actually
-  // discriminates a broken guard from one that just never opens anything.
-  it('opens the parked session once sign-in resolves, with no cancel', async () => {
+  // A phone told its server, or signed in, goes on to the machine it asked for.
+  it('opens the held session once a server or an account is there', () => {
     const openSession = vi.fn();
-    let resolveSignIn!: () => void;
-    const signIn = vi.fn(() => new Promise<void>(resolve => { resolveSignIn = resolve; }));
-    const gate = mount(null, signIn, openSession);
+    const { gate, redraw } = mount(false, async () => {}, openSession);
     act(() => { gate().requestConnect('123456789'); });
-
-    let pending!: Promise<void>;
-    act(() => { pending = gate().handleSignIn('ana@example.com', 'right'); });
-    await act(async () => { resolveSignIn(); await pending; });
-
+    redraw(true);
+    expect(openSession).toHaveBeenCalledTimes(1);
     expect(openSession).toHaveBeenCalledWith('123456789');
     expect(gate().pendingConnect).toBeNull();
   });
 
-  // The bug this proves fixed: submit credentials, then Cancel (or Esc, or
-  // the overlay — Modal routes all three to onCancel) while the sign-in
-  // request is still in flight. A guard that reads a `const` captured at the
-  // moment the request started can never see the later cancel, because that
-  // capture is always truthy inside its own closure. openSession must not
-  // fire once the in-flight request finally resolves.
+  // Submit credentials, then Cancel (or Esc, or the overlay) while the
+  // request is still in flight: the sign-in that lands later must not open
+  // the session that was given up.
   it('does not open a session cancelled while sign-in was still in flight', async () => {
     const openSession = vi.fn();
     let resolveSignIn!: () => void;
     const signIn = vi.fn(() => new Promise<void>(resolve => { resolveSignIn = resolve; }));
-    const gate = mount(null, signIn, openSession);
+    const { gate, redraw } = mount(false, signIn, openSession);
     act(() => { gate().requestConnect('123456789'); });
 
     let pending!: Promise<void>;
     act(() => { pending = gate().handleSignIn('ana@example.com', 'right'); });
     act(() => { gate().cancel(); }); // Cancel lands before the request resolves.
     await act(async () => { resolveSignIn(); await pending; });
+    redraw(true); // Signed in now.
 
     expect(openSession).not.toHaveBeenCalled();
     expect(gate().pendingConnect).toBeNull();

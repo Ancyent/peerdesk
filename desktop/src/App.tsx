@@ -89,14 +89,12 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     });
   }, [setSessions, nameOf, notify, t]);
 
-  // Hosting works with no account at all, so this stays ungated until the
-  // moment someone tries to connect *out* — that is the one action that
-  // needs to know who is asking. Not signed in: the gate parks the peer id
-  // and surfaces the modal instead of opening the session; see
-  // useConnectGate.ts for why that hand-off goes through a ref rather than a
-  // plain closure over `pendingConnect`.
+  // Neither hosting nor connecting out needs an account: knowing the ID and
+  // the machine's password, or being accepted there, is enough. Only with no
+  // server at all (a phone not told one yet) does the gate park the peer id
+  // and surface the dialog, which asks for a server or an account.
   const { pendingConnect, requestConnect: handleConnect, cancel: cancelPendingConnect, handleSignIn } =
-    useConnectGate(user, signIn, openSession);
+    useConnectGate(Boolean(user || status.server_url), signIn, openSession);
 
   const openSettings = (page: SettingsPage) => {
     setFirst(false);
@@ -180,16 +178,6 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     phoneShell()?.keepAwake(working);
     if (!working) phoneShell()?.immersive(false);
   }, [working]);
-
-  // A machine asked for on one server is not there on another.
-  const askedOn = useRef(status.server_url);
-  useEffect(() => {
-    const before = askedOn.current;
-    askedOn.current = status.server_url;
-    if (canHost || !before || before === status.server_url || !pendingConnect) return;
-    cancelPendingConnect();
-    setSignInOpen(true);
-  }, [status.server_url, pendingConnect, cancelPendingConnect]);
 
   const signInDialog = (pendingConnect || signInOpen) && (
     <LoginModal

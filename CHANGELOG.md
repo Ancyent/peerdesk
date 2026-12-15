@@ -2,6 +2,18 @@
 
 All notable changes to PeerDesk are documented here.
 
+## [0.7.6] — 2026-12-15
+
+### Changed
+- **Connecting needs no account.** With the app set up for a server, typing
+  another machine's ID connects straight away: that machine asks for its
+  password, temporary or permanent, or for someone there to accept. Signing
+  in is still there for your own list of machines and saved passwords.
+
+### Fixed
+- **A session that drops while the server restarts keeps trying** instead of
+  stopping with "no access".
+
 ## [0.7.5] — 2026-12-15
 
 ### Added

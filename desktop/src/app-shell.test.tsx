@@ -126,11 +126,12 @@ describe('the app around the home screen', () => {
     await tell('tray-action', 'access');
     expect(tray().find(i => i.id === 'access')?.checked).toBe(false);
     expect(localStorage.getItem('pd-last-access')).toBe('full');
-    // Signed out: connecting asks for the account first, in this window.
+    // Signed out, with a server: the machine asks for its password, no
+    // account is needed, so the session opens straight away.
     await tell('tray-action', 'open:987654321');
     expect(called('focus_main_window')).toHaveLength(1);
-    expect(called('open_session_window')).toEqual([]);
-    expect(document.body.querySelector('input[type="email"]')).not.toBeNull();
+    expect(called('open_session_window')).toEqual([{ peerId: '987654321', title: '987 654 321' }]);
+    expect(document.body.querySelector('input[type="email"]')).toBeNull();
     await tell('visitor', null);
     expect(tray()[0].id).toBe('id');
   });
