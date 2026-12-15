@@ -318,6 +318,38 @@ describe('a connection that is lost', () => {
     expect(joins()).toBe(2);
   });
 
+  it('tries again when signed in but the access check could not be fetched, as while the server restarts', async () => {
+    // Signed in, but the ticket did not come: the server was restarting.
+    ask = send => send({ type: 'join', peer_id: '1', password: 'p', token: 'jwt' });
+    await connected();
+    await dropSocket();
+    await loseLink();
+    await tick();
+    await openSocket();
+    await say({ type: 'error', code: 'ticket_required' });
+    expect(s.phase).toBe('lost');
+    // The next turn brings the ticket, and the session back.
+    ask = send => send({ type: 'join', peer_id: '1', password: 'p', token: 'jwt', ticket: 't' });
+    await tick(1_000);
+    await openSocket();
+    expect(joins()).toBe(3);
+  });
+
+  it('a refusal for having no access is final for someone who is not signed in, and when asking anew', async () => {
+    await connected();
+    await dropSocket();
+    await loseLink();
+    await tick();
+    await openSocket();
+    await say({ type: 'error', code: 'ticket_required' });
+    expect(s.phase).toBe('failed');
+    expect(s.failure?.kind).toBe('noAccess');
+    ask = send => send({ type: 'join', peer_id: '1', password: 'p', token: 'jwt' });
+    await askToJoin();
+    await say({ type: 'error', code: 'ticket_required' });
+    expect(s.phase).toBe('failed');
+  });
+
   it('gives up, stays on the lost screen, and starts over when asked', async () => {
     await connected();
     await dropSocket();

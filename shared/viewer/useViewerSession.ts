@@ -176,9 +176,14 @@ export function useViewerSession(options: ViewerSessionOptions) {
   const hangUp = () => { cut(); link.disconnect(); };
   const end = () => { reconnector.stop(); hangUp(); setFailure(null); setPhase('idle'); };
 
+  // The last request went signed in but without an access ticket: fetching one
+  // failed, as it does while the server restarts.
+  const noTicket = useRef(false);
+
   /** What this request says to the server; nothing once it is not the latest. */
   const sender = (mine: number): SendFn => (m) => {
     if (mine !== request.current) return;
+    if (m.type === 'join' || m.type === 'auth_response') noTicket.current = Boolean(m.token) && !m.ticket;
     const resume = reconnector.trying && viewerId.current;
     signaling.send(resume && (m.type === 'join' || m.type === 'auth_response') ? { ...m, resume } : m);
   };
@@ -263,7 +268,13 @@ export function useViewerSession(options: ViewerSessionOptions) {
       case 'error':
       case 'denied':
         // About a request. A session that is up has none open.
-        if (phaseRef.current !== 'connected') attemptFailed(failureOf(msg));
+        if (phaseRef.current !== 'connected') {
+          const f = failureOf(msg);
+          // Coming back, a session that had access is refused for want of a
+          // ticket it could not fetch: the next turn may bring one.
+          const fetchFailed = reconnector.trying && f.kind === 'noAccess' && noTicket.current;
+          attemptFailed(fetchFailed ? { ...f, retryable: true } : f);
+        }
         break;
       case 'agent_disconnected':
         setLinked(false);
