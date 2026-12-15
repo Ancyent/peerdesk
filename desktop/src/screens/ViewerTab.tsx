@@ -151,7 +151,7 @@ export function ViewerTab({ session, signalingUrl, onStateChange, onClose, onBac
   const [showFiles, setShowFiles] = useState(false);
   const [showClipboard, setShowClipboard] = useState(false);
   const [keepNumbers, setKeepNumbers] = useState(false);
-  const [showCursor, setShowCursor] = useState(true);
+  const [showCursor, setShowCursor] = useState(false);
   const [watchOnly, setWatchOnly] = useState(false);
   const [cmdAsCtrl, setCmdAsCtrl] = useState(prefs.cmdAsCtrl);
   // The whole session (bar + remote screen): what fullscreen covers.

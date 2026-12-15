@@ -106,7 +106,7 @@ export function SessionPage({ peerId, machine, onClose }: Props) {
   const closePanel = () => { setPanel(null); viewerRef.current?.focus(); };
   const togglePanel = (which: 'files' | 'clipboard') => { if (panel === which) closePanel(); else setPanel(which); };
   const [keepNumbers, setKeepNumbers] = useState(false);
-  const [showCursor, setShowCursor] = useState(true);
+  const [showCursor, setShowCursor] = useState(false);
   const [watchOnly, setWatchOnly] = useState(false);
   const [cmdAsCtrl, setCmdAsCtrl] = useState(() => localStorage.getItem(CMD_KEY) !== '0');
   const keepCmdAsCtrl = (on: boolean) => { setCmdAsCtrl(on); localStorage.setItem(CMD_KEY, on ? '1' : '0'); };

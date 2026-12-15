@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
-const KEY = 'pd-own-pointer';
+/** The machines it was turned off for; it is on for every other one. */
+const KEY = 'pd-own-pointer-off';
 
 const kept = (): string[] => {
   try {
@@ -12,8 +13,8 @@ const kept = (): string[] => {
 };
 
 /** Whether this viewer points with a pointer of its own and leaves the one at
- *  that machine alone, except to click, drag, scroll or look. Kept on this
- *  device for each machine: it suits one where somebody sits. */
+ *  that machine alone, except to click, drag, scroll or look. On unless turned
+ *  off for that machine, which is kept on this device. */
 export function useOwnPointer({ peerId, offered, connected, watching, tell }: {
   peerId: string;
   /** The host knows how, and lets this viewer use its mouse. */
@@ -23,7 +24,7 @@ export function useOwnPointer({ peerId, offered, connected, watching, tell }: {
   watching: boolean;
   tell: (on: boolean) => void;
 }) {
-  const before = useMemo(() => kept().includes(peerId), [peerId]);
+  const before = useMemo(() => !kept().includes(peerId), [peerId]);
   const [chosen, setChosen] = useState<{ peerId: string; on: boolean } | null>(null);
   const on = chosen?.peerId === peerId ? chosen.on : before;
   // Every connection starts without one.
@@ -33,7 +34,7 @@ export function useOwnPointer({ peerId, offered, connected, watching, tell }: {
     setChosen({ peerId, on: next });
     try {
       const others = kept().filter(id => id !== peerId);
-      localStorage.setItem(KEY, JSON.stringify(next ? [...others, peerId] : others));
+      localStorage.setItem(KEY, JSON.stringify(next ? others : [...others, peerId]));
     } catch { /* storage is off: for this session only */ }
   };
   return { on: on && offered, set };

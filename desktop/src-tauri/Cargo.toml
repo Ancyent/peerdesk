@@ -46,3 +46,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 winreg = "0.55"
 
 [workspace]
+
+# Our copy of xcap: see vendor/xcap/PEERDESK.md.
+[patch.crates-io]
+xcap = { path = "../../vendor/xcap" }

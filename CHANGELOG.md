@@ -2,6 +2,17 @@
 
 All notable changes to PeerDesk are documented here.
 
+## [Unreleased]
+
+### Fixed
+- **A Mac's own pointer is no longer part of the picture.** It was recorded
+  into the video, so "Show their mouse pointer" could not hide it.
+
+### Changed
+- **"Show their mouse pointer" starts off and "Keep our mouse pointers apart"
+  starts on**, in the browser and in the app. Turned off for a machine, the
+  second stays off for it on that device.
+
 ## [0.7.1] — 2026-12-15
 
 ### Fixed

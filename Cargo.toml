@@ -1,3 +1,7 @@
 [workspace]
 members = ["agent"]
 resolver = "2"
+
+# Our copy of xcap: see vendor/xcap/PEERDESK.md.
+[patch.crates-io]
+xcap = { path = "vendor/xcap" }

@@ -123,7 +123,7 @@ describe('SessionPage', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('keeps the pointers apart where the host can, also the next time', async () => {
+  it('keeps the pointers apart where the host can, unless turned off, also the next time', async () => {
     const open = async (own_pointer?: boolean) => {
       await mount();
       fill(password(), 'pw'); await submit();
@@ -138,10 +138,6 @@ describe('SessionPage', () => {
     expect(named('Keep our mouse pointers apart')).toBeUndefined();
     expect(wire.setOwnPointer).not.toHaveBeenCalled();
     await say({ type: 'capabilities', input: true, file_transfer: true, terminal: true, own_pointer: true });
-    expect(wire.setOwnPointer).toHaveBeenLastCalledWith(false);
-    leave();
-    expect(wire.sendInput).not.toHaveBeenCalled();
-    act(() => named('Keep our mouse pointers apart').click());
     expect(wire.setOwnPointer).toHaveBeenLastCalledWith(true);
     leave();
     expect(wire.sendInput).toHaveBeenLastCalledWith({ type: 'pointer_left' });
@@ -152,10 +148,26 @@ describe('SessionPage', () => {
     await act(async () => { wire.onLink('up'); });
     expect(wire.setOwnPointer).toHaveBeenCalledWith(true);
 
+    wire.sendInput.mockReset();
+    if (!named('Keep our mouse pointers apart')) act(() => named('Keys').click());
+    act(() => named('Keep our mouse pointers apart').click());
+    expect(wire.setOwnPointer).toHaveBeenLastCalledWith(false);
+    leave();
+    expect(wire.sendInput).not.toHaveBeenCalled();
+
     act(() => root.unmount());
     root = createRoot(host);
     await open(true);
-    expect(named('Keep our mouse pointers apart').getAttribute('aria-checked')).toBe('true');
+    expect(named('Keep our mouse pointers apart').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('shows their pointer only when asked to', async () => {
+    await mount();
+    fill(password(), 'pw'); await submit();
+    await say({ type: 'joined' });
+    await act(async () => { wire.onLink('up'); });
+    act(() => named('Picture').click());
+    expect(named('Show their mouse pointer').getAttribute('aria-checked')).toBe('false');
   });
 
   it('a click on the picture takes the keyboard back from the bar', async () => {
