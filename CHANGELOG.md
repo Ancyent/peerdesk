@@ -2,7 +2,7 @@
 
 All notable changes to PeerDesk are documented here.
 
-## [Unreleased]
+## [0.7.1] — 2026-12-15
 
 ### Fixed
 - **macOS no longer forgets what you allowed with every new version.** Every
