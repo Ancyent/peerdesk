@@ -2,7 +2,7 @@
 
 All notable changes to PeerDesk are documented here.
 
-## [Unreleased]
+## [0.7.2] — 2026-12-15
 
 ### Fixed
 - **A Mac's own pointer is no longer part of the picture.** It was recorded
