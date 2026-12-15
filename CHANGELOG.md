@@ -2,6 +2,13 @@
 
 All notable changes to PeerDesk are documented here.
 
+## [0.7.4] — 2026-12-15
+
+### Fixed
+- **The Mac app shows the other computer's screen again.** On recent macOS its
+  request asked for no picture, so the session connected and stayed empty.
+  Safari on the website had the same problem.
+
 ## [0.7.3] — 2026-12-15
 
 ### Fixed

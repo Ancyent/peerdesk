@@ -25,7 +25,9 @@ class FakePC {
   onicecandidate: unknown = null;
   localDescription: { type: string; sdp: string } | null = null;
   offerOptions: unknown = null;
+  transceivers: { kind: string; direction?: string }[] = [];
   constructor() { FakePC.last = this; }
+  addTransceiver(kind: string, init?: { direction?: string }) { this.transceivers.push({ kind, direction: init?.direction }); }
   createDataChannel() { return { readyState: 'connecting', addEventListener() {}, removeEventListener() {} }; }
   async createOffer(opts: unknown) { this.offerOptions = opts; return { type: 'offer', sdp: FakePC.offer }; }
   async setLocalDescription(d: { type: string; sdp: string }) {
@@ -80,7 +82,12 @@ describe('usePeerLink audio', () => {
     mount();
     await act(async () => { await rtc.startOffer(); });
     await flush();
-    expect(FakePC.last!.offerOptions).toMatchObject({ offerToReceiveVideo: true, offerToReceiveAudio: true });
+    // As receive-only transceivers: the Mac's WebKit ignores the legacy
+    // offerToReceive* options and offered no picture at all.
+    expect(FakePC.last!.transceivers).toEqual([
+      { kind: 'video', direction: 'recvonly' },
+      { kind: 'audio', direction: 'recvonly' },
+    ]);
     expect(offerSent()!.sdp).toContain('a=fmtp:111 minptime=10;useinbandfec=1;stereo=1');
   });
 

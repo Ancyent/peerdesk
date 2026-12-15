@@ -31,6 +31,7 @@ class FakePc extends EventTarget {
   constructor() { super(); FakePc.all.push(this); }
   channels: Record<string, FakeChannel> = {};
   createDataChannel(label: string) { return (this.channels[label] = new FakeChannel()); }
+  addTransceiver() {}
   async createOffer() { if (this.closed) throw new Error('closed'); return { type: 'offer', sdp: 'v=0' }; }
   async setLocalDescription(d: { sdp: string }) { this.localDescription = d; }
   async setRemoteDescription() {}

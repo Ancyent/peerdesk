@@ -122,8 +122,12 @@ export function usePeerLink(options: PeerLinkOptions) {
 
     // Audio is always offered: the host decides (and announces) whether it
     // sends any. Hosts older than audio support simply answer without it.
+    // As transceivers, not the legacy offerToReceive* options: the Mac's
+    // WebKit ignores those, and its offer then asked for no picture at all.
     try {
-      const offer = await pc.createOffer({ offerToReceiveVideo: true, offerToReceiveAudio: true });
+      pc.addTransceiver('video', { direction: 'recvonly' });
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+      const offer = await pc.createOffer();
       try {
         await pc.setLocalDescription({ type: offer.type, sdp: preferStereoOpus(offer.sdp ?? '') });
       } catch {
