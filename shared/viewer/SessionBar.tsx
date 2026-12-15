@@ -1,7 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { orderedDisplays, type DisplayInfo } from './displays';
 import { combosFor, type KeyCombo } from './keyCombos';
-import { PRESETS, clampCustom, type PresetId, type QualitySettings } from './quality';
+import {
+  EXTRA_PRESETS, FPS_CHOICES, MBPS_CHOICES, PRESETS, clampCustom, nearest,
+  type ExtraPresetId, type PresetId, type QualitySettings,
+} from './quality';
 import { SessionIcon, type SessionIconName } from './SessionIcon';
 import { useSessionStyles } from './sessionStyles';
 import type { LiveStats } from './stats';
@@ -91,6 +94,11 @@ const presetOf = (q: QualitySettings): PresetId =>
   (Object.keys(PRESETS) as Array<keyof typeof PRESETS>).find(id =>
     PRESETS[id].bitrate_kbps === q.bitrate_kbps && PRESETS[id].fps === q.fps && PRESETS[id].max_height === q.max_height,
   ) ?? 'custom';
+/** The ready-made one under Custom that `q` is, if any. */
+const extraOf = (q: QualitySettings): ExtraPresetId | null =>
+  (Object.keys(EXTRA_PRESETS) as ExtraPresetId[]).find(id =>
+    EXTRA_PRESETS[id].bitrate_kbps === q.bitrate_kbps && EXTRA_PRESETS[id].fps === q.fps && EXTRA_PRESETS[id].max_height === q.max_height,
+  ) ?? null;
 
 /** The session's controls, the same in both viewers. Docked to an edge beside
  *  the remote screen, never over it, so it hides none of it and the mouse
@@ -301,16 +309,31 @@ const show = (n: number | null | undefined) => (n === null || n === undefined ? 
 export function PictureSettings({ t, quality, onQuality, stats, showCursor, onShowCursor, keepNumbers, onKeepNumbers, onScreenshot }: SessionBarProps) {
   const [custom, setCustom] = useState(() => presetOf(quality) === 'custom');
   const preset = custom ? 'custom' : presetOf(quality);
-  // As typed; what goes to the host is brought within its limits.
-  const [fps, setFps] = useState(String(quality.fps));
-  const [kbps, setKbps] = useState(String(quality.bitrate_kbps));
-  const fpsId = useId();
-  const rateId = useId();
+  // Under Custom: a ready-made picture, or else one's own.
+  const [extra, setExtra] = useState<ExtraPresetId | null>(() => extraOf(quality));
+  const [fps, setFps] = useState(() => nearest(FPS_CHOICES, quality.fps));
+  const [mbps, setMbps] = useState(() => nearest(MBPS_CHOICES, quality.bitrate_kbps / 1000));
+  const own = (f: number, m: number) => onQuality(clampCustom(f, m * 1000));
 
   const pick = (id: PresetId) => {
     setCustom(id === 'custom');
-    onQuality(id === 'custom' ? clampCustom(Number(fps), Number(kbps)) : PRESETS[id]);
+    if (id !== 'custom') onQuality(PRESETS[id]);
+    else if (extra) onQuality(EXTRA_PRESETS[extra]);
+    else own(fps, mbps);
   };
+  const pickExtra = (id: ExtraPresetId) => { setExtra(id); onQuality(EXTRA_PRESETS[id]); };
+  const pickFps = (f: number) => { setExtra(null); setFps(f); own(f, mbps); };
+  const pickMbps = (m: number) => { setExtra(null); setMbps(m); own(fps, m); };
+  const chips = (label: string, choices: readonly number[], on: number | null, word: string, choose: (n: number) => void) => (
+    <div data-pd-pop-choice>
+      <span>{label}</span>
+      <div data-pd-seg role="group" aria-label={label}>
+        {choices.map(n => (
+          <button key={n} type="button" aria-pressed={n === on} aria-label={t(`viewer:picture.${word}`, { n })} onClick={() => choose(n)}>{n}</button>
+        ))}
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -321,24 +344,22 @@ export function PictureSettings({ t, quality, onQuality, stats, showCursor, onSh
           </button>
         ))}
       </div>
-      <p>{t(`viewer:picture.${WORDS[preset]}Note`)}</p>
+      <p>{t(`viewer:picture.${preset === 'custom' && extra ? extra : WORDS[preset]}Note`)}</p>
       {preset === 'custom' && (
-        <div data-pd-pop-fields>
-          <label htmlFor={fpsId}>
-            {t('viewer:picture.fps')}
-            <input
-              id={fpsId} type="number" min={1} max={60} value={fps}
-              onChange={(e) => { setFps(e.target.value); onQuality(clampCustom(Number(e.target.value), Number(kbps))); }}
-            />
-          </label>
-          <label htmlFor={rateId}>
-            {t('viewer:picture.kbps')}
-            <input
-              id={rateId} type="number" min={100} max={8000} step={100} value={kbps}
-              onChange={(e) => { setKbps(e.target.value); onQuality(clampCustom(Number(fps), Number(e.target.value))); }}
-            />
-          </label>
-        </div>
+        <>
+          <div data-pd-pop-choice>
+            <span>{t('viewer:picture.readyMade')}</span>
+            <div data-pd-seg role="group" aria-label={t('viewer:picture.readyMade')}>
+              {(Object.keys(EXTRA_PRESETS) as ExtraPresetId[]).map(id => (
+                <button key={id} type="button" aria-pressed={id === extra} onClick={() => pickExtra(id)}>
+                  {t(`viewer:picture.${id}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          {chips(t('viewer:picture.fps'), FPS_CHOICES, extra ? null : fps, 'fpsChoice', pickFps)}
+          {chips(t('viewer:picture.rate'), MBPS_CHOICES, extra ? null : mbps, 'mbpsChoice', pickMbps)}
+        </>
       )}
       <dl data-pd-pop-numbers>
         <div><dt>{t('viewer:picture.fps')}</dt><dd>{show(stats?.fps)}</dd></div>

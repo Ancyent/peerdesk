@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ConnectSheet, type ConnectSheetProps } from './ConnectSheet';
-import { PRESETS } from './quality';
+import { EXTRA_PRESETS, PRESETS } from './quality';
 import { FullscreenPill, SessionBar, type SessionBarProps } from './SessionBar';
 import { SessionNotice } from './SessionNotice';
 import { failureOf } from './viewerErrors';
@@ -107,12 +107,47 @@ describe('SessionBar', () => {
     click('picture.fast');
     expect(p.onQuality).toHaveBeenLastCalledWith(PRESETS.reaction);
     click('picture.custom');
-    type(host.querySelectorAll<HTMLInputElement>('input[type="number"]')[0], '900');
-    const last = vi.mocked(p.onQuality).mock.lastCall![0];
-    expect(last.fps).toBeLessThanOrEqual(60);
+    // Fixed choices only: no field to type a number into.
+    expect(host.querySelector('input[type="number"]')).toBeNull();
     click('picture.keepNumbers');
     expect(p.onKeepNumbers).toHaveBeenCalledWith(true);
     expect(named('picture.save')).toBeUndefined();
+  });
+
+  it('offers ready-made pictures for films and motion under Custom', () => {
+    const p = bar();
+    click('bar.picture');
+    click('picture.custom');
+    click('picture.movie');
+    expect(p.onQuality).toHaveBeenLastCalledWith(EXTRA_PRESETS.movie);
+    expect(named('picture.movie')!.getAttribute('aria-pressed')).toBe('true');
+    expect(host.textContent).toContain('picture.movieNote');
+    click('picture.smooth');
+    expect(p.onQuality).toHaveBeenLastCalledWith(EXTRA_PRESETS.smooth);
+    click('picture.detail');
+    expect(p.onQuality).toHaveBeenLastCalledWith(EXTRA_PRESETS.detail);
+    // Every one of them stays within what any host takes.
+    for (const q of Object.values(EXTRA_PRESETS)) {
+      expect(q.bitrate_kbps).toBeLessThanOrEqual(8000);
+      expect(q.fps).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it('builds your own picture from fixed choices, at full resolution', () => {
+    const p = bar();
+    click('bar.picture');
+    click('picture.custom');
+    click('picture.fpsChoice 60');
+    expect(p.onQuality).toHaveBeenLastCalledWith({ fps: 60, bitrate_kbps: 2000, max_height: 0 });
+    click('picture.mbpsChoice 6');
+    expect(p.onQuality).toHaveBeenLastCalledWith({ fps: 60, bitrate_kbps: 6000, max_height: 0 });
+    expect(named('picture.fpsChoice 60')!.getAttribute('aria-pressed')).toBe('true');
+    expect(named('picture.mbpsChoice 6')!.getAttribute('aria-pressed')).toBe('true');
+    // A ready-made one leaves your own choices unpressed, and keeps them for later.
+    click('picture.movie');
+    expect(named('picture.fpsChoice 60')!.getAttribute('aria-pressed')).toBe('false');
+    click('picture.fpsChoice 24');
+    expect(p.onQuality).toHaveBeenLastCalledWith({ fps: 24, bitrate_kbps: 6000, max_height: 0 });
   });
 
   it('closes a popover on Escape, back on its button, and on a click elsewhere', () => {

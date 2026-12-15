@@ -2,6 +2,18 @@
 
 All notable changes to PeerDesk are documented here.
 
+## [0.7.5] — 2026-12-15
+
+### Added
+- **Ready-made pictures for films and motion under Custom.** Movie (8 Mbit/s,
+  30 frames/s, up to 1080p), Smooth (6 Mbit/s, 60 frames/s, up to 720p) and
+  Max detail (8 Mbit/s, 30 frames/s, full resolution). They work with any
+  PeerDesk on the other side.
+
+### Changed
+- **Your own picture is picked from fixed choices** (15–60 frames/s, 1–8 Mbit/s)
+  instead of typed into number fields.
+
 ## [0.7.4] — 2026-12-15
 
 ### Fixed

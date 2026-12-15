@@ -81,9 +81,9 @@ const CSS = `
 [data-pd-pop-item]:hover:not(:disabled) { background: var(--bg-hover); }
 [data-pd-pop-item]:disabled { opacity: 0.45; cursor: default; }
 [data-pd-pop-item]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-[data-pd-pop-fields] { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-[data-pd-pop-fields] label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-2); }
-[data-pd-pop-fields] input { height: 32px; padding: 0 9px; box-sizing: border-box; width: 100%; font: inherit; font-size: 13px; color: var(--text-1); background: var(--bg-hover); border: 1px solid var(--border-dim); border-radius: 8px; }
+[data-pd-pop-choice] { display: flex; flex-direction: column; gap: 6px; }
+[data-pd-pop-choice] > span { font-size: 12px; color: var(--text-2); }
+[data-pd-pop-choice] [data-pd-seg] > button { font-variant-numeric: tabular-nums; }
 
 [data-pd-switch] { display: flex; align-items: center; gap: 12px; width: 100%; padding: 2px 0; font: inherit; text-align: left; color: var(--text-1); background: none; border: 0; border-radius: 7px; cursor: pointer; }
 [data-pd-switch] > span:first-child { flex: 1; }

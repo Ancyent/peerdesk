@@ -123,8 +123,7 @@ const CSS = `
 [data-phone] [data-pd-phone-pop] [data-pd-seg] > button { height: 44px; font-size: 15px; }
 [data-phone] [data-pd-pop-item] { position: relative; height: 48px; }
 [data-pd-pop-item] > [data-pd-phone-dot] { position: static; margin-left: 10px; background: var(--yellow); }
-[data-phone] [data-pd-phone-pop] :is(small, [data-pd-pop-note], [data-pd-pop-numbers] dt, [data-pd-pop-fields] label) { font-size: 14px; }
-[data-phone] [data-pd-pop-fields] input { height: 44px; font-size: 16px; }
+[data-phone] [data-pd-phone-pop] :is(small, [data-pd-pop-note], [data-pd-pop-numbers] dt, [data-pd-pop-choice] > span) { font-size: 14px; }
 [data-phone] [data-pd-switch] { min-height: 48px; }
 [data-phone] [data-testid='clipboard-panel'] { max-width: 480px !important; max-height: calc(100% - 16px); margin: 0 auto; padding: 16px !important; overflow-y: auto; font-size: 15px !important; border-radius: 16px !important; }
 [data-phone] [data-testid='clipboard-panel'] button { min-width: 44px; min-height: 44px; font-size: 15px !important; border-radius: 10px !important; }
