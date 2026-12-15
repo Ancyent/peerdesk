@@ -46,10 +46,8 @@ curl -s http://<host>/api/health                   # → {"status":"ok"}
 
 `.env` essentials:
 - `VITE_API_URL` / `VITE_SIGNALING_URL` are **baked into the web build** — set them to your real
-  host (e.g. `http://192.168.200.223/api`, `ws://192.168.200.223/ws`), then rebuild the `web` service.
+  host (e.g. `http://<your-host>/api`, `ws://<your-host>/ws`), then rebuild the `web` service.
 - Changing the web/version display needs only a `web` rebuild: `docker compose up -d --build web`.
-
-Current dev instance: **http://192.168.200.223** (user: andrei@prajina.eu).
 
 ## 4. Connect a machine (the host registration flow)
 
