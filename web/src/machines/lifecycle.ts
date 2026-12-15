@@ -2,8 +2,6 @@
 // which applies it again when "Delete all" runs.
 
 export const DEFAULT_INACTIVE_AFTER_DAYS = 30;
-export const MIN_INACTIVE_AFTER_DAYS = 1;
-export const MAX_INACTIVE_AFTER_DAYS = 365;
 
 export type MachineCategory = 'active' | 'inactive' | 'uninstalled';
 
