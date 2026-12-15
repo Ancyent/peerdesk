@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Row, useNotify } from '@pd/ui';
 import { Icon } from '@pd/machines';
@@ -14,9 +13,8 @@ const ROWS = [
 export function MacPermissionRows({ now }: { now: MacPermissions }) {
   const { t } = useTranslation(['home', 'notify']);
   const { notify } = useNotify();
-  // Sent to System Settings, and it still does not count: either the app has
-  // to be opened again, or the list there has an earlier copy of it.
-  const [asked, setAsked] = useState<Partial<Record<'screen' | 'control', true>>>({});
+  // Asked for, and it still does not count: the app has to be opened again.
+  const asked = { screen: !!now.screen_asked, control: !!now.control_asked };
   const reopenButton = (
     <Button
       style={{ flex: 'none', padding: '8px 13px', fontSize: 13 }}
@@ -36,13 +34,12 @@ export function MacPermissionRows({ now }: { now: MacPermissions }) {
       ) : reopen ? reopenButton : (
         <span style={{ display: 'flex', flex: 'none', flexDirection: 'column', gap: 6 }}>
           <Button
-            variant="secondary" style={{ flex: 'none', padding: '8px 13px', fontSize: 13 }} aria-label={t('home:mac.openFor', { what: t(name) })}
+            variant="secondary" style={{ flex: 'none', padding: '8px 13px', fontSize: 13 }} aria-label={t(asked[what] ? 'home:mac.openFor' : 'home:mac.allowFor', { what: t(name) })}
             onClick={() => {
-              allowOnMac(what).then(() => setAsked(was => ({ ...was, [what]: true })))
-                .catch(e => notify.error(t('notify:macSettingsFailed'), { detail: String(e) }));
+              allowOnMac(what).catch(e => notify.error(t('notify:macSettingsFailed'), { detail: String(e) }));
             }}
           >
-            {t('home:mac.open')}
+            {t(asked[what] ? 'home:mac.open' : 'home:mac.allow')}
           </Button>
           {asked[what] && reopenButton}
         </span>

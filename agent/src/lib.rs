@@ -63,6 +63,9 @@ pub enum Decision {
     Unanswered,
     /// The settings let nobody in, so nobody was asked.
     AccessOff,
+    /// macOS does not let this app show the screen yet: there would be
+    /// nothing to see.
+    ScreenNotAllowed,
 }
 
 /// Who is hosting. `ServiceHelper` is the SYSTEM process the Windows service
@@ -1038,6 +1041,7 @@ pub async fn run_agent(agent_cfg: AgentConfig) -> Result<()> {
                     Decision::Decline => Err(history::Outcome::Declined),
                     Decision::Unanswered => Err(history::Outcome::Unanswered),
                     Decision::AccessOff => Err(history::Outcome::AccessOff),
+                    Decision::ScreenNotAllowed => Err(history::Outcome::ScreenNotAllowed),
                 };
                 let msg = match answer {
                     Ok(how) => {

@@ -27,6 +27,7 @@ import { usePhoneStyles } from './phone/styles';
 import { endVisitorSession, pauseVisitor, useVisitor } from './host/visitor';
 import { useAppMenu } from './host/appMenu';
 import { FirstScreen, firstTime } from './screens/FirstScreen';
+import { MacPermissionAlert } from './host/MacPermissionAlert';
 import { trayItems, useTrayMenu } from './host/trayMenu';
 import { openSessionWindow, useServeSessions } from './sessions/bridge';
 import { sessionPrefs } from './sessions/prefs';
@@ -241,6 +242,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     <div style={{ fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', background: 'var(--bg-base)', height: '100%', display: 'flex', flexDirection: 'column', color: 'var(--text-1)', overflow: 'hidden' }}>
       <ApprovalDialog />
       <UpdateDialog />
+      {isMac && !first && <MacPermissionAlert />}
       {!isMac && <TitleBar />}
 
       {/* Content area */}

@@ -2,6 +2,19 @@
 
 All notable changes to PeerDesk are documented here.
 
+## [Unreleased]
+
+### Fixed
+- **macOS no longer forgets what you allowed with every new version.** Every
+  build is now signed with the same certificate; versions up to 0.7.0 were
+  signed for nobody, so this one asks a last time.
+- **Allowing on a Mac is one step:** macOS asks in its own window, instead of
+  that window and System Settings at once. An earlier copy of PeerDesk left on
+  the list is taken off first, so the switch you turn on is the one that counts.
+- **The Mac app says what macOS has not allowed yet** when it opens, and again
+  when someone tries to connect: without Screen Recording the connection is
+  turned down, instead of showing them nothing.
+
 ## [0.7.0] — 2026-12-14
 
 ### Added

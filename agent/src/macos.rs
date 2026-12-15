@@ -19,6 +19,12 @@ pub fn control_needs_reopening() -> bool {
     imp::is_trusted() && !imp::can_control()
 }
 
+/// The mouse and keyboard are on in System Settings now, whether or not this
+/// run of the program may use them yet.
+pub fn control_listed() -> bool {
+    imp::is_trusted()
+}
+
 /// Writes what macOS allows into the log: what it holds back it drops without a
 /// word. `control` is the answer from when this program was opened, `listed`
 /// the one in System Settings now.

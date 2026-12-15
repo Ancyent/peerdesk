@@ -711,7 +711,37 @@ async fn start_embedded(
                 })
                 .await
                 .unwrap_or_default();
-                if let Some(decision) = settled_by_settings(&current, profile) {
+                let settled = settled_by_settings(&current, profile);
+                // Before anyone is asked: what macOS holds back. Without the
+                // screen there is nothing to see, so the person here is told
+                // and the request is turned down.
+                if settled != Some(Decision::AccessOff) {
+                    let wants_control =
+                        peerdesk_agent::permissions::resolve(&current, profile).input;
+                    if let Some(held) = permissions::held_now(wants_control) {
+                        tracing::info!(
+                            viewer_id = %viewer_id,
+                            screen = held.screen,
+                            control = held.control,
+                            "macOS holds back what this connection needs"
+                        );
+                        #[cfg(desktop)]
+                        windows::show_main(&app);
+                        let _ = app.emit(
+                            "mac-held-back",
+                            serde_json::json!({
+                                "name": viewer_name,
+                                "remote_ip": remote_ip,
+                                "refused": held.screen,
+                            }),
+                        );
+                        if held.screen {
+                            let _ = reply.send(Decision::ScreenNotAllowed);
+                            continue;
+                        }
+                    }
+                }
+                if let Some(decision) = settled {
                     tracing::info!(
                         viewer_id = %viewer_id,
                         remote_ip = %remote_ip,

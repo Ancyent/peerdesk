@@ -12,7 +12,11 @@ vi.hoisted(() => Object.defineProperty(navigator, 'userAgent', {
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '0.6.19' }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(), emitTo: vi.fn(async () => {}) }));
+const heard = vi.hoisted(() => new Map<string, (e: { payload: unknown }) => void>());
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn(async (name: string, cb: (e: { payload: unknown }) => void) => { heard.set(name, cb); return () => {}; }),
+  emit: vi.fn(), emitTo: vi.fn(async () => {}),
+}));
 const win = vi.hoisted(() => ({ full: false, resized: new Set<() => void>() }));
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
@@ -27,7 +31,7 @@ import { HostBar } from './host/HostBar';
 
 let root: Root;
 let host: HTMLDivElement;
-let allowed = { screen: false, control: false, reopen: false };
+let allowed: Record<string, boolean> = { screen: false, control: false, reopen: false };
 let settings: Record<string, unknown> = {};
 
 const start = async () => {
@@ -49,7 +53,9 @@ beforeEach(async () => {
   settings = { access_mode: 'full' };
   win.full = false;
   invoke.mockReset();
-  invoke.mockImplementation(async (cmd: string) => cmd === 'mac_permissions' ? { ...allowed }
+  heard.clear();
+  invoke.mockImplementation(async (cmd: string, args?: { what?: string }) => cmd === 'mac_allow' ? void (allowed[`${args?.what}_asked`] = true)
+    : cmd === 'mac_permissions' ? { ...allowed }
     : cmd === 'get_settings' ? settings : cmd === 'get_visitor' ? null : cmd === 'connection_history' ? []
       : cmd === 'start_agent' || cmd === 'get_agent_status'
         ? { running: true, peer_id: '123456789', approval_status: 'approved', server_url: 'http://server.example', access_mode: 'full', password: 'pw' } : {});
@@ -63,8 +69,9 @@ describe('the first time on a Mac', () => {
     await vi.waitFor(() => expect(text()).toContain('Accessibility'));
     expect(text()).toContain(FIRST);
     expect(text()).toContain('You can allow the rest later.');
-    await press('Open System Settings for Accessibility');
+    await press('Allow Accessibility');
     expect(last('mac_allow')).toEqual({ what: 'control' });
+    await vi.waitFor(() => expect(named('Open System Settings for Accessibility')).toBeDefined());
     await press('Continue');
     expect(text()).not.toContain(FIRST);
     expect(saved()).toEqual([]);
@@ -79,7 +86,7 @@ describe('the first time on a Mac', () => {
     await vi.waitFor(() => expect(text()).toContain(FIRST));
     await act(async () => { [...document.querySelectorAll<HTMLElement>('[data-pd-uses] button')][0].click(); });
     expect(text()).toContain('Nothing to set up.');
-    expect(named('Open System Settings for Accessibility')).toBeUndefined();
+    expect(named('Allow Accessibility')).toBeUndefined();
     await press('Continue');
     await vi.waitFor(() => expect(saved()).toEqual(['no_incoming']));
   });
@@ -137,9 +144,10 @@ describe('the window on a Mac', () => {
     await vi.waitFor(() => expect(named('They cannot see this Mac yet')).toBeDefined());
     await press('They cannot see this Mac yet');
     expect(named('Open again')).toBeUndefined();
-    await press('Open System Settings for Screen Recording');
+    await press('Allow Screen Recording');
     expect(last('mac_allow')).toEqual({ what: 'screen' });
-    expect(text()).toContain('the list has an earlier copy');
+    await vi.waitFor(() => expect(text()).toContain('Open PeerDesk again so it counts.'));
+    expect(named('Open System Settings for Screen Recording')).toBeDefined();
     await press('Open again');
     expect(invoke.mock.calls.some(c => c[0] === 'reopen_app')).toBe(true);
   });
@@ -160,6 +168,51 @@ describe('the window on a Mac', () => {
     win.full = true;
     await act(async () => { win.resized.forEach(cb => cb()); });
     expect(pad()).toBe('');
+  });
+});
+
+describe('what macOS has not allowed yet', () => {
+  beforeEach(() => localStorage.setItem('pd-first-screen', '1'));
+  const ALERT = 'macOS does not let others use this Mac yet';
+
+  it('is said when the app opens, until Later', async () => {
+    await start();
+    await vi.waitFor(() => expect(text()).toContain(ALERT));
+    await press('Later');
+    expect(text()).not.toContain(ALERT);
+  });
+
+  it('is not said when macOS allows what the settings need', async () => {
+    allowed = { screen: true, control: false, reopen: false };
+    settings = { access_mode: 'view_only' };
+    await start();
+    await vi.waitFor(() => expect(text()).toContain('123 456 789'));
+    expect(text()).not.toContain(ALERT);
+  });
+
+  it('is not said when nobody may connect', async () => {
+    settings = { access_mode: 'no_incoming' };
+    await start();
+    await vi.waitFor(() => expect(text()).toContain('123 456 789'));
+    expect(text()).not.toContain(ALERT);
+  });
+
+  it('says who was turned down, after Later as well', async () => {
+    await start();
+    await vi.waitFor(() => expect(text()).toContain(ALERT));
+    await press('Later');
+    await act(async () => { heard.get('mac-held-back')!({ payload: { name: 'Maria', remote_ip: '203.0.113.7', refused: true } }); });
+    expect(text()).toContain('Maria tried to connect');
+    expect(text()).toContain('The connection was turned down');
+  });
+
+  it('goes once macOS allows it', async () => {
+    vi.useFakeTimers();
+    await start();
+    await vi.waitFor(() => expect(text()).toContain(ALERT));
+    allowed = { screen: true, control: true, reopen: false };
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+    expect(text()).not.toContain(ALERT);
   });
 });
 

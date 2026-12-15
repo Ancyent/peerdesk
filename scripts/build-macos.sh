@@ -11,11 +11,12 @@ set -euo pipefail
 #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID   to have Apple notarize the result
 #                            (an app-specific password, not the account's)
 #   TAURI_SIGNING_PRIVATE_KEY   to make the update files as well
-# Without an identity the app is for trying out, and other Macs warn about it.
-# With --this-mac it is then signed with a certificate made here once, in your
-# login keychain ("PeerDesk on this Mac"; delete it there when you are done).
+# Without an identity it is signed with a certificate made here once, in your
+# login keychain ("PeerDesk on this Mac"), and other Macs warn about it.
 # macOS ties what you allow in System Settings to the signature: signed for
 # nobody, every build would have to be taken off those lists and allowed anew.
+# So keep that certificate, and sign every build you hand out with it: export
+# it from Keychain Access (with its key) and keep the file somewhere safe.
 
 GREEN='\033[0;32m'; BOLD='\033[1m'; NC='\033[0m'
 info() { echo -e "${GREEN}[INFO]${NC} $*"; }
@@ -88,13 +89,11 @@ EOF
 args=()
 if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
   export APPLE_SIGNING_IDENTITY=-
-  if [ "${1:-}" = --this-mac ]; then
-    info "Signing with \"$LOCAL_IDENTITY\". If macOS asks for your login password, choose Always Allow."
-    security find-certificate -c "$LOCAL_IDENTITY" &>/dev/null || make_local_identity
-    if local_identity_works; then
-      APPLE_SIGNING_IDENTITY=$LOCAL_IDENTITY
-      args+=(--config '{"bundle":{"macOS":{"hardenedRuntime":false}}}')
-    fi
+  info "Signing with \"$LOCAL_IDENTITY\". If macOS asks for your login password, choose Always Allow."
+  security find-certificate -c "$LOCAL_IDENTITY" &>/dev/null || make_local_identity
+  if local_identity_works; then
+    APPLE_SIGNING_IDENTITY=$LOCAL_IDENTITY
+    args+=(--config '{"bundle":{"macOS":{"hardenedRuntime":false}}}')
   fi
   if [ "$APPLE_SIGNING_IDENTITY" = - ]; then
     info "Signed for nobody: after installing, take PeerDesk off the lists in System Settings and allow it anew."

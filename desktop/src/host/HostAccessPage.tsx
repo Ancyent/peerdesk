@@ -24,7 +24,7 @@ const MODES = [
 ] as const satisfies ReadonlyArray<readonly [AppSettings['access_mode'], string, string]>;
 
 const OUTCOMES: Record<Exclude<PastConnection['outcome'], 'connected'>, string> = {
-  declined: 'home:host.declined', unanswered: 'home:host.unanswered', access_off: 'home:host.accessOff',
+  declined: 'home:host.declined', unanswered: 'home:host.unanswered', access_off: 'home:host.accessOff', screen_not_allowed: 'home:host.screenNotAllowed',
 };
 
 const H2 = { fontSize: 15, fontWeight: 600, color: 'var(--text-1)' } as const;

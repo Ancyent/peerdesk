@@ -21,7 +21,7 @@ export interface PastConnection {
   at: number;
   remote_ip: string;
   name: string | null;
-  outcome: 'connected' | 'declined' | 'unanswered' | 'access_off';
+  outcome: 'connected' | 'declined' | 'unanswered' | 'access_off' | 'screen_not_allowed';
   control: boolean;
   /** Null while it runs, and when it was cut short (a crash, a power cut). */
   seconds: number | null;

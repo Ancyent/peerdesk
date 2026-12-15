@@ -171,7 +171,8 @@
     "unattendedAsks": "Your own password is set, but someone here still has to approve.",
     "change": "Change",
     "setUp": "Set up",
-    "noteBoth": "With the temporary password you approve each connection. Your own password gets in without asking."
+    "noteBoth": "With the temporary password you approve each connection. Your own password gets in without asking.",
+    "screenNotAllowed": "macOS did not allow the screen"
   },
   "phone": {
     "title": "Connect",
@@ -202,7 +203,15 @@
     "controlReopen": "Allowed. It counts once PeerDesk is opened again.",
     "reopen": "Open again",
     "reopenFirst": "They can only watch until you open PeerDesk again",
-    "stillOff": "Already on in that list? Open PeerDesk again. If it still does not count, the list has an earlier copy: remove it with −, then allow PeerDesk anew."
+    "stillOff": "Turned on in that list? Open PeerDesk again so it counts.",
+    "allow": "Allow…",
+    "allowFor": "Allow {{what}}",
+    "alertTitle": "macOS does not let others use this Mac yet",
+    "alertNote": "Allow what is missing below. macOS asks you once and takes you to System Settings; turn PeerDesk on there.",
+    "attemptTitle": "{{name}} tried to connect",
+    "attemptRefused": "The connection was turned down: macOS does not let PeerDesk show this screen yet. Allow it below, then they can try again.",
+    "attemptWatch": "They can only watch: macOS does not let PeerDesk use the mouse and keyboard yet.",
+    "later": "Later"
   },
   "first": {
     "title": "What will you use PeerDesk for?",

@@ -171,7 +171,8 @@
     "unattendedAsks": "Parola ta e setată, dar cineva de aici tot trebuie să aprobe.",
     "change": "Schimbă",
     "setUp": "Configurează",
-    "noteBoth": "Cu parola temporară aprobi fiecare conexiune. Cu parola ta se intră fără să întrebe."
+    "noteBoth": "Cu parola temporară aprobi fiecare conexiune. Cu parola ta se intră fără să întrebe.",
+    "screenNotAllowed": "macOS nu permitea ecranul"
   },
   "phone": {
     "title": "Conectare",
@@ -202,7 +203,15 @@
     "controlReopen": "Permis. Contează după ce PeerDesk e deschis din nou.",
     "reopen": "Deschide din nou",
     "reopenFirst": "Pot doar privi până deschizi din nou PeerDesk",
-    "stillOff": "E deja pornit în listă? Deschide din nou PeerDesk. Dacă tot nu contează, lista are o copie mai veche: scoate-o cu −, apoi permite din nou PeerDesk."
+    "stillOff": "L-ai pornit în listă? Deschide din nou PeerDesk ca să conteze.",
+    "allow": "Permite…",
+    "allowFor": "Permite {{what}}",
+    "alertTitle": "macOS nu lasă încă pe alții să folosească acest Mac",
+    "alertNote": "Permite mai jos ce lipsește. macOS te întreabă o dată și te duce în Configurări sistem; acolo pornește PeerDesk.",
+    "attemptTitle": "{{name}} a încercat să se conecteze",
+    "attemptRefused": "Conexiunea a fost refuzată: macOS nu lasă încă PeerDesk să arate acest ecran. Permite mai jos, apoi poate încerca din nou.",
+    "attemptWatch": "Poate doar privi: macOS nu lasă încă PeerDesk să folosească mouse-ul și tastatura.",
+    "later": "Mai târziu"
   },
   "first": {
     "title": "Pentru ce vei folosi PeerDesk?",

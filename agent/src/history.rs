@@ -21,6 +21,8 @@ pub enum Outcome {
     Unanswered,
     /// The settings let nobody in.
     AccessOff,
+    /// macOS did not yet let this machine's screen be seen.
+    ScreenNotAllowed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
