@@ -2,6 +2,21 @@
 
 All notable changes to PeerDesk are documented here.
 
+## [0.7.7] — 2026-12-16
+
+### Added
+- **Invite a computer with a link.** On the dashboard, Machines › Invite a
+  computer makes a link that works once, for a day or a week. Whoever opens
+  it gets a page that offers PeerDesk for their computer and then opens the
+  app with the link: the app asks once and joins the server, with nothing to
+  type. A link a member makes still waits for an admin, as before.
+- **The app opens `peerdesk://` setup links** from the browser, on Windows,
+  macOS and Linux. Opened that way, a link can only join a server with a
+  one-time token; links with a password or a lasting key still go in
+  Settings › Account › Paste setup link.
+- **Ready-made server images** for amd64 and arm64 on GitHub's registry;
+  `install.sh` downloads them instead of building (`--build` still builds).
+
 ## [0.7.6] — 2026-12-15
 
 ### Changed

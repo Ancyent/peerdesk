@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from './auth/useAuth';
 import { MachinesProvider } from './machines/MachinesContext';
 import { InvitePage } from './pages/InvitePage';
+import { JoinPage } from './pages/JoinPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { parsePath, type RoutablePage } from './routing/paths';
@@ -54,6 +55,9 @@ export default function App() {
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: 'var(--text-3)' }}>{t('common:loading')}</div>
   );
+
+  // A setup link is for the computer it is opened on, signed in or not.
+  if (place.page === 'join') return <JoinPage token={place.sub ?? ''} />;
 
   if (!user) {
     if (place.page === 'invite' && place.sub) return <InvitePage token={place.sub} />;

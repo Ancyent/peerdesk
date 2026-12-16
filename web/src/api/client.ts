@@ -206,6 +206,14 @@ export interface ConnectTicketOut {
 export interface RegistrationTokenOut {
   id: string; token: string; expires_at: string; used_at: string | null;
   company_id: string | null; location_id: string | null; group_id: string | null;
+  name?: string | null;
+}
+
+/** What the public setup page learns about its link. */
+export interface TokenState {
+  state: 'valid' | 'used' | 'expired' | 'unknown';
+  name: string | null;
+  expires_at: string | null;
 }
 
 /** The account's own identity values; null means "use the theme's". */
@@ -603,8 +611,10 @@ export const api = {
       request<MachineOut>(`/machines/${machineId}/placement`, { method: 'PATCH', headers: authHeaders(token), body: JSON.stringify(data) }),
   },
   tokens: {
-    create: (token: string, placement?: { company_id?: string; location_id?: string; group_id?: string; name?: string }) =>
+    create: (token: string, placement?: { company_id?: string; location_id?: string; group_id?: string; name?: string; valid_days?: 1 | 7 }) =>
       request<RegistrationTokenOut>('/tokens', { method: 'POST', headers: authHeaders(token), body: JSON.stringify(placement ?? {}) }),
+    /** Public: whether a setup link still works. */
+    state: (token: string) => request<TokenState>(`/tokens/${encodeURIComponent(token)}/state`),
   },
   turn: {
     credentials: (token: string) =>

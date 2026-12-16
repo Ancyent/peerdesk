@@ -3,6 +3,8 @@ mod autostart;
 mod clipboard;
 mod host;
 mod permissions;
+#[cfg(desktop)]
+mod setup_link;
 #[cfg(not(target_os = "android"))]
 mod theme_cache;
 mod update_state;
@@ -1094,6 +1096,21 @@ async fn apply_config_link(
     }
 }
 
+/// A `peerdesk://setup` link opened from a browser and not yet shown, once.
+/// Nothing on a phone: it is joined by typing the server.
+#[tauri::command]
+fn take_setup_link(app: tauri::AppHandle) -> Option<String> {
+    #[cfg(desktop)]
+    {
+        setup_link::take(&app)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        None
+    }
+}
+
 // ── reset_password ────────────────────────────────────────────────────────────
 
 /// Make a new temporary password and apply it at once. `keep_own`: the
@@ -1392,6 +1409,9 @@ pub fn run() {
             .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
                 windows::show_main(app);
             }))
+            // After single-instance: a link given to a second launch comes here.
+            .plugin(tauri_plugin_deep_link::init())
+            .manage(setup_link::Pending::default())
             .plugin(tauri_plugin_updater::Builder::new().build())
             .manage(host::Sessions::default())
             .manage(host::BarPlace::default())
@@ -1409,6 +1429,7 @@ pub fn run() {
             get_update_state,
             save_update_state,
             apply_config_link,
+            take_setup_link,
             reset_password,
             set_password,
             service_password_command,
@@ -1444,6 +1465,7 @@ pub fn run() {
                 windows::set_up_tray(app.handle())?;
                 host::watch(app.handle().clone());
                 host::follow_pointer(app.handle().clone());
+                setup_link::watch(app.handle());
                 let settings = AppSettings::load(&AppSettings::settings_path(false)).unwrap_or_default();
                 autostart::refresh(&settings, &app.package_info().name);
                 let updated = host::after_update();

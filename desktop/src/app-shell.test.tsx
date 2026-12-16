@@ -136,3 +136,45 @@ describe('the app around the home screen', () => {
     expect(tray()[0].id).toBe('id');
   });
 });
+
+describe('a setup link opened from a browser', () => {
+  /** The link the app holds (setup_link.rs), handed over once. */
+  const hold = (url: string) => {
+    const before = invoke.getMockImplementation()!;
+    let held: string | null = url;
+    invoke.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd !== 'take_setup_link') return before(cmd, args);
+      const out = held; held = null; return out;
+    });
+  };
+  const LINK = 'peerdesk://setup?server=https%3A%2F%2Fdesk.example.com&api_token=AB12-CD34';
+
+  it('asks first, names the server and the one it leaves, then joins it', async () => {
+    hold(LINK);
+    await tell('setup-link', null);
+    expect(text()).toContain('desk.example.com');
+    expect(text()).toContain('now joined to server.example');
+    expect(called('apply_config_link')).toEqual([]);
+    await act(async () => { named('Join').click(); });
+    expect(called('apply_config_link')).toEqual([{ url: LINK }]);
+    expect(text()).not.toContain('Join this computer');
+  });
+
+  it('changes nothing when cancelled', async () => {
+    hold(LINK);
+    await tell('setup-link', null);
+    await act(async () => { named('Cancel').click(); });
+    expect(text()).not.toContain('Join this computer');
+    expect(called('apply_config_link')).toEqual([]);
+  });
+
+  // Any web page can open a link: one that would set a password is not
+  // offered at all.
+  it('does not offer a link that sets a password', async () => {
+    hold(LINK + '&password=known');
+    await tell('setup-link', null);
+    expect(text()).not.toContain('Join this computer');
+    expect(text()).toContain('cannot be opened from a browser');
+    expect(called('apply_config_link')).toEqual([]);
+  });
+});

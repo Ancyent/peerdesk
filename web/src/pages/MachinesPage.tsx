@@ -7,6 +7,7 @@ import { MachineBrowser } from '../machines/MachineBrowser';
 import { useMachinesData } from '../machines/MachinesContext';
 import { useMachineActions } from '../machines/useMachineActions';
 import { PageTitle } from '../components/PageHeader';
+import { InviteComputer } from '../machines/InviteComputer';
 import { pathFor } from '../routing/paths';
 
 interface Props {
@@ -68,7 +69,10 @@ function ConnectPage({ list, keyId, onConnect, onClearKey, onDownloads }: Props 
       rows={rows} onConnect={onConnect}
       header={
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <PageTitle>{t('home:connect.title')}</PageTitle>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <PageTitle>{t('home:connect.title')}</PageTitle>
+            <InviteComputer />
+          </div>
           <ConnectBar t={t} query={query} onQuery={setQuery} target={connectTarget(pool, query, stale)} matches={rows.length} signedIn onConnect={onConnect} />
         </div>
       }

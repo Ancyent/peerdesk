@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from deps import get_db, get_current_user, get_current_membership
 from models import RegistrationToken, Machine, User, ApiKey, Membership, Company, Location, Group
-from schemas import RegistrationTokenCreate, RegistrationTokenOut, TokenRedeemRequest, MachineOut, TokenRedeemResponse
+from schemas import RegistrationTokenCreate, RegistrationTokenOut, TokenRedeemRequest, MachineOut, TokenRedeemResponse, TokenStateOut
 from access import (
     assert_placement_consistent, enrollment_status_for_token, visible_companies, visible_groups,
     visible_locations,
@@ -37,7 +37,7 @@ async def create_token(
     reg = RegistrationToken(
         created_by=user.id,
         account_id=membership.account_id,
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+        expires_at=datetime.now(timezone.utc) + timedelta(days=body.valid_days),
         company_id=body.company_id,
         location_id=body.location_id,
         group_id=body.group_id,
@@ -63,6 +63,24 @@ async def _assert_placement_visible(db, membership, body) -> None:
             # 404, not 403: the caller must not learn that an id they cannot
             # reach exists.
             raise HTTPException(404, "Placement target not found")
+
+
+@router.get("/{token}/state", response_model=TokenStateOut)
+async def token_state(token: str, db: AsyncSession = Depends(get_db)):
+    """For the public setup page, which has only the link. Unauthenticated
+    like /redeem, and it tells no more than /redeem would: a used or expired
+    link and one that never existed give no name and no date."""
+    reg = (await db.execute(
+        select(RegistrationToken).where(RegistrationToken.token == token.strip().upper())
+    )).scalar_one_or_none()
+    if reg is None:
+        return TokenStateOut(state="unknown")
+    if reg.used_at is not None:
+        return TokenStateOut(state="used")
+    expires = reg.expires_at if reg.expires_at.tzinfo else reg.expires_at.replace(tzinfo=timezone.utc)
+    if expires <= datetime.now(timezone.utc):
+        return TokenStateOut(state="expired")
+    return TokenStateOut(state="valid", name=reg.name, expires_at=expires)
 
 
 @router.post("/redeem", response_model=TokenRedeemResponse, status_code=201)

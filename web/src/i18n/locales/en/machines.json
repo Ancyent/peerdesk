@@ -54,5 +54,25 @@
     "title": "Machines of one API key",
     "clear": "Show all",
     "unknown": "That API key has no machines here — showing all machines."
+  },
+  "invite": {
+    "button": "Invite a computer",
+    "title": "Invite a computer",
+    "intro": "Make a link and send it by email or message. Whoever opens it on their computer installs PeerDesk and joins it here, without typing anything.",
+    "name": "Name (optional)",
+    "namePlaceholder": "e.g. Mum's laptop",
+    "where": "Where it goes",
+    "lasts": "The link works for",
+    "days_one": "{{count}} day",
+    "days_few": "{{count}} days",
+    "days_other": "{{count}} days",
+    "cancel": "Cancel",
+    "make": "Make the link",
+    "send": "Send this link. It opens a page that installs PeerDesk and joins the computer to this account.",
+    "link": "Setup link",
+    "once": "It works once, until {{until}}. The computer shows up in the list as soon as it is set up.",
+    "another": "Another link",
+    "copy": "Copy",
+    "copied": "Copied"
   }
 }

@@ -219,6 +219,17 @@ class RegistrationTokenCreate(BaseModel):
     location_id: Optional[str] = None
     group_id: Optional[str] = None
     name: Optional[str] = None
+    # A setup link sent to someone who may open it days later can last a week.
+    valid_days: Literal[1, 7] = 1
+
+
+class TokenStateOut(BaseModel):
+    """What the public setup page may know about a link: whether it still
+    works, the name it gives the machine, and until when. Nothing about the
+    account that made it."""
+    state: Literal["valid", "used", "expired", "unknown"]
+    name: Optional[str] = None
+    expires_at: Optional[datetime] = None
 
 
 class RegistrationTokenOut(BaseModel):

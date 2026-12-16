@@ -10,6 +10,7 @@ import { ViewerTab } from './screens/ViewerTab';
 import { TitleBar } from './components/TitleBar';
 import { ApprovalDialog } from './components/ApprovalDialog';
 import { UpdateDialog } from './components/UpdateDialog';
+import { SetupLinkPrompt } from './setup/SetupLinkPrompt';
 import { AppProvider, useAgentContext, useSettingsContext } from './context/AppContext';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { MachinesProvider, useMachineList } from './machines/MachinesContext';
@@ -230,6 +231,7 @@ function AppInner({ sessions, setSessions }: AppInnerProps) {
     <div style={{ fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', background: 'var(--bg-base)', height: '100%', display: 'flex', flexDirection: 'column', color: 'var(--text-1)', overflow: 'hidden' }}>
       <ApprovalDialog />
       <UpdateDialog />
+      <SetupLinkPrompt />
       {isMac && !first && <MacPermissionAlert />}
       {!isMac && <TitleBar />}
 

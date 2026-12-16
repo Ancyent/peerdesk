@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
 import type { AppPage } from '../components/AppShell';
 
-export type RoutablePage = AppPage | 'login' | 'register' | 'invite' | 'viewer';
+export type RoutablePage = AppPage | 'login' | 'register' | 'invite' | 'join' | 'viewer';
 
 const PAGE_TO_PATH: Record<RoutablePage, string> = {
   machines: '/machines',
@@ -15,6 +15,7 @@ const PAGE_TO_PATH: Record<RoutablePage, string> = {
   login: '/login',
   register: '/register',
   invite: '/invite',
+  join: '/join',
   viewer: '/viewer',
 };
 
@@ -37,7 +38,7 @@ export function parsePath(
 
 // Pages whose path carries a second segment (e.g. /downloads/windows,
 // /invite/{token}). Any RoutablePage not listed here ignores `sub` entirely.
-const PAGES_WITH_SUB: RoutablePage[] = ['downloads', 'invite', 'viewer'];
+const PAGES_WITH_SUB: RoutablePage[] = ['downloads', 'invite', 'join', 'viewer'];
 
 export function pathFor(page: RoutablePage, sub?: string | null, params: Record<string, string> = {}): string {
   const base = PAGE_TO_PATH[page];

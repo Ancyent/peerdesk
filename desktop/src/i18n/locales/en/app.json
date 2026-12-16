@@ -54,5 +54,16 @@
     "zoom": "Zoom",
     "fullScreen": "Full Screen",
     "close": "Close Window"
+  },
+  "setupLink": {
+    "title": "Join this computer to a server?",
+    "body": "A setup link asks PeerDesk to join {{server}}. Afterwards the people who look after it can ask to connect to this computer, as you allow in Settings.",
+    "leaving": "This computer is now joined to {{current}}. It will leave it.",
+    "notYou": "Did not open a setup link yourself? Cancel.",
+    "cancel": "Cancel",
+    "join": "Join",
+    "joined": "Joined to {{server}}",
+    "failed": "The link could not be applied",
+    "refused": "This link cannot be opened from a browser. Paste it in Settings › Account › Paste setup link."
   }
 }

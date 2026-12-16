@@ -54,5 +54,16 @@
     "zoom": "Mărește",
     "fullScreen": "Ecran complet",
     "close": "Închide fereastra"
+  },
+  "setupLink": {
+    "title": "Adaugi acest calculator la un server?",
+    "body": "Un link de instalare cere ca PeerDesk să se alăture la {{server}}. După aceea, cei care îl administrează pot cere să se conecteze la acest calculator, cum permiți în Setări.",
+    "leaving": "Acum calculatorul este la {{current}}. Îl va părăsi.",
+    "notYou": "Nu ai deschis tu un link de instalare? Renunță.",
+    "cancel": "Renunță",
+    "join": "Alătură",
+    "joined": "Alăturat la {{server}}",
+    "failed": "Linkul nu a putut fi aplicat",
+    "refused": "Acest link nu se poate deschide din browser. Lipește-l în Setări › Cont › Lipește linkul de configurare."
   }
 }

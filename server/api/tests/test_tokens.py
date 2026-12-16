@@ -244,3 +244,66 @@ async def test_redeem_issues_working_api_key(auth_client, db):
         headers={"X-API-Key": data["api_key"]},
         json={"peer_id": "222222222", "name": "Second", "os": "linux"})
     assert r3.status_code == 201, r3.text
+
+
+# ── Setup links: how long one lasts, and what the public page may learn ──
+
+@pytest.mark.asyncio
+async def test_token_lasts_one_day_unless_asked_for_seven(auth_client):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    day = (await auth_client.post("/tokens", json={})).json()
+    week = (await auth_client.post("/tokens", json={"valid_days": 7})).json()
+    def left(t):
+        at = datetime.fromisoformat(t["expires_at"].replace("Z", "+00:00"))
+        return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) - now
+    assert timedelta(hours=23) < left(day) <= timedelta(hours=24, minutes=1)
+    assert timedelta(days=6, hours=23) < left(week) <= timedelta(days=7, minutes=1)
+
+
+@pytest.mark.asyncio
+async def test_token_validity_is_one_of_the_offered_choices(auth_client):
+    r = await auth_client.post("/tokens", json={"valid_days": 30})
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_token_state_is_public_and_says_only_what_the_page_needs(auth_client, client):
+    token = (await auth_client.post("/tokens", json={"name": "Grandma's laptop"})).json()["token"]
+    r = await client.get(f"/tokens/{token}/state")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["state"] == "valid"
+    assert body["name"] == "Grandma's laptop"
+    assert body["expires_at"]
+    # Nothing about the account, its tree or who made it.
+    assert set(body) == {"state", "name", "expires_at"}
+
+
+@pytest.mark.asyncio
+async def test_token_state_reads_a_token_typed_in_lowercase(auth_client, client):
+    token = (await auth_client.post("/tokens", json={})).json()["token"]
+    r = await client.get(f"/tokens/{token.lower()}/state")
+    assert r.json()["state"] == "valid"
+
+
+@pytest.mark.asyncio
+async def test_token_state_once_used(auth_client, client):
+    token = (await auth_client.post("/tokens", json={"name": "PC"})).json()["token"]
+    await client.post("/tokens/redeem", json={"token": token, "peer_id": "600000001", "name": "PC"})
+    assert (await client.get(f"/tokens/{token}/state")).json() == {"state": "used", "name": None, "expires_at": None}
+
+
+@pytest.mark.asyncio
+async def test_token_state_once_expired(auth_client, client, db):
+    from datetime import datetime, timedelta, timezone
+    token = (await auth_client.post("/tokens", json={})).json()["token"]
+    reg = (await db.execute(select(RegistrationToken).where(RegistrationToken.token == token))).scalar_one()
+    reg.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    await db.commit()
+    assert (await client.get(f"/tokens/{token}/state")).json()["state"] == "expired"
+
+
+@pytest.mark.asyncio
+async def test_token_state_of_a_token_that_never_existed(client):
+    assert (await client.get("/tokens/ZZZZ-ZZZZ/state")).json() == {"state": "unknown", "name": None, "expires_at": None}

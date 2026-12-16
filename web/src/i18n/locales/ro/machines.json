@@ -54,5 +54,25 @@
     "title": "Mașinile unei chei API",
     "clear": "Arată tot",
     "unknown": "Cheia API nu are mașini aici — le arăt pe toate."
+  },
+  "invite": {
+    "button": "Invită un calculator",
+    "title": "Invită un calculator",
+    "intro": "Fă un link și trimite-l pe e-mail sau pe mesaj. Cine îl deschide pe calculatorul lui instalează PeerDesk și îl adaugă aici, fără să scrie nimic.",
+    "name": "Nume (opțional)",
+    "namePlaceholder": "de ex. Laptopul mamei",
+    "where": "Unde ajunge",
+    "lasts": "Linkul merge",
+    "days_one": "{{count}} zi",
+    "days_few": "{{count}} zile",
+    "days_other": "{{count}} de zile",
+    "cancel": "Renunță",
+    "make": "Fă linkul",
+    "send": "Trimite acest link. Deschide o pagină care instalează PeerDesk și adaugă calculatorul în acest cont.",
+    "link": "Link de instalare",
+    "once": "Merge o singură dată, până la {{until}}. Calculatorul apare în listă imediat ce e instalat.",
+    "another": "Alt link",
+    "copy": "Copiază",
+    "copied": "Copiat"
   }
 }
