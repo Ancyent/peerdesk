@@ -8,6 +8,11 @@
 # Usage:
 #   docker compose -f docker-compose.no-nginx.yml up -d
 
+# The api, signaling and web services run images CI publishes with every
+# release (PEERDESK_IMAGES, default ghcr.io/ancyent/peerdesk, plus -api,
+# -signaling or -web, tagged PEERDESK_VERSION, default latest): install.sh
+# pulls them. `docker compose build` still builds them here from source, under
+# the same names.
 services:
   postgres:
     image: postgres:16-alpine
@@ -55,6 +60,7 @@ services:
       --no-multicast-peers
 
   api:
+    image: ${PEERDESK_IMAGES:-ghcr.io/ancyent/peerdesk}-api:${PEERDESK_VERSION:-latest}
     build:
       context: ../server/api
     restart: unless-stopped
@@ -82,6 +88,7 @@ services:
       - internal
 
   signaling:
+    image: ${PEERDESK_IMAGES:-ghcr.io/ancyent/peerdesk}-signaling:${PEERDESK_VERSION:-latest}
     build:
       context: ../server/signaling
     restart: unless-stopped
@@ -104,6 +111,7 @@ services:
       - internal
 
   web:
+    image: ${PEERDESK_IMAGES:-ghcr.io/ancyent/peerdesk}-web:${PEERDESK_VERSION:-latest}
     build:
       # Repo root, not ../web — see the note in docker-compose.yml.
       context: ..

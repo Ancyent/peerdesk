@@ -1,0 +1,6 @@
+# Only what the service runs goes into the image: not a local virtualenv,
+# caches, or the tests, which CI runs outside the image.
+.venv
+**/__pycache__
+.pytest_cache
+tests

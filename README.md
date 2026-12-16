@@ -17,7 +17,7 @@ bash install.sh
 ```
 
 The wizard asks 2-3 questions (domain, HTTPS?) and does the rest:
-- builds the Docker images
+- downloads the ready-made Docker images (amd64 and arm64; `--build` builds them from source instead)
 - generates random secrets (DB, JWT, TURN)
 - runs the database migrations
 - starts all services

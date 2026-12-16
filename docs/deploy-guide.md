@@ -178,12 +178,20 @@ cp /etc/letsencrypt/live/domain.com/fullchain.pem deploy/nginx/certs/
 cp /etc/letsencrypt/live/domain.com/privkey.pem   deploy/nginx/certs/
 ```
 
-### 3.3 Build and start production
+### 3.3 Start production
+
+Every release publishes the `api`, `signaling` and `web` images to the GitHub
+Container Registry (`ghcr.io/ancyent/peerdesk-api`, `-signaling`, `-web`), for
+amd64 and arm64. `PEERDESK_VERSION` in `.env` pins a release (default `latest`);
+`PEERDESK_IMAGES` points at another registry, for example a fork's.
 
 ```bash
 cd deploy
-docker compose build --no-cache
+docker compose pull
 docker compose up -d
+
+# Or build them from this checkout instead (same image names):
+# docker compose build --no-cache && docker compose up -d
 
 docker compose ps
 docker compose logs -f --tail 50
@@ -540,7 +548,7 @@ curl http://localhost:8000/machines -H "Authorization: Bearer $TOKEN"
 git pull
 
 cd deploy
-docker compose build --no-cache api signaling web
+docker compose pull api signaling web       # or: docker compose build --no-cache api signaling web
 docker compose up -d --no-deps api signaling web
 
 # New migrations (if any)

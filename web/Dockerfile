@@ -5,8 +5,10 @@
 # A repo-root .dockerignore keeps everything else (notably a ~17 GB Rust
 # target/) out of the context.
 
-# Stage 1: build React app
-FROM node:20-alpine AS builder
+# Stage 1: build React app. Always on the machine doing the build: the output
+# is plain files that suit every architecture, so an arm64 image does not have
+# to run npm and Vite under emulation.
+FROM --platform=$BUILDPLATFORM node:20-alpine AS builder
 WORKDIR /repo
 
 # Dependencies first, so a source-only change does not re-run npm ci.

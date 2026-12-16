@@ -1,0 +1,7 @@
+# Only what the service runs goes into the image: not a local virtualenv
+# (over 100 MB), caches, or the tests, which CI runs outside the image.
+.venv
+**/__pycache__
+.pytest_cache
+tests
+pytest-results.xml

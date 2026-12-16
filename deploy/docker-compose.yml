@@ -1,3 +1,8 @@
+# The api, signaling and web services run images CI publishes with every
+# release (PEERDESK_IMAGES, default ghcr.io/ancyent/peerdesk, plus -api,
+# -signaling or -web, tagged PEERDESK_VERSION, default latest): install.sh
+# pulls them. `docker compose build` still builds them here from source, under
+# the same names.
 services:
   postgres:
     image: postgres:16-alpine
@@ -63,6 +68,7 @@ services:
           --listening-ip="$$TURN_PRIVATE_IP" --relay-ip="$$TURN_PRIVATE_IP" $$MAP
 
   api:
+    image: ${PEERDESK_IMAGES:-ghcr.io/ancyent/peerdesk}-api:${PEERDESK_VERSION:-latest}
     build:
       context: ../server/api
     restart: unless-stopped
@@ -118,6 +124,7 @@ services:
       - internal
 
   signaling:
+    image: ${PEERDESK_IMAGES:-ghcr.io/ancyent/peerdesk}-signaling:${PEERDESK_VERSION:-latest}
     build:
       context: ../server/signaling
     restart: unless-stopped
@@ -139,6 +146,7 @@ services:
       - internal
 
   web:
+    image: ${PEERDESK_IMAGES:-ghcr.io/ancyent/peerdesk}-web:${PEERDESK_VERSION:-latest}
     build:
       # Repo root, not ../web: the app imports shared components via the
       # `@pd/ui` alias, which resolves to ../shared/ui. A web-only context
@@ -146,9 +154,6 @@ services:
       # .dockerignore keeps everything but web/ and shared/ out.
       context: ..
       dockerfile: web/Dockerfile
-      args:
-        VITE_SIGNALING_URL: ${VITE_SIGNALING_URL:-ws://localhost/ws}
-        VITE_API_URL: ${VITE_API_URL:-http://localhost/api}
     restart: unless-stopped
     networks:
       - internal

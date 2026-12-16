@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PeerDesk installer — run from deploy/
-# Usage: bash install.sh [--dev] [--no-nginx] [--domain DOMAIN] [--tls] [--email EMAIL]
+# Usage: bash install.sh [--dev] [--no-nginx] [--build] [--domain DOMAIN] [--tls] [--email EMAIL]
+#   --build  build the images from this checkout instead of downloading them
 set -euo pipefail
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
@@ -29,6 +30,7 @@ MODE=""
 DOMAIN=""
 USE_TLS="n"
 ADMIN_EMAIL=""
+BUILD_LOCAL="n"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -37,6 +39,7 @@ while [[ $# -gt 0 ]]; do
     --domain)   DOMAIN="$2"; shift ;;
     --tls)      USE_TLS="y" ;;
     --email)    ADMIN_EMAIL="$2"; shift ;;
+    --build)    BUILD_LOCAL="y" ;;
   esac
   shift
 done
@@ -286,14 +289,30 @@ NGINXEOF
   info "nginx configured for HTTPS + HTTP→HTTPS redirect"
 fi
 
-# ── Build and start ──────────────────────────────────────
-step "Build and start"
+# ── Start ────────────────────────────────────────────────
+step "Start"
 
 COMPOSE_FILE="docker-compose.yml"
 [[ "$MODE" == "prod-direct" ]] && COMPOSE_FILE="docker-compose.no-nginx.yml"
 
-info "Building images (first run ~3 min)..."
-docker compose -f "$COMPOSE_FILE" up -d --build
+build_here() {
+  info "Building images from source (first run ~3 min)..."
+  docker compose -f "$COMPOSE_FILE" up -d --build
+}
+
+# Ready-made images by default; built from this checkout with --build, or when
+# they cannot be downloaded (offline, or a fork that publishes none).
+if [[ "$BUILD_LOCAL" == "y" ]]; then
+  build_here
+else
+  info "Downloading images..."
+  if docker compose -f "$COMPOSE_FILE" pull --quiet api signaling web; then
+    docker compose -f "$COMPOSE_FILE" up -d --no-build
+  else
+    warn "Could not download the images."
+    build_here
+  fi
+fi
 
 info "Waiting for API + migrations..."
 for i in $(seq 1 60); do
@@ -326,7 +345,7 @@ echo -e "       SIGNALING_URL=${WS_SCHEME}://${DOMAIN}/ws \\"
 echo -e "       ./peerdesk-agent${NC}"
 echo ""
 echo "  Later updates:"
-echo "    cd ${SCRIPT_DIR} && bash install.sh"
+echo "    cd ${SCRIPT_DIR} && git pull && bash install.sh"
 echo ""
 echo "  Management:"
 echo "    docker compose -f ${SCRIPT_DIR}/${COMPOSE_FILE} ps"
